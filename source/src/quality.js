@@ -3,7 +3,7 @@ const mob = HAS_DOM && typeof matchMedia === 'function' ? matchMedia('(pointer:c
 const mem = HAS_DOM ? (navigator.deviceMemory || 0) : 8;
 const keep = (k, v) => { if (HAS_DOM) { try { localStorage[k] = v; } catch {} } };
 
-let SV;
+let SV = [];
 try {
   if (HAS_DOM) {
     const raw = localStorage.talaroa;

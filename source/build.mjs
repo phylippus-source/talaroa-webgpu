@@ -14,12 +14,7 @@ const wrap = (body) => `(async()=>{${body}\n})().catch(e=>{console.error(e);cons
 
 const readTemplate = () => fs.readFileSync('./template.html', 'utf-8');
 
-const minWgsl = (s) => s.replace(/\/\*wgsl\*\/\s*([\s\S]*?)\s*\/\*wgsl\*\/\s*/g, (m, code) => {
-  code = code.replace(/\/\/.*$/gm, '');
-  code = code.replace(/\s+/g, ' ').trim();
-  code = code.replace(/[\[\]{}()=+\-*\/<>&|!%@;,:]/g, c => ' ' + c + ' ');
-  return '/*wgsl*/' + code.trim() + '/*wgsl*/';
-});
+const minWgsl = (s) => s.replace(/\/\*wgsl\*\/`([^`]*)`/g, (_, w) => '`' + w.replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ').replace(/ ?([{}()\[\];,:=+\-*\/<>&|!%@]) ?/g, '$1').trim() + '`');
 
 const build = () => {
   const readable = process.argv.includes('--readable');
@@ -32,7 +27,7 @@ const build = () => {
     fs.writeFileSync('../index.html', result);
   } else {
     const minWgslBlocks = minWgsl(js);
-    const minJs = transformSync(wrap(js), { minify: true, target: 'es2022', legalComments: 'none' }).code.trim();
+    const minJs = transformSync(wrap(minWgsl(js)), { minify: true, target: 'es2022', legalComments: 'none' }).code.trim();
     const styleMatches = html.match(/<style>([\s\S]*?)<\/style>/g) || [];
     const minCss = styleMatches.map(s => {
       const css = s.match(/<style>([\s\S]*?)<\/style>/)[1];
@@ -40,7 +35,7 @@ const build = () => {
       return '<style>' + minified + '</style>';
     }).join('\n');
     const injected = html.replace(/\/\*SCRIPT\*\//g, minJs).replace(/<style>([\s\S]*?)<\/style>/g, minCss);
-    const collapsed = injected.replace(/\/>\s+</g, '><');
+    const collapsed = injected.replace(/>\s+</g, '><');
     fs.writeFileSync('../index.html', collapsed);
   }
   
