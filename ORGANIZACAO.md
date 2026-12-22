@@ -21,7 +21,7 @@ simples + textura procedural pintada + cor de diorama).
 
 **Metas, em ordem:**
 
-1. Câmera exploradora + colisão com o terreno.
+1. ~~Câmera exploradora + colisão com o terreno~~ — **feita em 22/12/2026** (seção própria abaixo).
 2. Avatar — dirigível/avião pequeno recomendado pelo cânone (céus só com
    aviões pequenos e dirigíveis); híbrido estilo Death Stranding: dirigível na
    travessia longa, a pé com carga nos recortes. Carga e tom: decisão do autor.
@@ -51,8 +51,9 @@ talaroa-webgpu/
 │   ├── test_qualidade.mjs  ← níveis e queda automática (25 testes)
 │   ├── test_besiege.mjs    ← paleta/texturas (7 testes)
 │   ├── test_hud.mjs        ← HUD atlas (10 testes)
-│   ├── test_lod.mjs        ← LOD/impostores (8 testes)
-│   ├── test_vistas.mjs     ← vistas temporárias de foco (10 testes)
+│   ├── test_lod.mjs        ← LOD/impostores (10 testes)
+│   ├── test_vistas.mjs     ← vistas temporárias de foco (11 testes)
+│   ├── test_camera.mjs     ← câmera exploradora (11 testes)
 │   ├── package.json / package-lock.json
 │   └── node_modules/   ← só esbuild (não versionar)
 ├── .gitignore
@@ -367,11 +368,11 @@ visível (no toque não há hover). Tecla 0 segue vista geral (alias da 8).
 | Tecla | Vista | dist/yaw/pitch | Pra julgar |
 |---|---|---|---|
 | 1 | Chegada do mar | 640 / 0,78 / 0,46 | fatia inteira: costa, vila, serra; névoa e LOD em transição |
-| 2 | Vila de Kuralis | 170 / −0,78 / 0,32 | casas e mata de perto (close de diorama, não rua: dist mín. 170) |
+| 2 | Vila de Kuralis | 56 / −0,78 / 0,34 | casas e mata de perto; descer com pinça/botão até dist 12 (rua da vila) |
 | 3 | Várzea alta | 420 / −2,36 / 0,55 | pé da serra, luz de frente, camadas até o mar |
 | 4 | Praia de Kuralis | 260 / 2,36 / 0,34 | costa e espuma — sem rio/foz perto de Kuralis, substituta honesta |
 | 5 | Sobrevoo da várzea | 560 / −0,78 / 0,28 | rasante longitudinal, gradiente de LOD e névoa de fundo |
-| 6 | Contra a luz | 230 / 0,78 / 0,18 | encostas em sombra, sombra azulada, piso de rebatimento |
+| 6 | Contra a luz | 210 / 0,78 / 0,12 | vila com a serra ao fundo, horizonte baixo; arrastar p/ pitch negativo vê o céu |
 | 7 | Monte Kura | 420 / 0,78 / 0,42 | resto da ilha: neve/rocha, pluma |
 | 8 (0) | Vista geral | 950 / 0,78 / 0,85 | resto da ilha: a ilha inteira |
 
@@ -450,3 +451,77 @@ Três commits separados, sem intervenção do autor, `atlas/` intocado:
   nova (nem preto, nem cinza uniforme). Resíduo: patch sem shade apaga
   modelagem de face de perto — próximo passo se um dia mexer além de
   números.
+
+## Câmera exploradora — 22/12/2026
+
+Aprovada pelo autor após capturas no Moto G52 (zoom máximo antigo, dist
+mínima 170, longe demais p/ 1ª/3ª pessoa; 60–69 FPS sobrando no Baixo).
+**Escala original respeitada:** ilha de 550.000 km², relevo/clima do
+cânone intactos — `world.js` não foi tocado; quem se adaptou foi a
+câmera, dentro da escala de diorama atual. Lógica pura entre sentinelas
+`CAMERA_PURO_*` em `main.js`, provada por `source/test_camera.mjs`
+(11 testes; suíte total 101). Sem verificação renderizada: a prova
+visual é o olho do autor no Moto G52 (vista 2 + pinça pra baixo).
+
+- **Distância 12–1400** (`DIST_MIN`/`DIST_MAX`, constante única em todos
+  os clamps: vistas, wheel, E/Q, botões, pinça). O piso 12 é honesto
+  pros props atuais: casa tem planta ~6,6×5,6 km, altura ~4,9 Y
+  (×1,25 = 6,1), espaçamento 8 km, vila raio 44 km; árvore chega a
+  ~8,8 Y de topo. Abaixo de ~8 a câmera entra dentro da casa/copa —
+  descer mais é reescalar prop, outra decisão.
+- **Alvo na altura do terreno:** `targetY` = média do centro + 4 pontos
+  de borda (raio 0,6–6 km conforme a distância), suavizado no tempo,
+  snap ao trocar de vista. 4 pontos, não 3: simetria sem viés de
+  direção ao girar o yaw; custo de 1 amostra bilinear/frame é
+  irrelevante e a estabilidade em crista/vale é maior. Média é pro
+  alvo; o piso continua **máximo** dos mesmos pontos (média no piso
+  enterraria a câmera no ponto alto).
+- **Pitch −0,35 a 1,45:** arrastar até olhar o horizonte/céu, sem virar
+  de cabeça pra baixo. Vista 6 baixou p/ pitch 0,12; vista 2 desce a
+  dist 56 (era 170).
+- **Colisão:** piso amostrado ao redor com margem proporcional
+  `clamp(dist×0,06, 0,55, 6)` (0,72 Y a dist 12, cobre o micro-relevo
+  do patch ±0,28; fator 0,06 e não 0,15 porque margem/dist é o ângulo
+  mínimo de olhar pra baixo no plano — 0,15 travaria ~8,5° e o pitch
+  de horizonte nunca apareceria). Sobe na hora, desce suavizado (sem
+  tremer no clamp). Casa no regime perto vira piso de telhado (só as
+  desenhadas no nível): desliza por cima, não entra na parede.
+- **Inclinação de 70° (diretriz do autor):** no regime perto do chão
+  (dist ≤80 e pitch ≤0,65), subida com gradiente visual
+  (`groundHeight`, Y/km) acima de tan 70° bloqueia, com deslize pela
+  encosta; descer e contornar são livres, voo orbital longe não
+  bloqueia. Medido no mundo: a serra da várzea chega a ~47° visuais
+  (escalável), >70° só em penhasco/costa íngreme — a regra morde onde
+  deve, não vira parede invisível na serra comum.
+- **Varredura anti-túnel:** deslocamento do frame em substeps
+  proporcionais (passo máx. ~3% da distância, 0,35 km colado, teto
+  3 km); cada substep testa inclinação e amostra o piso da câmera no
+  caminho. Velocidade proporcional não é desculpa pra colisão furada:
+  nem Shift+joystick atravessa serra/casa entre frames.
+- **Velocidade proporcional:** `clamp(dist×0,6, 1,5, 85)` un/s, Shift
+  ×3 (7,2 un/s na rua a dist 12; 85/255 longe, como antes). Joystick
+  mantém o ×2,2 conhecido do G52 sobre a mesma base. Zoom E/Q/botões
+  multiplicativo `exp(∓1,2·dt)` (Shift ×2): 170→12 em ~2,2 s.
+  Wheel/pinça já eram multiplicativos.
+- **Near dinâmico** `clamp(dist×0,02, 0,02, 1)`; **far fixo 4000**
+  (oceano ±4000 — encolher cortaria o horizonte).
+- **FOV em retrato:** meia-FOV 0,45 rad de longe/paisagem (intacto);
+  ao descer em retrato alarga até 0,62 rad (71° verticais), gradual em
+  log(dist) até o antigo mínimo 170 — a dist 12 uma casa de 6,6 km
+  cabe na largura do G52 (visível ~7,7 km; sem isso eram ~5,1).
+- **Névoa por distância:** faixa `clamp(dist×0,8, 6, 120)`–
+  `clamp(dist×4, 60, 420)` via uniform; de dist 150 pra cima é a faixa
+  de sempre (120–420), colado na vila é 9,6–60 (vila não apaga,
+  horizonte continua enevoado). **Céu acompanha o pitch** (gradiente e
+  sol deslocam; antes fixos em espaço de tela).
+- **Patch de perto:** tamanho mínimo 30 km, micro-relevo/offset
+  afinando a ~0 na borda (sem degrau contra o mesh global), histerese
+  com piso absoluto (sem recomputar quase todo frame perto).
+- **LOD intacto de propósito:** anéis não encolheram — fração de
+  árvores é por célula de 125 km ao centro; anel curto raleava árvore
+  aos pés. Perto, célula do centro já está em fração 1 (geometria
+  completa). HUD: medidor recalibrado p/ log(12–1400); bússola igual.
+- **Ficou de fora:** sol do céu não gira com o yaw (só sobe/desce com
+  o pitch); colisão com copa de árvore (câmera pode atravessar copa
+  colada — prop sem cilindro de colisão); avatar/1ª pessoa de verdade
+  é a meta 2, isto é câmera exploradora orbital que desce à rua.

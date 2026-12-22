@@ -23,7 +23,7 @@ const VISTAS_FOCO = [
     wx: REF_SITES[4].wx + 10, wz: REF_SITES[4].wz + 14, dist:640, yaw:0.78, pitch:0.46,
     icone:'M2 16c3-3 5 3 8 0s5 3 8 0l4 0M2 21c3-3 5 3 8 0s5 3 8 0l4 0M17 3a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7' },
   { grupo:'kuralis', name:'Vila de Kuralis', role:'casas e mata de perto',
-    wx: REF_SITES[4].wx + 10, wz: REF_SITES[4].wz + 14, dist:170, yaw:-0.78, pitch:0.32,
+    wx: REF_SITES[4].wx + 10, wz: REF_SITES[4].wz + 14, dist:56, yaw:-0.78, pitch:0.34,
     icone:'M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6' },
   { grupo:'kuralis', name:'Várzea alta', role:'pé da serra, luz de frente',
     wx: REF_SITES[4].wx - 11, wz: REF_SITES[4].wz - 10, dist:420, yaw:-2.36, pitch:0.55,
@@ -35,7 +35,7 @@ const VISTAS_FOCO = [
     wx: REF_SITES[4].wx + 17, wz: REF_SITES[4].wz + 9, dist:560, yaw:-0.78, pitch:0.28,
     icone:'M3 15c4-5 8-5 9-1 1-4 5-4 9 1-4-1-7 0-9 3-2-3-5-4-9-3z' },
   { grupo:'kuralis', name:'Contra a luz', role:'vila com a serra ao fundo',
-    wx: REF_SITES[4].wx + 10, wz: REF_SITES[4].wz + 14, dist:230, yaw:0.78, pitch:0.18,
+    wx: REF_SITES[4].wx + 10, wz: REF_SITES[4].wz + 14, dist:210, yaw:0.78, pitch:0.12,
     icone:'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10M12 2v3M12 19v3M2 12h3M19 12h3M4 4l2 2M18 18l2 2M20 4l-2 2M6 18l-2 2' },
   { grupo:'ilha', name:'Monte Kura', role:'vulcão e geleiras',
     wx: REF_SITES[0].wx, wz: REF_SITES[0].wz, dist:420, yaw:0.78, pitch:0.42,
@@ -59,6 +59,119 @@ function indiceVistaAtiva(cx, cz, preferida) {
   return melhor;
 }
 // VISTAS_FOCO_FIM
+
+// Câmera exploradora (22/12/2026): descer até a rua da vila sem entrar
+// dentro do símbolo. Os props de diorama mandam no piso da descida: casa
+// tem planta ~6,6x5,6 km, altura ~4,9 Y (x1,25 = 6,1), espaçamento 8 km,
+// vila raio 44 km; árvore chega a ~8,8 Y de topo. DIST_MIN=12 fica fora
+// da casa/copa e, com o FOV alargado em retrato (meiaFov), uma casa cabe
+// na largura da tela do Moto G52 (visível ~7,7 km a 12 de distância).
+// Abaixo disso só reescalando props — não é câmera, é outra arte.
+// Alvo na altura do terreno (targetY em S, suavizado no moveCamera):
+// pitch negativo = câmera abaixo do alvo olhando pro horizonte/céu, e a
+// colisão (pisoCamera) impede enterrar. Funções puras entre sentinelas
+// p/ test_camera.mjs provar clamp/colisão/velocidade/near sem DOM/WebGL.
+// CAMERA_PURO_INICIO
+const DIST_MIN = 12, DIST_MAX = 1400;
+const PITCH_MIN = -0.35, PITCH_MAX = 1.45;
+const clampDist = d => clamp(isFinite(d) ? d : DIST_MAX, DIST_MIN, DIST_MAX);
+const clampPitch = p => clamp(isFinite(p) ? p : 0.85, PITCH_MIN, PITCH_MAX);
+// Margem sobre o relevo proporcional à distância: colado no chão, 6 Y
+// (500 m) flutuaria sobre os telhados; perto basta cobrir o micro-relevo
+// do patch (+-0,28 Y) e o offset dele, com folga (0,72 Y a 12). O fator
+// 0,06 (não 0,15) é de propósito: margem/dist = ângulo mínimo de olhar
+// pra baixo no plano — 0,15 travaria a vista a ~8,5° pra baixo e o pitch
+// de horizonte nunca apareceria; 0,06 deixa ~3,4°. Longe, 6 de sempre.
+const margemPiso = dist => clamp(clampDist(dist) * 0.06, 0.55, CAM_MARGIN_Y);
+// Piso da câmera amostrado ao redor (centro + 4 cardinais): numa encosta
+// o ponto exato da câmera pode estar no vão e o relevo vizinho enterrar
+// a vista. Raio cresce com a distância, teto 6 km.
+function pisoCamera(wx, wz, dist) {
+  const r = clamp(clampDist(dist) * 0.08, 0.6, 6);
+  const m = margemPiso(dist);
+  return Math.max(
+    groundHeight(wx, wz), groundHeight(wx + r, wz), groundHeight(wx - r, wz),
+    groundHeight(wx, wz + r), groundHeight(wx, wz - r)) + m;
+}
+// Alvo = média do centro + 4 pontos de borda (mesmo raio do piso).
+// 4 cardinais, não 3: simetria sem viés de direção ao girar o yaw ou
+// andar na diagonal; custo é 1 amostra bilinear a mais por frame
+// (irrelevante perto do render) e a estabilidade do alvo em crista/vale
+// e sobre o texel de 1,95 km é visivelmente maior. Média é pro ALVO;
+// o PISO continua máximo (média no piso enterraria a câmera no ponto
+// alto da borda).
+function alvoTerrenoY(wx, wz, dist) {
+  const r = clamp(clampDist(dist) * 0.08, 0.6, 6);
+  return (groundHeight(wx, wz) + groundHeight(wx + r, wz) + groundHeight(wx - r, wz)
+    + groundHeight(wx, wz + r) + groundHeight(wx, wz - r)) / 5;
+}
+// Inclinação impossível de escalar (diretriz do autor): 70° no espaço
+// visual do diorama (Y do render por km horizontal — é a encosta que se
+// vê e se sobe em 1ª pessoa; na escala real seria ~13°, e a ilha de
+// 550.000 km² não é reescalada pra acomodar câmera). Só bloqueia a
+// SUBIDA no regime perto do chão; descer penhasco e voar orbital longe
+// seguem livres. Medido no mundo real: a serra da várzea chega a ~47°
+// visuais (escalável), >70° só em penhasco/costa íngreme.
+const TAN_70 = Math.tan(70 * Math.PI / 180);
+const regimePertoChao = (dist, pitch) => clampDist(dist) <= 80 && pitch <= 0.65;
+function gradienteChao(wx, wz) {
+  const h = 1; // km: abaixo do texel (1,95) o bilinear já suaviza
+  return [(groundHeight(wx + h, wz) - groundHeight(wx - h, wz)) / (2 * h),
+          (groundHeight(wx, wz + h) - groundHeight(wx, wz - h)) / (2 * h)];
+}
+function bloqueiaSubida(wx, wz, dx, dz, dist, pitch) {
+  if (!regimePertoChao(dist, pitch)) return false;
+  const len = Math.hypot(dx, dz);
+  if (!(len > 0)) return false;
+  const g = gradienteChao(wx, wz);
+  return (g[0] * dx + g[1] * dz) / len > TAN_70; // subida Y/km na direção
+}
+// Varredura anti-túnel: substeps proporcionais ao deslocamento do frame,
+// passo máximo ~3% da distância (0,35 km colado, teto 3 km longe). Nem
+// Shift nem joystick atravessam serra/casa entre frames: cada substep
+// testa inclinação e amostra o piso no caminho da câmera.
+const passosVarredura = (deslocamento, dist) =>
+  Math.max(1, Math.min(64, Math.ceil(Math.abs(deslocamento) /
+    clamp(clampDist(dist) * 0.03, 0.35, 3))));
+// Sobe na hora (nunca abaixo do piso), desce suavizado: sem isso a câmera
+// treme seguindo cada ondulação do clamp ao raspar o relevo.
+function suavizarCamY(anterior, desejado, piso, dt) {
+  if (!isFinite(anterior)) return Math.max(desejado, piso);
+  const y = desejado >= anterior ? desejado
+    : anterior + (desejado - anterior) * Math.min(1, Math.max(0, dt) * 7);
+  return Math.max(y, piso);
+}
+// Velocidade proporcional à distância: perto anda na rua (7,2 un/s a 12,
+// casa a casa), longe voa como antes (teto 85, Shift x3 ~ os 260 antigos).
+const velocidadeCamera = (dist, shift) =>
+  clamp(clampDist(dist) * 0.6, 1.5, 85) * (shift ? 3 : 1);
+// Near dinâmico: perto, near pequeno p/ não cortar parede/telhado; longe,
+// 1 como hoje. Far fica 4000 sempre: o oceano é +-4000 e encolher o far
+// cortaria o horizonte justamente na vista de horizonte.
+const nearCamera = dist => clamp(clampDist(dist) * 0.02, 0.02, 1);
+// FOV vertical base 51,6° (meia 0,45 rad). Em retrato isso é só ~24°
+// horizontais: a 12 de distância nem uma casa (6,6) cabia na largura.
+// Ao descer, a meia-FOV alarga até 0,62 rad (71° verticais) só em retrato,
+// gradual em log(dist) entre DIST_MIN e o antigo mínimo 170 — paisagem e
+// vista de longe ficam exatamente como estavam.
+function meiaFov(dist, aspect) {
+  const k = 1 - smoothstep(Math.log(DIST_MIN), Math.log(170), Math.log(clampDist(dist)));
+  const retrato = clamp((1 - (isFinite(aspect) && aspect > 0 ? aspect : 1)) / 0.55, 0, 1);
+  return 0.45 + 0.17 * k * retrato;
+}
+// Faixa da névoa como função da distância: de longe é a de sempre
+// (120-420, idêntica a partir de dist 150); colado na vila começa a 9,6
+// e fecha a 60 — a vila não apaga e o horizonte continua enevoado.
+const faixaNevoa = dist => [clamp(clampDist(dist) * 0.8, 6, 120),
+                            clamp(clampDist(dist) * 4, 60, 420)];
+// Patch de detalhe com tamanho mínimo: a 12 de distância, dist*1,1=13,2
+// cobriria só o miolo e a borda cairia no meio da rua; 30 km cobre a
+// vizinhança visível sem custo novo (mesma grade PATCH do nível).
+const tamanhoPatch = dist => Math.max(30, clampDist(dist) * 1.1);
+// Medidor de altura do HUD na faixa nova (log entre DIST_MIN e DIST_MAX).
+const fracaoMedidor = dist =>
+  clamp(Math.log(clampDist(dist) / DIST_MIN) / Math.log(DIST_MAX / DIST_MIN), 0, 1);
+// CAMERA_PURO_FIM
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
@@ -170,6 +283,7 @@ function qualidadeInicial() {
 
 const S = {
   centerX: 0, centerZ: 0, yaw: 0.78, pitch: 0.85, dist: 950, distTarget: 950, ready: false,
+  targetY: null, camY: null, dtFrame: 0, pisoVarredura: -Infinity, // alvo na altura do terreno + colisão suavizada
   dragging: false, lastX: 0, lastY: 0, keys: {}, joy: null, joyUp: false, joyDown: false,
   pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null,
   audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
@@ -235,7 +349,7 @@ function atualizarInstrumentos() {
   if (chave === hudChave) return;
   hudChave = chave;
   if (rosaEl) rosaEl.setAttribute('transform', 'rotate(' + (S.yaw * 180 / Math.PI) + ')');
-  if (pinoAltEl) pinoAltEl.style.bottom = (100 * Math.log(S.dist / 170) / Math.log(1400 / 170)) + '%';
+  if (pinoAltEl) pinoAltEl.style.bottom = (100 * fracaoMedidor(S.dist)) + '%';
   if (pinoJoyEl) pinoJoyEl.style.transform = 'translate(' + (jx * 32) + 'px,' + (jy * 32) + 'px)';
   const ativa = indiceVistaAtiva(S.centerX, S.centerZ, S.vistaAtiva);
   document.querySelectorAll('#sites button').forEach((b, i) =>
@@ -247,8 +361,8 @@ function atualizarInstrumentos() {
 function irParaVista(i) {
   const v = VISTAS_FOCO[i]; if (!v) return;
   S.centerX = clamp(v.wx, -520, 520); S.centerZ = clamp(v.wz, -520, 520);
-  S.yaw = v.yaw; S.pitch = clamp(v.pitch, 0.15, 1.45);
-  if (S.ready) S.distTarget = clamp(v.dist, 170, 1400);
+  S.yaw = v.yaw; S.pitch = clampPitch(v.pitch);
+  if (S.ready) { S.distTarget = clampDist(v.dist); S.targetY = alvoTerrenoY(S.centerX, S.centerZ, v.dist); }
   S.vistaAtiva = i;
   hudMsg.textContent = v.name + ' — ' + v.role;
 }
@@ -724,7 +838,7 @@ function initGL(note) {
   if (!gl) throw new Error('sem WebGL2 neste navegador');
   const SOL_DIR = [-0.458, 0.815, -0.356]; // normalize(-0.45,0.8,-0.35), mesma luz do shade
   const GLSL_NEVOA = `
-  uniform vec3 uCamPos; uniform vec3 uSolDir;
+  uniform vec3 uCamPos; uniform vec3 uSolDir; uniform vec2 uNevoaFaixa;
   vec3 nevoa(vec3 col, vec3 wpos){
     vec3 vd = wpos - uCamPos;
     float dist = length(vd);
@@ -732,7 +846,7 @@ function initGL(note) {
     float dens = 0.00038 * mix(1.0, 0.35, smoothstep(0.0, 55.0, wpos.y));
     dens *= exp(-uCamPos.y * 0.0006);
     float f = 1.0 - exp(-dist * dens);
-    f *= smoothstep(120.0, 420.0, dist);
+    f *= smoothstep(uNevoaFaixa.x, uNevoaFaixa.y, dist); // faixa = faixaNevoa(S.dist)
     f = min(f, 0.92);
     float sol = pow(max(dot(dir, uSolDir), 0.0), 6.0);
     vec3 cor = mix(vec3(0.73,0.86,0.90), vec3(1.00,0.85,0.62), sol * 0.75); // horizonte quente-umido
@@ -863,7 +977,7 @@ function initGL(note) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
   const terrainProg = prog(vs, fs);
   const terrainU = { mvp: gl.getUniformLocation(terrainProg, 'mvp'), detail: gl.getUniformLocation(terrainProg, 'detail'), time: gl.getUniformLocation(terrainProg, 'time'),
-    camPos: gl.getUniformLocation(terrainProg, 'uCamPos'), solDir: gl.getUniformLocation(terrainProg, 'uSolDir'), grade: gl.getUniformLocation(terrainProg, 'uGrade') };
+    camPos: gl.getUniformLocation(terrainProg, 'uCamPos'), solDir: gl.getUniformLocation(terrainProg, 'uSolDir'), grade: gl.getUniformLocation(terrainProg, 'uGrade'), nevoaFaixa: gl.getUniformLocation(terrainProg, 'uNevoaFaixa') };
   const atlasTex = criarAtlasTexturas(gl, S.qualidade);
   const atlasTexel = 1 / tamanhoAtlasTexturas(S.qualidade);
   const detailTex = (() => {
@@ -896,12 +1010,14 @@ function initGL(note) {
   layout(location=0) in vec2 p; out vec2 uv;
   void main(){ uv=p; gl_Position=vec4(p,0.999,1.0); }`,
   `#version 300 es
-  precision highp float; in vec2 uv; uniform float uGrade; out vec4 o;
+  precision highp float; in vec2 uv; uniform float uGrade; uniform float uPitch; uniform float uMeiaFov; out vec4 o;
   ${GLSL_GRADE}
   void main(){
-    float t=clamp(uv.y*0.5+0.5,0.0,1.0);
+    // Elevacao aproximada do raio da tela: centro olha a -pitch, borda
+    // soma a meia-FOV. Horizonte quente fica onde o horizonte esta.
+    float t=clamp(0.5+(uv.y*uMeiaFov-uPitch)*0.55,0.0,1.0);
     vec3 col=mix(vec3(0.73,0.86,0.90),vec3(0.16,0.42,0.80),pow(t,0.9)); // horizonte = nevoa
-    float sun=pow(max(0.0,1.0-length(uv-vec2(-0.55,0.55))*1.4),6.0);
+    float sun=pow(max(0.0,1.0-length(uv-vec2(-0.55,0.55-(uPitch-0.85)*0.5))*1.4),6.0);
     col+=vec3(1.0,0.85,0.55)*sun*0.6;
     if(uGrade>0.5) col=grade(col);
     o=vec4(col,1.0);
@@ -911,10 +1027,10 @@ function initGL(note) {
   const treeProg = prog(tvs, tfs);
   const treeU = { mvp: gl.getUniformLocation(treeProg, 'mvp'), time: gl.getUniformLocation(treeProg, 'time'), alpha: gl.getUniformLocation(treeProg, 'alpha'),
     camPos: gl.getUniformLocation(treeProg, 'uCamPos'), solDir: gl.getUniformLocation(treeProg, 'uSolDir'), grade: gl.getUniformLocation(treeProg, 'uGrade'),
-    vento: gl.getUniformLocation(treeProg, 'vento'), modo: gl.getUniformLocation(treeProg, 'modo'),
+    vento: gl.getUniformLocation(treeProg, 'vento'), modo: gl.getUniformLocation(treeProg, 'modo'), nevoaFaixa: gl.getUniformLocation(treeProg, 'uNevoaFaixa'),
     lod: gl.getUniformLocation(treeProg, 'uLod'), lodTipo: gl.getUniformLocation(treeProg, 'uLodTipo'),
     atlas: gl.getUniformLocation(treeProg, 'uAtlas'), atlasTexel: gl.getUniformLocation(treeProg, 'uAtlasTexel') };
-  const skyU = { grade: gl.getUniformLocation(skyProg, 'uGrade') };
+  const skyU = { grade: gl.getUniformLocation(skyProg, 'uGrade'), pitch: gl.getUniformLocation(skyProg, 'uPitch'), meiaFov: gl.getUniformLocation(skyProg, 'uMeiaFov') };
   const Q = QUAL[S.qualidade];
   const G = Q.G, verts = [], cols = [], idx = [];
   const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
@@ -969,14 +1085,17 @@ function initGL(note) {
   const patchIbo = buffer(new Uint32Array(patchIdx), gl.ELEMENT_ARRAY_BUFFER);
   let patchCx = 1e9, patchCz = 1e9, patchSize = 0;
   function updatePatch(size) {
-    if (Math.abs(S.centerX - patchCx) < size * 0.08 && Math.abs(S.centerZ - patchCz) < size * 0.08 && Math.abs(size - patchSize) < size * 0.15) return;
+    if (Math.abs(S.centerX - patchCx) < Math.max(size * 0.08, 1.2) && Math.abs(S.centerZ - patchCz) < Math.max(size * 0.08, 1.2) && Math.abs(size - patchSize) < Math.max(size * 0.15, 2)) return; // piso absoluto: perto, sem recomputar quase todo frame
     patchCx = S.centerX; patchCz = S.centerZ; patchSize = size;
     let n = 0;
     for (let z = 0; z <= PATCH; z++) for (let x = 0; x <= PATCH; x++) {
       const wx = S.centerX + (x / PATCH - 0.5) * size, wz = S.centerZ + (z / PATCH - 0.5) * size;
       const s2 = sampleTMap(wx, wz);
-      const alt = s2.alt + (Math.sin(wx * 1.7) * Math.cos(wz * 1.3)) * 18 * Math.min(1, Math.max(0, s2.alt) / 800);
-      patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.06; patchVerts[n + 2] = wz;
+      // Micro-relevo e offset afinam a ~0 na borda: sem degrau contra o
+      // mesh global (o resto 0,01 e anti z-fighting, nao degrau visivel).
+      const borda = smoothstep(1, 0.55, Math.max(Math.abs(x / PATCH - 0.5), Math.abs(z / PATCH - 0.5)) * 2);
+      const alt = s2.alt + (Math.sin(wx * 1.7) * Math.cos(wz * 1.3)) * 18 * Math.min(1, Math.max(0, s2.alt) / 800) * borda;
+      patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.01 + 0.05 * borda; patchVerts[n + 2] = wz;
       // MESMA cor base do mesh global (s2.alt, sem micro-relevo): sem
       // shade assado, mas bioma/rio/agua/mata/talhao identicos.
       let c = corTerrenoBase(s2.alt, s2.moist, s2.river, wx, wz);
@@ -1127,7 +1246,7 @@ function initGL(note) {
   }`);
   const casaU = { mvp: gl.getUniformLocation(casaProg,'mvp'), atlas: gl.getUniformLocation(casaProg,'uAtlas'),
     camPos: gl.getUniformLocation(casaProg,'uCamPos'), solDir: gl.getUniformLocation(casaProg,'uSolDir'),
-    grade: gl.getUniformLocation(casaProg,'uGrade'), lod: gl.getUniformLocation(casaProg,'uLod') };
+    grade: gl.getUniformLocation(casaProg,'uGrade'), lod: gl.getUniformLocation(casaProg,'uLod'), nevoaFaixa: gl.getUniformLocation(casaProg,'uNevoaFaixa') };
   const TILE = { madeira:[0,0.5], pedra:[0.5,0.5], palha:[0,0] };
   const casaPos=[], casaUv=[], casaNor=[];
   function casaFace(pts, tile, sub) {
@@ -1181,14 +1300,38 @@ function initGL(note) {
   const casaInstBuf=buffer(new Float32Array(casaInst)), casaInst2Buf=buffer(new Float32Array(casaInst2));
   const casaTotal=casaInst.length/4;
   hudMsg.textContent = placed.toLocaleString('pt-BR') + ' árvores';
+  // Colisão com casas (só regime perto, só as desenhadas no nível):
+  // dentro da planta da casa o piso vira o telhado + margem — a câmera
+  // desliza por cima em vez de entrar na parede. Alvo dentro da casa
+  // não importa; quem colide é a câmera.
+  function pisoCasas(wx, wz) {
+    if (!regimePertoChao(S.dist, S.pitch)) return -Infinity;
+    let teto = -Infinity;
+    const total = Math.min(QUAL[S.qualidade].casas, casaTotal);
+    for (let i = 0; i < total; i++) {
+      const escala = casaInst2[i * 4], r = 3.4 * escala;
+      const dx = wx - casaInst[i * 4], dz = wz - casaInst[i * 4 + 2];
+      if (dx * dx + dz * dz < r * r)
+        teto = Math.max(teto, casaInst[i * 4 + 1] + 4.9 * escala);
+    }
+    return teto;
+  }
   function mat4(aspect) {
-    const f = 1 / Math.tan(0.45), near = 1, far = 4000;
+    // Alvo na altura do terreno (suavizado no moveCamera; snap na vista):
+    // olhar pra vila, nao pro nivel do mar. Far fixo 4000 (oceano +-4000).
+    const alvoY = isFinite(S.targetY) ? S.targetY : alvoTerrenoY(S.centerX, S.centerZ, S.dist);
+    const f = 1 / Math.tan(meiaFov(S.dist, aspect)), near = nearCamera(S.dist), far = 4000;
     const cp = Math.cos(S.pitch), sp = Math.sin(S.pitch), cy = Math.cos(S.yaw), sy = Math.sin(S.yaw);
-    const cam = [S.centerX + S.dist * cp * sy, S.dist * sp, S.centerZ + S.dist * cp * cy];
-    // Colisão com o terreno/água: a câmera desliza sobre o relevo, nunca entra nele.
-    cam[1] = Math.max(cam[1], cameraFloorY(cam[0], cam[2]));
+    const cam = [S.centerX + S.dist * cp * sy, alvoY + S.dist * sp, S.centerZ + S.dist * cp * cy];
+    // Colisao com o terreno/agua: piso amostrado ao redor com margem
+    // proporcional a distancia; sobe na hora, desce suavizado (sem tremer).
+    const piso = Math.max(pisoCamera(cam[0], cam[2], S.dist),
+      pisoCasas(cam[0], cam[2]) + margemPiso(S.dist),
+      isFinite(S.pisoVarredura) ? S.pisoVarredura : -Infinity);
+    cam[1] = suavizarCamY(S.camY, cam[1], piso, S.dtFrame);
+    S.camY = cam[1];
     S.camPos = cam;
-    let fwd = [S.centerX - cam[0], -cam[1], S.centerZ - cam[2]];
+    let fwd = [S.centerX - cam[0], alvoY - cam[1], S.centerZ - cam[2]];
     const fl = Math.hypot(...fwd); fwd = fwd.map(v => v / fl);
     let right = [-fwd[2], 0, fwd[0]];
     const rl = Math.hypot(...right) || 1; right = right.map(v => v / rl);
@@ -1209,10 +1352,10 @@ function initGL(note) {
   canvas.onpointermove = e => {
     if (!S.dragging) return;
     S.yaw -= (e.clientX - S.lastX) * 0.005;
-    S.pitch = clamp(S.pitch + (e.clientY - S.lastY) * 0.005, 0.15, 1.45);
+    S.pitch = clampPitch(S.pitch + (e.clientY - S.lastY) * 0.005);
     S.lastX = e.clientX; S.lastY = e.clientY;
   };
-  canvas.onwheel = e => { e.preventDefault(); S.distTarget = clamp(S.distTarget * Math.exp(e.deltaY * 0.001), 170, 1400); };
+  canvas.onwheel = e => { e.preventDefault(); S.distTarget = clampDist(S.distTarget * Math.exp(e.deltaY * 0.001)); }; // multiplicativo: mesma sensacao perto do minimo
   S.ready = true; // a partir daqui comandos externos podem mexer em S.distTarget (antes: window.__cameraDist)
   const keyName = e => e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
   addEventListener('keydown', e => { S.keys[keyName(e)] = true; if (['arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())) e.preventDefault(); });
@@ -1226,24 +1369,57 @@ function initGL(note) {
   let lastT = 0;
   function moveCamera(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000 || 0); lastT = now;
-    const speed = (S.keys['shift'] ? 260 : 85) * dt;
+    S.dtFrame = dt;
+    // Velocidade proporcional a distancia nos dois regimes (rua x voo);
+    // joystick mantem o x2,2 conhecido do Moto G52 sobre a mesma base.
+    const passo = velocidadeCamera(S.dist, S.keys['shift']) * dt;
     const fx = -Math.sin(S.yaw), fz = -Math.cos(S.yaw);
     const rx = Math.cos(S.yaw), rz = -Math.sin(S.yaw);
-    if (S.keys['w'] || S.keys['arrowup']) { S.centerX += fx * speed; S.centerZ += fz * speed; }
-    if (S.keys['s'] || S.keys['arrowdown']) { S.centerX -= fx * speed; S.centerZ -= fz * speed; }
-    if (S.keys['a'] || S.keys['arrowleft']) { S.centerX -= rx * speed; S.centerZ -= rz * speed; }
-    if (S.keys['d'] || S.keys['arrowright']) { S.centerX += rx * speed; S.centerZ += rz * speed; }
-    if (S.keys['e']) S.distTarget = clamp(S.distTarget - speed * 1.6, 170, 1400);
-    if (S.keys['q']) S.distTarget = clamp(S.distTarget + speed * 1.6, 170, 1400);
+    let dx = 0, dz = 0;
+    if (S.keys['w'] || S.keys['arrowup']) { dx += fx * passo; dz += fz * passo; }
+    if (S.keys['s'] || S.keys['arrowdown']) { dx -= fx * passo; dz -= fz * passo; }
+    if (S.keys['a'] || S.keys['arrowleft']) { dx -= rx * passo; dz -= rz * passo; }
+    if (S.keys['d'] || S.keys['arrowright']) { dx += rx * passo; dz += rz * passo; }
     if (S.joy) {
-      S.centerX += (fx * -S.joy.y + rx * S.joy.x) * speed * 2.2;
-      S.centerZ += (fz * -S.joy.y + rz * S.joy.x) * speed * 2.2;
+      dx += (fx * -S.joy.y + rx * S.joy.x) * passo * 2.2;
+      dz += (fz * -S.joy.y + rz * S.joy.x) * passo * 2.2;
     }
-    if (S.joyUp) S.distTarget = clamp(S.distTarget - speed * 1.6, 170, 1400);
-    if (S.joyDown) S.distTarget = clamp(S.distTarget + speed * 1.6, 170, 1400);
-    S.dist += (S.distTarget - S.dist) * Math.min(1, dt * 6);
-    S.centerX = clamp(S.centerX, -520, 520); S.centerZ = clamp(S.centerZ, -520, 520);
+    // Deslocamento em substeps (varredura): velocidade proporcional não
+    // é desculpa pra colisão furada — cada substep testa a inclinação
+    // de 70° (com deslize pela encosta) e amostra o piso da câmera no
+    // caminho, então nem Shift atravessa serra/casa entre frames.
+    S.pisoVarredura = -Infinity;
+    const nPassos = passosVarredura(Math.hypot(dx, dz), S.dist);
+    const offX = S.dist * Math.cos(S.pitch) * Math.sin(S.yaw);
+    const offZ = S.dist * Math.cos(S.pitch) * Math.cos(S.yaw);
+    for (let i = 0; i < nPassos && (dx || dz); i++) {
+      let sx = dx / nPassos, sz = dz / nPassos;
+      if (bloqueiaSubida(S.centerX + sx, S.centerZ + sz, sx, sz, S.dist, S.pitch)) {
+        if (!bloqueiaSubida(S.centerX + sx, S.centerZ, sx, 0, S.dist, S.pitch)) sz = 0;
+        else if (!bloqueiaSubida(S.centerX, S.centerZ + sz, 0, sz, S.dist, S.pitch)) sx = 0;
+        else continue; // parede de frente: este substep não anda
+      }
+      S.centerX = clamp(S.centerX + sx, -520, 520);
+      S.centerZ = clamp(S.centerZ + sz, -520, 520);
+      const camX = S.centerX + offX, camZ = S.centerZ + offZ;
+      S.pisoVarredura = Math.max(S.pisoVarredura,
+        pisoCamera(camX, camZ, S.dist),
+        pisoCasas(camX, camZ) + margemPiso(S.dist));
+    }
+    // Zoom E/Q e botoes subir/descer multiplicativo (exp): descer de 170
+    // a 12 leva ~2,2 s, subir de 12 a 1400 ~4 s, sem disparar perto.
+    const taxaZoom = 1.2 * (S.keys['shift'] ? 2 : 1);
+    if (S.keys['e'] || S.joyUp) S.distTarget = clampDist(S.distTarget * Math.exp(-dt * taxaZoom));
+    if (S.keys['q'] || S.joyDown) S.distTarget = clampDist(S.distTarget * Math.exp(dt * taxaZoom));
+    S.dist = clampDist(S.dist + (S.distTarget - S.dist) * Math.min(1, dt * 6));
+    // Alvo segue o terreno: media de bordas + suavizacao temporal (o
+    // bilinear de texel 1,95 km tremeria cru ao andar na rua); snap no
+    // 1o frame e ao trocar de vista.
+    const chao = alvoTerrenoY(S.centerX, S.centerZ, S.dist);
+    S.targetY = isFinite(S.targetY)
+      ? S.targetY + (chao - S.targetY) * Math.min(1, dt * 8) : chao;
   }
+
   const postProg = prog(`#version 300 es
   layout(location=0) in vec2 p; out vec2 uv;
   void main(){ uv=p*0.5+0.5; gl_Position=vec4(p,0.0,1.0); }`,
@@ -1310,19 +1486,22 @@ function initGL(note) {
     gl.enable(gl.DEPTH_TEST);
     const gGrade = usePost ? 0 : 1; // grade uma vez so: cena (Baixo) ou pos
     gl.clearColor(0.73, 0.86, 0.90, 1); // = horizonte da nevoa/ceu gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const m = mat4(canvas.width / canvas.height);
+    const faixa = faixaNevoa(S.dist);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(skyProg);
     gl.uniform1f(skyU.grade, gGrade);
+    gl.uniform1f(skyU.pitch, S.pitch);
+    gl.uniform1f(skyU.meiaFov, meiaFov(S.dist, canvas.width / canvas.height));
     gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
-    const m = mat4(canvas.width / canvas.height);
     gl.useProgram(terrainProg);
     gl.uniformMatrix4fv(terrainU.mvp, false, m);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, detailTex);
     gl.uniform1i(terrainU.detail, 1);
     gl.uniform1f(terrainU.time, now / 1000);
-    gl.uniform3fv(terrainU.camPos, S.camPos); gl.uniform3fv(terrainU.solDir, SOL_DIR); gl.uniform1f(terrainU.grade, gGrade);
+    gl.uniform3fv(terrainU.camPos, S.camPos); gl.uniform3fv(terrainU.solDir, SOL_DIR); gl.uniform1f(terrainU.grade, gGrade); gl.uniform2f(terrainU.nevoaFaixa, faixa[0], faixa[1]);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
@@ -1335,7 +1514,7 @@ function initGL(note) {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
     if (S.dist < QUAL[S.qualidade].patchDist) {
-      updatePatch(S.dist * 1.1);
+      updatePatch(tamanhoPatch(S.dist));
       gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, patchIbo);
@@ -1345,7 +1524,7 @@ function initGL(note) {
     gl.uniformMatrix4fv(treeU.mvp, false, m);
     gl.uniform1f(treeU.time, now / 1000);
     gl.uniform1f(treeU.alpha, 1);
-    gl.uniform3fv(treeU.camPos, S.camPos); gl.uniform3fv(treeU.solDir, SOL_DIR); gl.uniform1f(treeU.grade, gGrade);
+    gl.uniform3fv(treeU.camPos, S.camPos); gl.uniform3fv(treeU.solDir, SOL_DIR); gl.uniform1f(treeU.grade, gGrade); gl.uniform2f(treeU.nevoaFaixa, faixa[0], faixa[1]);
     gl.uniform1f(treeU.modo, 1); gl.uniform1f(treeU.vento, QUAL[S.qualidade].vento);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
     gl.uniform1i(treeU.atlas, 2); gl.uniform1f(treeU.atlasTexel, atlasTexel);
@@ -1389,7 +1568,7 @@ function initGL(note) {
     gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
     gl.useProgram(casaProg);
     gl.uniformMatrix4fv(casaU.mvp,false,m);
-    gl.uniform3fv(casaU.camPos,S.camPos); gl.uniform3fv(casaU.solDir,SOL_DIR); gl.uniform1f(casaU.grade,gGrade);
+    gl.uniform3fv(casaU.camPos,S.camPos); gl.uniform3fv(casaU.solDir,SOL_DIR); gl.uniform1f(casaU.grade,gGrade); gl.uniform2f(casaU.nevoaFaixa,faixa[0],faixa[1]);
     gl.uniform4f(casaU.lod, qLod.lodPerto * 1.6, qLod.lodLonge * 1.6, qLod.lodPiso, qLod.lodSome * 1.6);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,atlasTex);
     gl.uniform1i(casaU.atlas,2);
@@ -1451,7 +1630,7 @@ canvas.addEventListener('pointermove', e => {
     const d = pinchDist();
     if (d > 0) {
       if (!S.pinchStart) pinchBaseline();
-      else if (S.ready) S.distTarget = clamp(S.pinchCamStart * S.pinchStart / d, 170, 1400);
+      else if (S.ready) S.distTarget = clampDist(S.pinchCamStart * S.pinchStart / d);
     }
   }
 });

@@ -27,9 +27,11 @@ ok('centros de Kuralis a <=90 km do sítio canônico (pega erro de sinal)',
 ok('nomes e ícones únicos e não-vazios',
   new Set(V.map(v => v.name)).size === 8 && new Set(V.map(v => v.icone)).size === 8 &&
   V.every(v => v.name && v.role && v.icone));
-ok('câmera dentro dos clamps (dist 170-1400, pitch 0,15-1,45, centro no mapa)',
-  V.every(v => v.dist >= 170 && v.dist <= 1400 && v.pitch >= 0.15 && v.pitch <= 1.45 &&
+ok('câmera dentro dos clamps da exploradora (dist 12-1400, pitch -0,35-1,45, centro no mapa)',
+  V.every(v => v.dist >= 12 && v.dist <= 1400 && v.pitch >= -0.35 && v.pitch <= 1.45 &&
     Math.abs(v.wx) <= 500 && Math.abs(v.wz) <= 500 && Math.abs(v.yaw) <= Math.PI));
+ok('vista 2 desce perto da vila (dist < 170 antigo) e vista 6 olha o horizonte',
+  V[1].dist < 170 && V[5].pitch < 0.15);
 ok('ativo: centro exato acende a própria vista; longe, nenhuma',
   V.every((v, i) => indiceVistaAtiva(v.wx, v.wz, i) === i) &&
   indiceVistaAtiva(0, 400, 0) === -1);
