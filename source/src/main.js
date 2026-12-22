@@ -76,7 +76,7 @@ function initGL(note) {
     cone.push(Math.cos(a1) * 0.18, 0, Math.sin(a1) * 0.18, Math.cos(a2) * 0.18, 0, Math.sin(a2) * 0.18, Math.cos(a1) * 0.18, 0.5, Math.sin(a1) * 0.18);
   }
   const treeVbo = buffer(new Float32Array(cone));
-  const COUNT = matchMedia('(pointer: coarse)').matches ? 6000 : 30000;
+  const COUNT = matchMedia('(pointer: coarse)').matches ? 12000 : 60000;
   const inst = new Float32Array(COUNT * 4), icol = new Float32Array(COUNT * 3);
   let placed = 0, guard = 0, seed = 12345;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
@@ -86,8 +86,13 @@ function initGL(note) {
     const alt = tMapData[i], moist = tMapData[i + 1];
     if (alt < 20 || alt > 1900 || moist < 0.32 || rnd() > moist) continue;
     const wx = (gx / 512 - 0.5) * 1000, wz = (gz / 512 - 0.5) * 1000;
-    inst.set([wx, alt * 0.012, wz, 1.2 + rnd() * 1.6], placed * 4);
-    icol.set([0.04 + rnd() * 0.08, 0.30 + rnd() * 0.22, 0.10 + rnd() * 0.08], placed * 3);
+    let size, col;
+    if (alt < 120 && moist > 0.55) { size = 2.2 + rnd(); col = [0.10, 0.48, 0.22]; }
+    else if (alt > 1300) { size = 1.6 + rnd() * 0.8; col = [0.05, 0.26, 0.18]; }
+    else if (moist < 0.48) { size = 0.7 + rnd() * 0.5; col = [0.32, 0.42, 0.14]; }
+    else { size = 1.3 + rnd() * 1.2; col = [0.04 + rnd() * 0.06, 0.34 + rnd() * 0.18, 0.12]; }
+    inst.set([wx, alt * 0.012, wz, size], placed * 4);
+    icol.set(col, placed * 3);
     placed++;
   }
   const instBuf = buffer(inst.subarray(0, placed * 4));
@@ -147,7 +152,8 @@ function initGL(note) {
     gl.vertexAttribDivisor(1, 1);
     gl.bindBuffer(gl.ARRAY_BUFFER, icolBuf); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(2, 1);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, placed);
+    const visible = Math.floor(placed * clamp(700 / dist, 0.25, 1));
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, visible);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     requestAnimationFrame(frame);
   }
