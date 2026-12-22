@@ -1,6 +1,6 @@
 const canvas = document.getElementById('canvas');
 const hud = document.getElementById('hud');
-let centerX = 0, centerZ = 0, scaleKm = 640;
+let centerX = 0, centerZ = 0, scaleKm = 900, yaw = 0.78, pitch = 0.72;
 function resize() {
   const dpr = Math.min(devicePixelRatio || 1, LV > 1 ? 1.5 : 2);
   canvas.width = Math.floor(innerWidth * dpr);
@@ -13,16 +13,16 @@ let dragging = false, lastX = 0, lastY = 0;
 canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointermove', e => {
   if (!dragging) return;
-  const k = 2 * scaleKm / innerHeight;
-  centerX -= (e.clientX - lastX) * k; centerZ -= (e.clientY - lastY) * k;
+  yaw -= (e.clientX - lastX) * 0.005;
+  pitch = clamp(pitch + (e.clientY - lastY) * 0.005, 0.12, 1.45);
   lastX = e.clientX; lastY = e.clientY;
 });
 canvas.addEventListener('pointerup', () => dragging = false);
-addEventListener('wheel', e => { scaleKm = clamp(scaleKm * Math.exp(e.deltaY * 0.001), 25, 900); }, { passive: true });
+addEventListener('wheel', e => { scaleKm = clamp(scaleKm * Math.exp(e.deltaY * 0.001), 60, 1600); }, { passive: true });
 addEventListener('keydown', e => {
-  if (e.key === '0') { centerX = 0; centerZ = 0; scaleKm = 640; }
+  if (e.key === '0') { centerX = 0; centerZ = 0; scaleKm = 900; yaw = 0.78; pitch = 0.72; }
   const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= 8 && REF_SITES[n - 1]) { centerX = REF_SITES[n - 1].wx; centerZ = REF_SITES[n - 1].wz; scaleKm = 90; }
+  if (n >= 1 && n <= 8 && REF_SITES[n - 1]) { centerX = REF_SITES[n - 1].wx; centerZ = REF_SITES[n - 1].wz; scaleKm = 220; }
   if (e.key === 'h' || e.key === 'H') hud.classList.toggle('hidden');
 });
 function fallback2d() {
@@ -73,7 +73,7 @@ async function init() {
   const data = new Float32Array(8);
   let frames = 0, last = performance.now();
   function frame(now) {
-    data[0] = centerX; data[1] = centerZ; data[2] = scaleKm; data[3] = canvas.width / canvas.height; data[4] = now / 1000;
+    data[0] = centerX; data[1] = centerZ; data[2] = scaleKm; data[3] = canvas.width / canvas.height; data[4] = yaw; data[5] = pitch; data[6] = now / 1000;
     device.queue.writeBuffer(uni, 0, data);
     const enc = device.createCommandEncoder();
     const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', clearValue: { r: 0.02, g: 0.08, b: 0.16, a: 1 }, storeOp: 'store' }] });

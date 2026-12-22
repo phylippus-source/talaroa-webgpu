@@ -28,7 +28,7 @@ function generateWorld(cfg = GEO) {
             d += bay(u, v, -390, 20, 90, 75, 0.28) + bay(u, v, 125, -215, 85, 60, 0.24) + bay(u, v, 480, -5, 80, 70, 0.26) - bay(u, v, 190, 255, 90, 45, 0.28);
 
             S = smoothstep(1.30, 0.90, d);
-            alt = -800 + 1000 * S;
+            alt = -850 + 1000 * S;
 
             if (alt > 0) {
                 alt += (fbm2(u * 0.02, v * 0.02, 5, cfg.seed + 3) - 0.5) * 500;
@@ -37,6 +37,10 @@ function generateWorld(cfg = GEO) {
                 alt += 700 * Math.exp(-(((u - 70) / 110) ** 2 + ((v + 105) / 45) ** 2));
                 let r2 = (u + 275) ** 2 + (v - 20) ** 2;
                 alt += 4650 * Math.exp(-r2 / (2 * 30 * 30)) - 150 * Math.exp(-r2 / (2 * 3 * 3));
+                alt += 650 * ridged2(u * 0.045, v * 0.045, 5, cfg.seed + 11) * Math.exp(-(((v - 120) / 70) ** 2));
+                alt += 420 * ridged2(u * 0.06 + 30, v * 0.06, 5, cfg.seed + 13) * Math.exp(-(((v + 165) / 55) ** 2));
+                alt += 260 * (fbm2(u * 0.08, v * 0.08, 5, cfg.seed + 17) - 0.5) * smoothstep(0, 900, alt);
+                alt += 90 * (fbm2(u * 0.22, v * 0.22, 4, cfg.seed + 19) - 0.5);
                 let vRift = -15 + 28 * Math.sin(u * 0.009) + 12 * Math.sin(u * 0.023 + 1.7);
                 let W = smoothstep(-290, -250, u) * smoothstep(530, 490, u);
                 let floor = 350 * (1 - smoothstep(-280, 500, u));
