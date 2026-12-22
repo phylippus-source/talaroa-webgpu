@@ -22,13 +22,7 @@ fn fbm(p: vec2<f32>) -> f32 {
   for (var i = 0; i < 5; i++) { v += a * vnoise(q); q *= 2.03; a *= 0.5; }
   return v;
 }
-fn heightAt(wx: f32, wz: f32) -> f32 {
-  let base = sampleAt(wx, wz).r;
-  if (base <= 0.0) { return 0.0; }
-  var detail = (fbm(vec2<f32>(wx, wz) * 0.055) - 0.5) * 260.0;
-  if (u.pad > 0.8) { detail += (fbm(vec2<f32>(wx, wz) * 0.22) - 0.5) * 70.0; }
-  return max(base + detail * clamp(base / 500.0, 0.15, 1.0), 0.0) * 0.012;
-}
+fn heightAt(wx: f32, wz: f32) -> f32 { return max(sampleAt(wx, wz).r, 0.0) * 0.012; }
 @fragment fn fs(in: VSOut) -> @location(0) vec4<f32> {
   let cp = cos(u.pitch); let sp = sin(u.pitch);
   let cy = cos(u.yaw); let sy = sin(u.yaw);
