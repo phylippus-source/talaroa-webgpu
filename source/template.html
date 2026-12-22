@@ -9,12 +9,12 @@
     <title>Talaroa WebGPU</title>
     <style>
         body, html { margin: 0; padding: 0; overflow: hidden; }
-        #canvas { display: block; }
+        #canvas { display: block; touch-action: none; }
         #hud { position: absolute; top: 10px; left: 10px; color: white; font-family: monospace; }
         #hud.hidden { display: none; }
-        #joystick { position: absolute; bottom: 10px; left: 10px; width: 100px; height: 100px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
-        #up { position: absolute; bottom: 120px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
-        #down { position: absolute; bottom: 10px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
+        #joystick { z-index: 10; touch-action: none; position: absolute; bottom: 10px; left: 10px; width: 100px; height: 100px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
+        #up { z-index: 10; touch-action: none; position: absolute; bottom: 120px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
+        #down { z-index: 10; touch-action: none; position: absolute; bottom: 10px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
     @media (pointer:fine){#joystick,#up,#down{display:none}}
     </style>
 </head>

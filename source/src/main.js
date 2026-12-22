@@ -567,20 +567,20 @@ const joyEl = document.getElementById('joystick');
 if (joyEl) {
   const setJoy = e => {
     const r = joyEl.getBoundingClientRect();
-    const t = e.touches ? e.touches[0] : e;
+    const t = e;
     window.__joy = {
       x: clamp((t.clientX - (r.left + r.width / 2)) / (r.width / 2), -1, 1),
       y: clamp((t.clientY - (r.top + r.height / 2)) / (r.height / 2), -1, 1)
     };
   };
-  joyEl.addEventListener('touchstart', e => { e.preventDefault(); setJoy(e); }, { passive: false });
-  joyEl.addEventListener('touchmove', e => { e.preventDefault(); setJoy(e); }, { passive: false });
-  joyEl.addEventListener('touchend', () => window.__joy = null);
+  joyEl.addEventListener('pointerdown', e => { e.preventDefault(); setJoy(e); }, { passive: false });
+  joyEl.addEventListener('pointermove', e => { e.preventDefault(); setJoy(e); }, { passive: false });
+  joyEl.addEventListener('pointerup', () => window.__joy = null);
   const upEl = document.getElementById('up'), downEl = document.getElementById('down');
-  if (upEl) { upEl.addEventListener('touchstart', e => { e.preventDefault(); window.__joyUp = true; }, { passive: false });
-    upEl.addEventListener('touchend', () => window.__joyUp = false); }
-  if (downEl) { downEl.addEventListener('touchstart', e => { e.preventDefault(); window.__joyDown = true; }, { passive: false });
-    downEl.addEventListener('touchend', () => window.__joyDown = false); }
+  if (upEl) { upEl.addEventListener('pointerdown', e => { e.preventDefault(); window.__joyUp = true; }, { passive: false });
+    upEl.addEventListener('pointerup', () => window.__joyUp = false); }
+  if (downEl) { downEl.addEventListener('pointerdown', e => { e.preventDefault(); window.__joyDown = true; }, { passive: false });
+    downEl.addEventListener('pointerup', () => window.__joyDown = false); }
 }
 let pinchDist = 0;
 canvas.addEventListener('touchmove', e => {
