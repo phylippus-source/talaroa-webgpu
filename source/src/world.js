@@ -129,6 +129,59 @@ function sampleTMap(wx, wz) {
     return { alt, moist, river };
 }
 
+// --- Neve e rocha de altitude (transição suave, sem corte binário) ---
+// Antes: alt > 3400 = neve branca, alt > 2200 = rocha escura, direto.
+// Com a grade grossa do nível Baixo e o ruído do relevo, o Monte Kura
+// virava manchas duras branco/preto ("vaca malhada"). Agora a cor de
+// altitude é mistura contínua de três fatores:
+//   altitude  — linha de neve/rocha larga (smoothstep de ~1050 m);
+//   declive   — encosta íngreme expõe rocha e segura menos neve;
+//   ruído     — desloca a linha de neve em ±375 m em línguas/geleiras,
+//               na escala de ~25 km (vários vértices, sem salpico).
+// O declive é medido em passo fixo de 3 km sobre o tMap, NÃO pelo
+// tamanho da célula do mesh: a cor fica igual nos três níveis de
+// qualidade e entre o mesh global e o patch de perto. (O slope antigo,
+// hypot/900 sobre 2 células, saturava em 1 no Baixo e pintava a neve
+// do flanco 100% de marrom.)
+const COR_ROCHA_ALT = [0.59, 0.56, 0.58]; // cinza quente claro (era 0.44/0.42/0.46)
+function ruidoAltitude(wx, wz) {
+    return fbm2(wx * 0.04 + 27.3, wz * 0.04 + 11.9, 3, 4741);
+}
+function decliveAltitude(wx, wz) {
+    const gx = (sampleTMap(wx + 3, wz).alt - sampleTMap(wx - 3, wz).alt) / 6;
+    const gz = (sampleTMap(wx, wz + 3).alt - sampleTMap(wx, wz - 3).alt) / 6;
+    return clamp(Math.hypot(gx, gz) / 160, 0, 1); // 160 m/km = parede do diorama
+}
+function misturaRocha(alt, ruido) {
+    return smoothstep(1700, 2600, alt + (ruido - 0.5) * 450);
+}
+function misturaNeve(alt, declive, ruido) {
+    const altEfetiva = alt + (ruido - 0.5) * 750 - 500 * smoothstep(0.45, 1, declive);
+    return smoothstep(2950, 4000, altEfetiva) * 0.97;
+}
+// Aplica encosta -> rocha de altitude -> neve sobre a cor base (vegetação/
+// praia/rio). Retorna [r, g, b, rocha, neve]; rocha/neve servem ao piso
+// de luz ambiente do main.js (bounce de neve/rocha clara).
+function corAltitude(c, alt, wx, wz) {
+    if (alt <= 0) return [c[0], c[1], c[2], 0, 0];
+    const ruido = ruidoAltitude(wx, wz);
+    const declive = decliveAltitude(wx, wz);
+    const rocha = misturaRocha(alt, ruido);
+    const neve = misturaNeve(alt, declive, ruido);
+    const mistura = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+    // Rocha de encosta antes da neve: onde a neve é parcial, a encosta
+    // aparece como faixa exposta; em altitude ela clareia p/ a rocha alta.
+    const corEncosta = mistura([0.52, 0.42, 0.34], COR_ROCHA_ALT, rocha);
+    let cor = mistura(c, corEncosta, smoothstep(0.34, 0.94, declive) * 0.70 * smoothstep(20, 180, alt));
+    cor = mistura(cor, COR_ROCHA_ALT, rocha);
+    // Neve de geleira: azulada nas línguas, quase branca no topo.
+    // (b - r <= 0.11 de propósito: acima de 0.12 o shader de terreno
+    // confundiria neve com água e ligaria espuma/glint.)
+    const corNeve = [mix(0.84, 0.95, ruido), mix(0.90, 0.97, ruido), mix(0.95, 0.99, ruido)];
+    cor = mistura(cor, corNeve, neve);
+    return [cor[0], cor[1], cor[2], rocha, neve];
+}
+
 const REF_SITES = [
     { id: 'kura', name: 'Monte Kura', role: 'vulcão e geleiras', u: -275, v: 20, viewAltKm: 9, wx: (-275 + 20) * INV_SQRT2, wz: (20 - (-275)) * INV_SQRT2 },
     { id: 'fenda', name: 'Fenda de Mavakura', role: 'abismo subaquático', u: 100, v: -5, viewAltKm: 6, wx: (100 + (-5)) * INV_SQRT2, wz: (-5 - 100) * INV_SQRT2 },

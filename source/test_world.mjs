@@ -23,11 +23,12 @@ const ctx = vm.createContext({
   Uint32Array,
 });
 
-const suffix = `;globalThis.__W = { generateWorld, sampleTMap, groundHeight, cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES, noise2, fbm2, get tMapData() { return tMapData; } };`;
+const suffix = `;globalThis.__W = { generateWorld, sampleTMap, groundHeight, cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES, noise2, fbm2, misturaNeve, misturaRocha, corAltitude, ruidoAltitude, decliveAltitude, get tMapData() { return tMapData; } };`;
 
 vm.runInContext(combined + suffix, ctx);
 
-const { noise2, fbm2, generateWorld, sampleTMap, groundHeight, cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES } = ctx.__W;
+const { noise2, fbm2, generateWorld, sampleTMap, groundHeight, cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES,
+  misturaNeve, misturaRocha, corAltitude, ruidoAltitude, decliveAltitude } = ctx.__W;
 
 let pass = 0, fail = 0;
 
@@ -284,6 +285,74 @@ test('[estático] getUniformLocation fora do frame (cacheado na init)', () => {
     'getUniformLocation por frame de volta (cachear na criação do programa)');
 });
 
+
+// --- Neve/rocha de altitude: mistura suave, sem "vaca malhada" ---
+test('misturaNeve: monotônica e suave em altitude (sem salto binário)', () => {
+  for (const declive of [0, 0.5, 0.85, 1]) for (const ruido of [0, 0.5, 1]) {
+    let anterior = -1;
+    for (let alt = 1500; alt <= 4700; alt += 25) {
+      const n = misturaNeve(alt, declive, ruido);
+      assert(n >= 0 && n <= 0.97, `neve fora de [0,0.97]: ${n}`);
+      assert(n >= anterior - 1e-12, `neve não monotônica em ${alt} m: ${anterior} -> ${n}`);
+      if (anterior >= 0) assert(n - anterior < 0.05,
+        `salto de neve ${anterior} -> ${n} em 25 m (alt ${alt}, declive ${declive}, ruído ${ruido})`);
+      anterior = n;
+    }
+  }
+  assert(misturaNeve(2500, 0, 1) === 0, 'neve abaixo de 2500 m mesmo com ruído máximo');
+  assert(misturaNeve(4600, 0.1, 0.5) > 0.9, 'topo do Kura sem neve cheia');
+});
+
+test('misturaNeve: declive segura menos neve, ruído desloca a linha', () => {
+  assert(misturaNeve(3800, 1, 0.5) < misturaNeve(3800, 0, 0.5) - 0.2,
+    'encosta íngreme não expõe rocha');
+  assert(misturaNeve(3400, 0.5, 1) > misturaNeve(3400, 0.5, 0) + 0.2,
+    'ruído não desloca a linha de neve (línguas de geleira)');
+});
+
+test('misturaRocha: monotônica e suave, 0 na vegetação e 1 na alta montanha', () => {
+  for (const ruido of [0, 0.5, 1]) {
+    let anterior = -1;
+    for (let alt = 0; alt <= 3500; alt += 25) {
+      const r = misturaRocha(alt, ruido);
+      assert(r >= anterior - 1e-12, `rocha não monotônica em ${alt} m`);
+      if (anterior >= 0) assert(r - anterior < 0.05, `salto de rocha em ${alt} m`);
+      anterior = r;
+    }
+  }
+  assert(misturaRocha(1400, 1) === 0 && misturaRocha(2900, 0) === 1);
+});
+
+test('corAltitude: contínua, em [0,1] e contraste neve x rocha limitado', () => {
+  const kura = REF_SITES[0];
+  const base = [0.3, 0.6, 0.25];
+  let anterior = null;
+  for (let alt = 100; alt <= 4700; alt += 10) {
+    const c = corAltitude(base, alt, kura.wx, kura.wz);
+    for (let i = 0; i < 3; i++) assert(c[i] >= 0 && c[i] <= 1, `canal fora de [0,1]: ${c}`);
+    assert(c[2] - c[0] <= 0.12, `neve confundível com água no shader: ${c}`);
+    if (anterior) for (let i = 0; i < 3; i++)
+      assert(Math.abs(c[i] - anterior[i]) < 0.03, `salto de cor em ${alt} m: ${anterior} -> ${c}`);
+    anterior = c;
+  }
+  const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  // Rocha alta exposta (declive do flanco, sem neve cheia) x neve do topo:
+  const rochaAlta = corAltitude(base, 3000, kura.wx + 22, kura.wz);
+  const neveTopo = corAltitude(base, 4600, kura.wx, kura.wz);
+  assert(lum(rochaAlta) > 0.45, `rocha de altitude escura demais: ${rochaAlta}`);
+  assert(lum(neveTopo) / lum(rochaAlta) < 1.9,
+    `contraste neve/rocha alto demais: ${lum(neveTopo)} / ${lum(rochaAlta)}`);
+  assert(ruidoAltitude(kura.wx, kura.wz) >= 0 && ruidoAltitude(kura.wx, kura.wz) <= 1);
+  assert(decliveAltitude(kura.wx, kura.wz) < decliveAltitude(kura.wx + 15, kura.wz),
+    'declive do flanco não passa o do topo');
+});
+
+test('[estático] sem corte binário de neve/rocha; corAltitude nos dois meshes', () => {
+  const codigo = semComentarios(mainCode);
+  assert(!/alt > 3400|alt > 2200/.test(codigo), 'corte binário 3400/2200 de volta');
+  assert((codigo.match(/corAltitude\(/g) || []).length >= 2,
+    'corAltitude precisa estar no mesh global E no patch de perto');
+});
 
 console.log('\n=== Métricas ===');
 console.log(`maxAlt: ${world.maxAlt}`);

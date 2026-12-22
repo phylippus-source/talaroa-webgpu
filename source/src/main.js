@@ -17,6 +17,20 @@ const QUAL = {
 };
 const QORDEM = { baixo:0, medio:1, alto:2 };
 const QKEY = 'talaroa:qualidade:v1';
+// Queda automática (só desce, nunca sobe sozinha): julga janelas de ~333 ms
+// de updateFps. Carência longa porque os primeiros segundos são aquecimento
+// (compilação preguiçosa de shader no 1º draw, upload de textura/buffer,
+// JIT, GC, resize da barra do navegador) — FPS baixo aí não é regime. Se
+// nunca houve janela boa, a subida pode ser lenta: carência em dobro antes
+// de concluir que o nível é pesado demais. Depois da carência, só cai com
+// FPS baixo sustentado de verdade (histerese: <28 conta, 28–31 decai,
+// >=32 zera), nunca por um soluço isolado.
+const Q_CARENCIA_MS = 15000;        // sem julgar nos 1os 15 s de frames
+const Q_CARENCIA_SEM_BOM_MS = 30000; // idem, 30 s se nunca viu FPS bom
+const Q_FPS_RUIM = 28, Q_FPS_BOM = 32, Q_FPS_PESSIMO = 15;
+const Q_JANELAS_RUINS = 18;         // ~6 s seguidos abaixo de 28
+const Q_JANELAS_PESSIMAS = 9;       // ~3 s seguidos abaixo de 15
+const Q_COOLDOWN_MS = 20000;        // respiro entre duas quedas
 function detectarQualidade() {
   const toque = matchMedia('(pointer: coarse)').matches;
   const mem = navigator.deviceMemory, cores = navigator.hardwareConcurrency || 0;
@@ -48,7 +62,7 @@ const S = {
   dragging: false, lastX: 0, lastY: 0, keys: {}, joy: null, joyUp: false, joyDown: false,
   pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null,
   audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
-  camPos: [0, 700, 0], qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qGracaAte: 0, qCooldownAte: 0, qAvisoAte: 0
+  camPos: [0, 700, 0], qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qAvisoAte: 0
 };
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
@@ -69,17 +83,20 @@ function aplicarQualidade(nivel, origem) {
   if (origem === 'manual') { salvarQualidade({ manual: nivel, tetoAuto: null, ts: 0 }); location.reload(); }
 }
 function avaliarQueda(now) {
-  if (!S.qGracaAte) S.qGracaAte = now + 5000;
-  if (S.qualidade === 'baixo' || now < S.qGracaAte || now < S.qCooldownAte || document.hidden) return;
-  if (S.fps < 15) S.qPessimos++; else S.qPessimos = 0;
-  if (S.fps < 28) S.qRuins++;
-  else if (S.fps >= 32) S.qRuins = 0;
+  if (!S.qInicio) S.qInicio = now; // 1ª janela de FPS: generateWorld/initGL já rodaram
+  if (S.qualidade === 'baixo' || document.hidden) { S.qRuins = S.qPessimos = 0; return; }
+  if (S.fps >= Q_FPS_BOM) S.qViuBom = true; // provou que aguenta o nível
+  const carencia = S.qViuBom ? Q_CARENCIA_MS : Q_CARENCIA_SEM_BOM_MS;
+  if (now - S.qInicio < carencia || now < S.qCooldownAte) { S.qRuins = S.qPessimos = 0; return; }
+  if (S.fps < Q_FPS_PESSIMO) S.qPessimos++; else S.qPessimos = 0;
+  if (S.fps < Q_FPS_RUIM) S.qRuins++;
+  else if (S.fps >= Q_FPS_BOM) S.qRuins = 0;
   else S.qRuins = Math.max(0, S.qRuins - 1);
-  if (S.qRuins >= 9 || S.qPessimos >= 3) {
+  if (S.qRuins >= Q_JANELAS_RUINS || S.qPessimos >= Q_JANELAS_PESSIMAS) {
     const novo = S.qualidade === 'alto' ? 'medio' : 'baixo';
     aplicarQualidade(novo, 'auto');
     salvarQualidade({ tetoAuto: novo, ts: Date.now() });
-    S.qRuins = S.qPessimos = 0; S.qCooldownAte = now + 10000;
+    S.qRuins = S.qPessimos = 0; S.qCooldownAte = now + Q_COOLDOWN_MS;
     const av = document.getElementById('qAviso');
     if (av) { av.textContent = ' · qualidade reduzida para ' + QUAL[novo].rotulo + ' (FPS baixo)'; S.qAvisoAte = now + 6000; }
   }
@@ -586,9 +603,14 @@ function initGL(note) {
     return mix(vec3(lum), c, s);
   }
   vec3 grade(vec3 c){
-    c = saturacao(c * 1.35, 1.12);
+    // Exposicao/saturacao domadas (f3): 1.35 + 1.12/1.06 empurravam o canal
+    // dominante p/ o ombro do ACES por canal, girando o matiz (rio 208->190
+    // ciano eletrico, encosta verde-limao fluorescente no Moto G52). A paleta
+    // dos biomas ja vem pre-compensada p/ estes valores; nao subir sem
+    // revalidar os limites de saturacao em test_besiege.mjs.
+    c = saturacao(c * 1.18, 1.05);
     c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14);
-    c = saturacao(c, 1.06);
+    c = saturacao(c, 1.03);
     c = (c - 0.5) * 1.05 + 0.5;
     return pow(clamp(c, 0.0, 1.0), vec3(0.90));
   }`;
@@ -617,9 +639,9 @@ function initGL(note) {
       float glint=pow(noise(vpos.xz*2.2+vec2(time*0.7,time*0.4)),6.0);
       float foam=smoothstep(0.75,0.95,noise(vpos.xz*1.4+vec2(time*0.9,0.0)));
       col=mix(col,vec3(0.95,0.98,1.0),foam*0.35);
-      col+=vec3(0.35,0.45,0.5)*glint;
+      col+=vec3(0.30,0.38,0.48)*glint;
       float flow=sin((vpos.x-vpos.z)*1.4-time*3.0+noise(vpos.xz*0.8)*4.0);
-      col+=vec3(0.10,0.14,0.16)*smoothstep(0.55,0.95,flow);
+      col+=vec3(0.06,0.10,0.16)*smoothstep(0.55,0.95,flow);
     }
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
@@ -654,7 +676,7 @@ function initGL(note) {
       float h2=fract(float(gl_InstanceID)*0.7548776662);
       float grad=clamp((pos.y-0.45)/1.0,0.0,1.0);
       col=icol*mix(0.72,1.28,grad);
-      col=mix(vec3(dot(col,vec3(0.3333))),col,1.15);
+      col=mix(vec3(dot(col,vec3(0.3333))),col,1.08);
       col*=0.88+0.24*h1;
       col=mix(col,col*vec3(1.10,1.02,0.82),h2*0.55);
       float tronco=step(pos.y,0.56)*step(length(pos.xz),0.13);
@@ -716,7 +738,7 @@ function initGL(note) {
   ${GLSL_GRADE}
   void main(){
     float t=clamp(uv.y*0.5+0.5,0.0,1.0);
-    vec3 col=mix(vec3(0.70,0.83,0.92),vec3(0.14,0.44,0.86),pow(t,0.9));
+    vec3 col=mix(vec3(0.70,0.83,0.92),vec3(0.13,0.40,0.82),pow(t,0.9));
     float sun=pow(max(0.0,1.0-length(uv-vec2(-0.55,0.55))*1.4),6.0);
     col+=vec3(1.0,0.85,0.55)*sun*0.6;
     if(uGrade>0.5) col=grade(col);
@@ -738,19 +760,19 @@ function initGL(note) {
     const wx = (x / G - 0.5) * 1000, wz = (z / G - 0.5) * 1000;
     const [alt, moist, river] = at(x, z);
     verts.push(wx, Math.max(alt, -40) * ALT_TO_Y, wz);
-    let c;
-    if (alt < 0) { const d = Math.min(1, -alt / 800); c = [0.08 - 0.04 * d, 0.62 - 0.32 * d, 0.66 - 0.11 * d];
-      if (alt > -45) { const f = 1 + alt / 45; c = c.map((v, i) => v * (1 - f * 0.45) + [0.85, 0.96, 0.97][i] * f * 0.45); } }
-    else if (alt > 3400) c = [0.94, 0.97, 1.0];
-    else if (alt > 2200) c = [0.44, 0.42, 0.46];
+    let c, altCor = null;
+    if (alt < 0) { const d = Math.min(1, -alt / 800); c = [0.10 - 0.02 * d, 0.50 - 0.18 * d, 0.58 - 0.03 * d];
+      if (alt > -45) { const f = 1 + alt / 45; c = c.map((v, i) => v * (1 - f * 0.45) + [0.82, 0.92, 0.95][i] * f * 0.45); } }
     else if (alt < 28) c = [0.96, 0.80, 0.52]; // praia de diorama
     else { const k = Math.min(1, Math.max(0, (moist - 0.25) / 0.5));
-      c = [0.62 - 0.46 * k, 0.68 - 0.10 * k, 0.22 + 0.04 * k];
-      if (river > 0.18) { const r = Math.min(1, (river - 0.18) / 0.4); c = c.map((v, i) => v * (1 - r) + [0.12, 0.52, 0.86][i] * r); } }
+      // Paleta f3: seca oliva -> umida verde rico (antes lima->teal fluorescente
+      // pos-grade); rio azul vivo com verde contido p/ nao girar p/ ciano.
+      c = [0.44 - 0.28 * k, 0.55 - 0.05 * k, 0.22];
+      if (river > 0.18) { const r = Math.min(1, (river - 0.18) / 0.4); c = c.map((v, i) => v * (1 - r) + [0.12, 0.36, 0.72][i] * r); } }
+    // Neve/rocha de altitude: mistura suave (world.js), sem corte binário.
+    if (alt > 0) { altCor = corAltitude(c, alt, wx, wz); c = altCor.slice(0, 3); }
     const hx = at(Math.min(G, x + 1), z)[0] - at(Math.max(0, x - 1), z)[0];
     const hz = at(x, Math.min(G, z + 1))[0] - at(x, Math.max(0, z - 1))[0];
-    const slope = Math.min(1, Math.hypot(hx, hz) / 900);
-    if (alt > 0 && slope > 0.35) { const k = (slope - 0.35) / 0.65; c = c.map((v, i) => v * (1 - k) + [0.52, 0.42, 0.34][i] * k); }
     let nx = -hx * ALT_TO_Y, ny = 7.8, nz = -hz * ALT_TO_Y;
     const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
     const diff = Math.max(0, nx * -0.45 + ny * 0.8 + nz * -0.35);
@@ -764,7 +786,10 @@ function initGL(note) {
         const over = blocker - rayAlt; if (over > 0) shadow = Math.min(shadow, 0.42 + 0.58 * Math.exp(-over / 260));
       }
     }
-    const shade = alt < 0 ? 1 : (0.42 + 0.72 * diff) * shadow;
+    let shade = alt < 0 ? 1 : (0.42 + 0.72 * diff) * shadow;
+    // Piso de bounce em rocha/neve: sem ele, o flanco em sombra caía a
+    // ~0,18 de luz e a rocha virava preto contra a neve ("vaca malhada").
+    if (altCor) shade = Math.max(shade, 0.50 * Math.max(altCor[3], altCor[4]));
     cols.push(c[0] * shade * 1.02, c[1] * shade, c[2] * (shade * 0.92 + 0.10)); // sombra azulada
   }
   for (let z = 0; z < G; z++) for (let x = 0; x < G; x++) {
@@ -796,9 +821,12 @@ function initGL(note) {
       const alt = s2.alt + (Math.sin(wx * 1.7) * Math.cos(wz * 1.3)) * 18 * Math.min(1, Math.max(0, s2.alt) / 800);
       patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.06; patchVerts[n + 2] = wz;
       const kk = Math.min(1, Math.max(0, (s2.moist - 0.25) / 0.5));
-      let c = alt < 0 ? [0.06, 0.46, 0.60] : alt > 3400 ? [0.94, 0.97, 1] : alt > 2200 ? [0.44, 0.42, 0.46]
-         : alt < 28 ? [0.96, 0.80, 0.52] : s2.river > 0.18 ? [0.12, 0.52, 0.86]
-         : [0.62 - 0.46 * kk, 0.68 - 0.10 * kk, 0.22 + 0.04 * kk];
+      let c = alt < 0 ? [0.09, 0.38, 0.58]
+         : alt < 28 ? [0.96, 0.80, 0.52] : s2.river > 0.18 ? [0.12, 0.36, 0.72]
+         : [0.44 - 0.28 * kk, 0.55 - 0.05 * kk, 0.22];
+      // Mesma mistura suave do mesh global (s2.alt, sem o micro-relevo):
+      // sem ela o patch redesenhava o corte binário por cima do Kura.
+      if (s2.alt > 0) c = corAltitude(c, s2.alt, wx, wz).slice(0, 3);
       patchCols[n] = c[0]; patchCols[n + 1] = c[1]; patchCols[n + 2] = c[2];
       n += 3;
     }
@@ -806,7 +834,7 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.bufferData(gl.ARRAY_BUFFER, patchCols, gl.DYNAMIC_DRAW);
   }
   const oceanVerts = new Float32Array([-4000, -0.25, -4000, 4000, -0.25, -4000, -4000, -0.25, 4000, 4000, -0.25, 4000]);
-  const oceanCols = new Float32Array([0.04, 0.30, 0.55, 0.04, 0.30, 0.55, 0.04, 0.30, 0.55, 0.04, 0.30, 0.55]);
+  const oceanCols = new Float32Array([0.08, 0.32, 0.55, 0.08, 0.32, 0.55, 0.08, 0.32, 0.55, 0.08, 0.32, 0.55]);
   const oceanVbo = buffer(oceanVerts), oceanCbo = buffer(oceanCols);
   const cone = [];
   const seg = 6;
@@ -841,10 +869,10 @@ function initGL(note) {
     if (alt < 20 || alt > 1900 || moist < 0.32 || rnd() > moist) continue;
     const wx = (gx / 512 - 0.5) * 1000, wz = (gz / 512 - 0.5) * 1000;
     let size, col, species;
-    if (alt < 120 && moist > 0.55) { species = 1; size = 2.2 + rnd(); col = [0.05, 0.48, 0.26]; }
-    else if (alt > 1300) { species = 2; size = 1.6 + rnd() * 0.8; col = [0.04, 0.30, 0.20]; }
-    else if (moist < 0.48) { species = 3; size = 0.7 + rnd() * 0.5; col = [0.42, 0.52, 0.10]; }
-    else { species = 0; size = 1.3 + rnd() * 1.2; col = [0.06 + rnd() * 0.08, 0.42 + rnd() * 0.16, 0.10]; }
+    if (alt < 120 && moist > 0.55) { species = 1; size = 2.2 + rnd(); col = [0.09, 0.46, 0.27]; }
+    else if (alt > 1300) { species = 2; size = 1.6 + rnd() * 0.8; col = [0.08, 0.32, 0.22]; }
+    else if (moist < 0.48) { species = 3; size = 0.7 + rnd() * 0.5; col = [0.40, 0.50, 0.16]; }
+    else { species = 0; size = 1.3 + rnd() * 1.2; col = [0.14 + rnd() * 0.06, 0.46 + rnd() * 0.12, 0.14]; }
     if (species > 0) size = -(species * 10 + size);
     inst.set([wx, alt * ALT_TO_Y, wz, size], placed * 4);
     icol.set(col, placed * 3);
@@ -1047,9 +1075,12 @@ function initGL(note) {
     o=vec4(grade(c)+(hash(gl_FragCoord.xy)-0.5)/255.0,1.0);
   }`);
   const postU = { tex: gl.getUniformLocation(postProg, 'tex') };
-  let fbo = null, fboTex = null, fboDepth = null, fboW = 0, fboH = 0;
+  let fbo = null, fboTex = null, fboDepth = null, fboW = 0, fboH = 0, fboOk = false;
   function ensureFbo(w, h) {
-    if (fbo && fboW === w && fboH === h) return true;
+    if (fbo && fboW === w && fboH === h) return fboOk; // GPU recusou: nao fingir ok nos quadros seguintes
+    if (fbo) gl.deleteFramebuffer(fbo);
+    if (fboTex) gl.deleteTexture(fboTex);
+    if (fboDepth) gl.deleteRenderbuffer(fboDepth);
     fboTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, fboTex);
     const hdr = gl.getExtension('EXT_color_buffer_float') && gl.getExtension('OES_texture_float_linear');
     if (hdr) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
@@ -1066,7 +1097,7 @@ function initGL(note) {
     const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     fboW = w; fboH = h;
-    return ok;
+    return (fboOk = ok);
   }
   function frame(now) {
     requestAnimationFrame(frame);
