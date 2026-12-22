@@ -18,8 +18,8 @@ function initGL(note) {
   uniform mat4 mvp; out vec3 vcol; out float vdist;
   void main(){ vcol=col; vec4 p=mvp*vec4(pos,1.0); vdist=p.w; gl_Position=p; }`;
   const fs = `#version 300 es
-  precision highp float; in vec3 vcol; in float vdist; out vec4 o;
-  void main(){ float fog=1.0-exp(-vdist*0.00035); o=vec4(mix(vcol,vec3(0.62,0.76,0.90),fog*0.6),1.0); }`;
+  precision highp float; in vec3 vcol; in float vdist; uniform float alpha; out vec4 o;
+  void main(){ float fog=1.0-exp(-vdist*0.00035); o=vec4(mix(vcol,vec3(0.62,0.76,0.90),fog*0.6),alpha); }`;
   const tvs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec4 inst; layout(location=2) in vec3 icol;
   uniform mat4 mvp; uniform float time; out vec3 vcol; out float vdist;
@@ -122,10 +122,10 @@ function initGL(note) {
   }
   const instBuf = buffer(inst.subarray(0, placed * 4));
   const icolBuf = buffer(icol.subarray(0, placed * 3));
-  const CLOUDS = 260;
+  const CLOUDS = 90;
   const cloudInst = new Float32Array(CLOUDS * 4), cloudCol = new Float32Array(CLOUDS * 3);
   for (let i = 0; i < CLOUDS; i++) {
-    cloudInst.set([(rnd() - 0.5) * 1400, 78 + rnd() * 26, (rnd() - 0.5) * 1400, 16 + rnd() * 24], i * 4);
+    cloudInst.set([(rnd() - 0.5) * 1500, 95 + rnd() * 30, (rnd() - 0.5) * 1500, 12 + rnd() * 18], i * 4);
     cloudCol.set([0.96, 0.98, 1.0], i * 3);
   }
   const cloudInstBuf = buffer(cloudInst), cloudColBuf = buffer(cloudCol);
@@ -222,6 +222,7 @@ function initGL(note) {
     gl.useProgram(treeProg);
     gl.uniformMatrix4fv(gl.getUniformLocation(treeProg, 'mvp'), false, m);
     gl.uniform1f(gl.getUniformLocation(treeProg, 'time'), now / 1000);
+    const alphaLoc = gl.getUniformLocation(treeProg, 'alpha'); gl.uniform1f(alphaLoc, 1);
     gl.bindBuffer(gl.ARRAY_BUFFER, treeVbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, instBuf); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
@@ -233,7 +234,9 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(alphaLoc, 0.55);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, CLOUDS);
+    gl.uniform1f(alphaLoc, 1); gl.disable(gl.BLEND);
     gl.bindBuffer(gl.ARRAY_BUFFER, treeVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
