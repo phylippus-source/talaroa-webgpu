@@ -23,13 +23,23 @@ const QKEY = 'talaroa:qualidade:v1';
 // JIT, GC, resize da barra do navegador) — FPS baixo aí não é regime. Se
 // nunca houve janela boa, a subida pode ser lenta: carência em dobro antes
 // de concluir que o nível é pesado demais. Depois da carência, só cai com
-// FPS baixo sustentado de verdade (histerese: <28 conta, 28–31 decai,
-// >=32 zera), nunca por um soluço isolado.
+// FPS baixo sustentado de verdade, nunca por um soluço isolado. Saldo de
+// janelas ruins (auditoria 2): <28 soma 1, 28–31 mantém o saldo, >=32
+// desconta 3 (não zera tudo) — assim alternância 27/29 acumula e cai, e
+// 20 FPS com uma janela boa a cada ~5 s também, sem perder a histerese:
+// recuperação boa de verdade limpa o saldo em ~2 s.
 const Q_CARENCIA_MS = 15000;        // sem julgar nos 1os 15 s de frames
 const Q_CARENCIA_SEM_BOM_MS = 30000; // idem, 30 s se nunca viu FPS bom
 const Q_FPS_RUIM = 28, Q_FPS_BOM = 32, Q_FPS_PESSIMO = 15;
-const Q_JANELAS_RUINS = 18;         // ~6 s seguidos abaixo de 28
+const Q_JANELAS_RUINS = 18;         // saldo 18 (~6 s abaixo de 28, sem desconto)
 const Q_JANELAS_PESSIMAS = 9;       // ~3 s seguidos abaixo de 15
+const Q_DESCONTO_BOM = 3;           // janela >=32 desconta 3 do saldo ruim
+// A queda automática só mexe no dinâmico (DPR/pós/nuvens/LOD); geometria
+// (terreno/árvores) só muda na próxima abertura. Se o gargalo for geometria,
+// o 1º degrau pode não aliviar o FPS — por isso o 2º degrau na mesma sessão
+// exige o dobro de julgamento, em vez de cair no embalo (auditoria 2).
+const Q_JANELAS_RUINS_2 = 36;       // 2º degrau: saldo 36 (~12 s abaixo de 28)
+const Q_JANELAS_PESSIMAS_2 = 18;    // 2º degrau: ~6 s seguidos abaixo de 15
 const Q_COOLDOWN_MS = 20000;        // respiro entre duas quedas
 function detectarQualidade() {
   const toque = matchMedia('(pointer: coarse)').matches;
@@ -46,9 +56,13 @@ function lerQualidadeSalva() {
 function salvarQualidade(patch) {
   try { localStorage.setItem(QKEY, JSON.stringify({ ...lerQualidadeSalva(), ...patch })); } catch (_) {}
 }
+// Qualidade vinda de ?qualidade= é teste, não regime do aparelho: a queda
+// automática pode até descer na sessão, mas NÃO grava tetoAuto de 30 dias
+// (auditoria 2) — testar ?qualidade=alto não rebaixa o aparelho por um mês.
+let qVeioDaUrl = false;
 function qualidadeInicial() {
   const url = new URLSearchParams(location.search).get('qualidade');
-  if (url in QORDEM) return url;
+  if (url in QORDEM) { qVeioDaUrl = true; return url; }
   const salvo = lerQualidadeSalva();
   const valido = v => v in QORDEM ? v : null;
   let teto = valido(salvo.tetoAuto);
@@ -62,7 +76,7 @@ const S = {
   dragging: false, lastX: 0, lastY: 0, keys: {}, joy: null, joyUp: false, joyDown: false,
   pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null,
   audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
-  camPos: [0, 700, 0], qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qAvisoAte: 0
+  camPos: [0, 700, 0], qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qAvisoAte: 0, qQuedas: 0
 };
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
@@ -90,16 +104,46 @@ function avaliarQueda(now) {
   if (now - S.qInicio < carencia || now < S.qCooldownAte) { S.qRuins = S.qPessimos = 0; return; }
   if (S.fps < Q_FPS_PESSIMO) S.qPessimos++; else S.qPessimos = 0;
   if (S.fps < Q_FPS_RUIM) S.qRuins++;
-  else if (S.fps >= Q_FPS_BOM) S.qRuins = 0;
-  else S.qRuins = Math.max(0, S.qRuins - 1);
-  if (S.qRuins >= Q_JANELAS_RUINS || S.qPessimos >= Q_JANELAS_PESSIMAS) {
+  else if (S.fps >= Q_FPS_BOM) S.qRuins = Math.max(0, S.qRuins - Q_DESCONTO_BOM);
+  // 28–31: mantém o saldo (nem acumula, nem perdoa)
+  const limiarRuins = S.qQuedas ? Q_JANELAS_RUINS_2 : Q_JANELAS_RUINS;
+  const limiarPessimas = S.qQuedas ? Q_JANELAS_PESSIMAS_2 : Q_JANELAS_PESSIMAS;
+  if (S.qRuins >= limiarRuins || S.qPessimos >= limiarPessimas) {
     const novo = S.qualidade === 'alto' ? 'medio' : 'baixo';
     aplicarQualidade(novo, 'auto');
-    salvarQualidade({ tetoAuto: novo, ts: Date.now() });
+    if (!qVeioDaUrl) salvarQualidade({ tetoAuto: novo, ts: Date.now() });
+    S.qQuedas++;
     S.qRuins = S.qPessimos = 0; S.qCooldownAte = now + Q_COOLDOWN_MS;
     const av = document.getElementById('qAviso');
     if (av) { av.textContent = ' · qualidade reduzida para ' + QUAL[novo].rotulo + ' (FPS baixo)'; S.qAvisoAte = now + 6000; }
   }
+}
+// Aba oculta não consome carência (auditoria 2): rAF pausa escondido, mas o
+// relógio de qInicio corria — voltar depois de minutos julgava sem carência
+// nenhuma, sobre o aquecimento da volta. Ao voltar, julgamento recomeça do
+// zero: carência nova e janela de FPS nova (sem FPS fantasma do tempo fora).
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    S.qInicio = 0; S.qRuins = 0; S.qPessimos = 0;
+    S.fpsWindowStart = 0; S.fpsFrames = 0;
+  }
+});
+// Instrumentos do HUD: bússola, medidor de altura, pino do joystick e sítio ativo.
+const hudEl = id => document.getElementById(id);
+const rosaEl = hudEl('rosa'), pinoAltEl = hudEl('medidorPino'), pinoJoyEl = hudEl('joyPino');
+let hudChave = '';
+function atualizarInstrumentos() {
+  const jx = S.joy ? S.joy.x : 0, jy = S.joy ? S.joy.y : 0;
+  const chave = [S.yaw, S.dist, S.centerX, S.centerZ, jx, jy].map(v => v.toFixed(2)).join();
+  if (chave === hudChave) return;
+  hudChave = chave;
+  if (rosaEl) rosaEl.setAttribute('transform', 'rotate(' + (S.yaw * 180 / Math.PI) + ')');
+  if (pinoAltEl) pinoAltEl.style.bottom = (100 * Math.log(S.dist / 170) / Math.log(1400 / 170)) + '%';
+  if (pinoJoyEl) pinoJoyEl.style.transform = 'translate(' + (jx * 32) + 'px,' + (jy * 32) + 'px)';
+  document.querySelectorAll('#sites button').forEach((b, i) => {
+    const alvo = i ? REF_SITES[i - 1] : { wx: 0, wz: 0 };
+    b.setAttribute('aria-pressed', Math.hypot(S.centerX - alvo.wx, S.centerZ - alvo.wz) < 15 ? 'true' : 'false');
+  });
 }
 function pintarBotoesQualidade() {
   document.querySelectorAll('#qualidade button').forEach(b =>
@@ -983,7 +1027,7 @@ function initGL(note) {
   }
   const casaInstBuf=buffer(new Float32Array(casaInst)), casaInst2Buf=buffer(new Float32Array(casaInst2));
   const casaTotal=casaInst.length/4;
-  hudMsg.textContent = 'Talaroa 3D — ' + placed.toLocaleString('pt-BR') + ' árvores instanciadas · arrastar olha · WASD voa · E/Q sobe/desce · Shift rápido · M som';
+  hudMsg.textContent = placed.toLocaleString('pt-BR') + ' árvores';
   function mat4(aspect) {
     const f = 1 / Math.tan(0.45), near = 1, far = 4000;
     const cp = Math.cos(S.pitch), sp = Math.sin(S.pitch), cy = Math.cos(S.yaw), sy = Math.sin(S.yaw);
@@ -1103,6 +1147,7 @@ function initGL(note) {
     requestAnimationFrame(frame);
     updateFps(now);
     moveCamera(now);
+    atualizarInstrumentos();
     const dpr = Math.min(devicePixelRatio || 1, QUAL[S.qualidade].dpr);
     const cw = Math.floor(innerWidth * dpr), ch = Math.floor(innerHeight * dpr);
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
@@ -1254,7 +1299,7 @@ const endCanvasPointer = e => {
 canvas.addEventListener('pointerup', endCanvasPointer);
 canvas.addEventListener('pointercancel', endCanvasPointer);
 addEventListener('keydown', e => {
-  if (e.key === '0') { S.centerX = 0; S.centerZ = 0; if (S.ready) S.distTarget = 950; hudMsg.textContent = 'Talaroa 3D — vista geral · arrastar olha · WASD voa · 1–8 sítios'; }
+  if (e.key === '0') { S.centerX = 0; S.centerZ = 0; if (S.ready) S.distTarget = 950; hudMsg.textContent = 'Vista geral'; }
   else if (e.key >= '1' && e.key <= '8') {
     const site = REF_SITES[Number(e.key) - 1];
     if (site) { S.centerX = site.wx; S.centerZ = site.wz; if (S.ready) S.distTarget = 240; hudMsg.textContent = site.name + ' — ' + site.role; }
@@ -1272,15 +1317,31 @@ addEventListener('keydown', e => {
     src.connect(filt); filt.connect(gain); gain.connect(AC.destination);
     src.start(); lfo.start();
     hudMsg.textContent = 'Som ligado — vento e mar sintetizados';
-  } else if (e.key.toLowerCase() === 'h') hud.style.display = hud.style.display === 'none' ? '' : 'none';
+  } else if (e.key.toLowerCase() === 'h') document.body.classList.toggle('sem-hud');
 });
 
 const sitesEl = document.getElementById('sites');
 if (sitesEl) {
   const go = key => dispatchEvent(new KeyboardEvent('keydown', { key }));
-  ['0','1','2','3','4','5','6','7','8'].forEach(k => {
-    const b = document.createElement('button'); b.textContent = k;
-    b.addEventListener('pointerdown', e => { e.preventDefault(); go(k); });
+  // ícones na ordem: visão geral + os 8 REF_SITES
+  const ICONES = [
+    'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', // globo
+    'M3 20l6-11h6l6 11zM10 9l2 3 2-3M11 5c-1-1 1-2 0-3M15 5c-1-1 1-2 0-3', // vulcão
+    'M3 5h6l3 7-2 8M21 5h-6l-2 5 3 4-1 6', // fenda
+    'M2 19h20M4 19l3-9h10l3 9', // planalto
+    'M12 5a2 2 0 1 0 0-.1M12 7v14M8 11h8M4 14c1 9 15 9 16 0', // âncora
+    'M12 21V9M12 13C7 13 5 10 5 6c4 0 7 3 7 7M12 11c0-4 3-7 7-7 0 4-2 7-7 7', // várzea
+    'M12 21v-9M3 12c2-8 16-8 18 0zM4 21h16', // savana
+    'M2 15c3-3 5 3 8 0s5 3 8 0l4 0M2 20c3-3 5 3 8 0s5 3 8 0l4 0M17 7a3 3 0 1 0 0-.1', // enseada
+    'M12 2v8M12 10l-8 11M12 10v11M12 10l8 11' // delta
+  ];
+  ICONES.forEach((d, i) => {
+    const b = document.createElement('button'); b.className = 'placa';
+    b.title = i ? i + ' · ' + REF_SITES[i - 1].name : '0 · Vista geral';
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-pressed', i ? 'false' : 'true');
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
+    b.addEventListener('click', () => go(String(i))); // click: arrastar a lista não dispara voo
     sitesEl.appendChild(b);
   });
 }
