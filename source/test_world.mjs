@@ -339,9 +339,14 @@ test('corAltitude: contínua, em [0,1] e contraste neve x rocha limitado', () =>
   // Rocha alta exposta (declive do flanco, sem neve cheia) x neve do topo:
   const rochaAlta = corAltitude(base, 3000, kura.wx + 22, kura.wz);
   const neveTopo = corAltitude(base, 4600, kura.wx, kura.wz);
-  assert(lum(rochaAlta) > 0.45, `rocha de altitude escura demais: ${rochaAlta}`);
-  assert(lum(neveTopo) / lum(rochaAlta) < 1.9,
-    `contraste neve/rocha alto demais: ${lum(neveTopo)} / ${lum(rochaAlta)}`);
+  // Auditoria 22/12/2026: rocha basalto quente 0,45/0,42/0,40. Cru o
+  // contraste e ~2,1x, mas a grade ACES comprime p/ ~1,30x ao sol (antes
+  // 1,18x e rocha ao sol mais clara que neve em sombra = cinza uniforme).
+  // Limites: nem preto (vaca malhada) nem colado na neve (cinza uniforme).
+  assert(lum(rochaAlta) > 0.38, `rocha de altitude escura demais: ${rochaAlta}`);
+  const razao = lum(neveTopo) / lum(rochaAlta);
+  assert(razao > 1.9 && razao < 2.3,
+    `contraste neve/rocha fora da faixa: ${lum(neveTopo)} / ${lum(rochaAlta)}`);
   assert(ruidoAltitude(kura.wx, kura.wz) >= 0 && ruidoAltitude(kura.wx, kura.wz) <= 1);
   assert(decliveAltitude(kura.wx, kura.wz) < decliveAltitude(kura.wx + 15, kura.wz),
     'declive do flanco não passa o do topo');

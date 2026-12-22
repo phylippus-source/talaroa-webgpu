@@ -426,3 +426,27 @@ sRGB de referência convertidas à mão p/ o espaço pré-grade).
 - Suíte: 87 testes verdes (world 26, qualidade 25, besiege 8, hud 10,
   lod 8, vistas 10); página ~59,5 KB (gzip ~21,8 KB). Sem verificação
   visual renderizada: a prova é o olho do autor no Moto G52.
+
+## Tarefas autônomas de 22/12/2026 (LOD, pluma, neve)
+
+Três commits separados, sem intervenção do autor, `atlas/` intocado:
+
+- **Calibração do LOD** (`5ce0770`): só a cauda — `lodSome` 1500→1950
+  (Baixo), 1800→2150 (Médio), 2100→2350 (Alto). No zoom máximo top-down
+  as células ficam a 1.384–1.590 da câmera e a fração média de árvores
+  era 0,009 (ilha careca); agora 0,088, vista geral +1,1% de instâncias,
+  sítio idêntico. +1 teste de guarda em `test_lod.mjs`.
+- **Piso da pluma** (`0097e5c`): marco com piso próprio (`lodPluma`,
+  fração mínima 0,60, sem `lodSome`, anéis ×1,6) e Baixo desenhando os
+  90 blobs (truncar em 45 cortava o topo). Vista geral Baixo 12/45→85/90,
+  zoom máximo 2/45→64/90, nunca some. +1 teste.
+- **Auditoria da neve**: transição estava certa; o defeito era contraste
+  (grade ACES comprimia rocha×neve a 1,18× ao sol, rocha ao sol mais
+  clara que neve em sombra) e face norte pelada (neve zero abaixo de
+  3.750 m). Três números: rocha alta basalto quente `[0.45,0.42,0.40]`
+  (contraste ao sol 1,30×), viés assimétrico (+380 S/SW, −190 N/NE) e
+  janela de neve 70 m abaixo (2880–3680). Linha 50% N 4.154→~3.928 m,
+  assimetria S/SW preservada. Teste de contraste atualizado p/ a faixa
+  nova (nem preto, nem cinza uniforme). Resíduo: patch sem shade apaga
+  modelagem de face de perto — próximo passo se um dia mexer além de
+  números.

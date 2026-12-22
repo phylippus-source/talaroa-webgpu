@@ -254,7 +254,7 @@ function corTerrenoBase(alt, moist, river, wx, wz) {
 // qualidade e entre o mesh global e o patch de perto. (O slope antigo,
 // hypot/900 sobre 2 células, saturava em 1 no Baixo e pintava a neve
 // do flanco 100% de marrom.)
-const COR_ROCHA_ALT = [0.54, 0.53, 0.54]; // cinza frio claro (rocha do Kura sem virar preto)
+const COR_ROCHA_ALT = [0.45, 0.42, 0.40]; // basalto quente escuro: a grade (ACES) clareava o cinza 0,54 ate quase a neve (contraste ao sol 1,18x, rocha ao sol mais clara que neve em sombra = cinza uniforme); agora 1,30x ao sol, separacao de matiz contra a neve azulada
 function ruidoAltitude(wx, wz) {
     return fbm2(wx * 0.04 + 27.3, wz * 0.04 + 11.9, 3, 4741);
 }
@@ -271,7 +271,7 @@ function misturaRocha(alt, ruido) {
 // o limite fica irregular na faixa ~3.200-3.700 m, nunca anel perfeito.
 function misturaNeve(alt, declive, ruido, vies = 0) {
     const altEfetiva = alt + (ruido - 0.5) * 650 - 500 * smoothstep(0.45, 1, declive) + vies;
-    return smoothstep(2950, 3750, altEfetiva) * 0.97;
+    return smoothstep(2880, 3680, altEfetiva) * 0.97; // janela 70 m abaixo: compensa slope+ruido e devolve neve a face norte
 }
 // Aplica encosta -> rocha de altitude -> neve sobre a cor base (vegetação/
 // praia/rio). Retorna [r, g, b, rocha, neve]; rocha/neve servem ao piso
@@ -285,8 +285,12 @@ function corAltitude(c, alt, wx, wz) {
     // em relação ao pico, passo fixo — mesma cor nos 3 níveis/meshes.
     const dx = wx - REF_SITES[0].wx, dz = wz - REF_SITES[0].wz;
     const distPico = Math.hypot(dx, dz);
+    // Vies assimetrico: +380 m S/SW (acumula), so -190 m N/NE — simetrico
+    // deixava o norte sem neve abaixo de 3.750 m (calota pelada, linha
+    // 50% ~650 m acima da face SW); assimetria de geleira fica ~500 m.
+    const bruto = clamp((dz - dx * 0.6) / Math.max(distPico, 1), -1, 1);
     const vies = distPico < 140
-        ? 380 * clamp((dz - dx * 0.6) / Math.max(distPico, 1), -1, 1) * smoothstep(140, 60, distPico)
+        ? (bruto > 0 ? 380 : 190) * bruto * smoothstep(140, 60, distPico)
         : 0;
     const neve = misturaNeve(alt, declive, ruido, vies);
     const mistura = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
