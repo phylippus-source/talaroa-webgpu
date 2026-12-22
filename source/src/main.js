@@ -275,7 +275,7 @@ function initGL(note) {
     pitch = clamp(pitch + (e.clientY - lastY) * 0.005, 0.15, 1.45);
     lastX = e.clientX; lastY = e.clientY;
   };
-  canvas.onwheel = e => { e.preventDefault(); distTarget = clamp(distTarget * Math.exp(e.deltaY * 0.001), 90, 1600); };
+  canvas.onwheel = e => { e.preventDefault(); distTarget = clamp(distTarget * Math.exp(e.deltaY * 0.001), 170, 1400); };
   window.__cameraDist = v => { distTarget = v; };
   const keys = {};
   const keyName = e => e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
@@ -292,14 +292,14 @@ function initGL(note) {
     if (keys['s'] || keys['arrowdown']) { centerX -= fx * speed; centerZ -= fz * speed; }
     if (keys['a'] || keys['arrowleft']) { centerX -= rx * speed; centerZ -= rz * speed; }
     if (keys['d'] || keys['arrowright']) { centerX += rx * speed; centerZ += rz * speed; }
-    if (keys['e']) distTarget = clamp(distTarget - speed * 1.6, 90, 1600);
-    if (keys['q']) distTarget = clamp(distTarget + speed * 1.6, 90, 1600);
+    if (keys['e']) distTarget = clamp(distTarget - speed * 1.6, 170, 1400);
+    if (keys['q']) distTarget = clamp(distTarget + speed * 1.6, 170, 1400);
     if (window.__joy) {
       centerX += (fx * -window.__joy.y + rx * window.__joy.x) * speed * 2.2;
       centerZ += (fz * -window.__joy.y + rz * window.__joy.x) * speed * 2.2;
     }
-    if (window.__joyUp) distTarget = clamp(distTarget - speed * 1.6, 90, 1600);
-    if (window.__joyDown) distTarget = clamp(distTarget + speed * 1.6, 90, 1600);
+    if (window.__joyUp) distTarget = clamp(distTarget - speed * 1.6, 170, 1400);
+    if (window.__joyDown) distTarget = clamp(distTarget + speed * 1.6, 170, 1400);
     dist += (distTarget - dist) * Math.min(1, dt * 6);
     centerX = clamp(centerX, -520, 520); centerZ = clamp(centerZ, -520, 520);
   }
@@ -484,7 +484,7 @@ if (joyEl) {
       y: clamp((t.clientY - (r.top + r.height / 2)) / (r.height / 2), -1, 1)
     };
   };
-  joyEl.addEventListener('pointerdown', e => { e.preventDefault(); setJoy(e); }, { passive: false });
+  joyEl.addEventListener('pointerdown', e => { e.preventDefault(); joyEl.setPointerCapture(e.pointerId); setJoy(e); }, { passive: false });
   joyEl.addEventListener('pointermove', e => { e.preventDefault(); setJoy(e); }, { passive: false });
   joyEl.addEventListener('pointerup', () => window.__joy = null);
   const upEl = document.getElementById('up'), downEl = document.getElementById('down');
