@@ -145,6 +145,34 @@ function initGL(note) {
     gl.bindBuffer(type || gl.ARRAY_BUFFER, b); gl.bufferData(type || gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; }
   const vbo = buffer(new Float32Array(verts)), cbo = buffer(new Float32Array(cols));
   const ibo = buffer(new Uint32Array(idx), gl.ELEMENT_ARRAY_BUFFER);
+  const PATCH = 96;
+  const patchVerts = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
+  const patchCols = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
+  const patchIdx = [];
+  for (let z = 0; z < PATCH; z++) for (let x = 0; x < PATCH; x++) {
+    const a = z * (PATCH + 1) + x, b = a + 1, c2 = a + PATCH + 1, d = c2 + 1;
+    patchIdx.push(a, c2, b, b, c2, d);
+  }
+  const patchVbo = buffer(patchVerts), patchCbo = buffer(patchCols);
+  const patchIbo = buffer(new Uint32Array(patchIdx), gl.ELEMENT_ARRAY_BUFFER);
+  let patchCx = 1e9, patchCz = 1e9, patchSize = 0;
+  function updatePatch(size) {
+    if (Math.abs(centerX - patchCx) < size * 0.08 && Math.abs(centerZ - patchCz) < size * 0.08 && Math.abs(size - patchSize) < size * 0.15) return;
+    patchCx = centerX; patchCz = centerZ; patchSize = size;
+    let n = 0;
+    for (let z = 0; z <= PATCH; z++) for (let x = 0; x <= PATCH; x++) {
+      const wx = centerX + (x / PATCH - 0.5) * size, wz = centerZ + (z / PATCH - 0.5) * size;
+      const s2 = sampleTMap(wx, wz);
+      const alt = s2.alt + (Math.sin(wx * 1.7) * Math.cos(wz * 1.3)) * 18 * Math.min(1, Math.max(0, s2.alt) / 800);
+      patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * 0.012 + 0.06; patchVerts[n + 2] = wz;
+      let c = alt < 0 ? [0.10, 0.42, 0.56] : alt > 3400 ? [0.95, 0.97, 1] : alt > 2200 ? [0.32, 0.28, 0.24]
+        : s2.river > 0.4 ? [0.15, 0.45, 0.75] : [0.78 - 0.68 * s2.moist, 0.68 - 0.36 * s2.moist, 0.40 - 0.26 * s2.moist];
+      patchCols[n] = c[0]; patchCols[n + 1] = c[1]; patchCols[n + 2] = c[2];
+      n += 3;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.bufferData(gl.ARRAY_BUFFER, patchVerts, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.bufferData(gl.ARRAY_BUFFER, patchCols, gl.DYNAMIC_DRAW);
+  }
   const oceanVerts = new Float32Array([-4000, -0.25, -4000, 4000, -0.25, -4000, -4000, -0.25, 4000, 4000, -0.25, 4000]);
   const oceanCols = new Float32Array([0.03, 0.20, 0.42, 0.03, 0.20, 0.42, 0.03, 0.20, 0.42, 0.03, 0.20, 0.42]);
   const oceanVbo = buffer(oceanVerts), oceanCbo = buffer(oceanCols);
@@ -342,6 +370,13 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
+    if (dist < 520) {
+      updatePatch(dist * 1.1);
+      gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, patchIbo);
+      gl.drawElements(gl.TRIANGLES, patchIdx.length, gl.UNSIGNED_INT, 0);
+    }
     gl.useProgram(treeProg);
     gl.uniformMatrix4fv(gl.getUniformLocation(treeProg, 'mvp'), false, m);
     gl.uniform1f(gl.getUniformLocation(treeProg, 'time'), now / 1000);
