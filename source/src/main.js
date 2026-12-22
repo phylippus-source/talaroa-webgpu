@@ -1,194 +1,72 @@
-﻿
 const canvas = document.getElementById('canvas');
 const hud = document.getElementById('hud');
-const fpsDisplay = document.getElementById('fps');
-const msDisplay = document.getElementById('ms');
-const altitudeDisplay = document.getElementById('altitude');
-const coordsDisplay = document.getElementById('coords');
-
-let adapter;
-let device;
-let context;
-let swapChainFormat;
-let renderPipeline;
-let depthTexture;
-let tMapTexture;
-let noiseTexture;
-let frameCount = 0;
-let lastTime = performance.now();
-let fps = 0;
-let ms = 0;
-
-const g = {
-    viewProj: mat4.create(),
-    cameraPos: vec3.fromValues(0, 1000, 0),
-    lightDir: vec3.fromValues(0, -1, 0),
-    lightColor: vec3.fromValues(1, 1, 1),
-    time: 0,
-};
-
-const uniforms = new Float32Array(28);
-uniforms.set(g.viewProj, 0);
-uniforms.set(g.cameraPos, 16);
-uniforms.set(g.lightDir, 20);
-uniforms.set(g.lightColor, 24);
-uniforms[28] = g.time;
-
-const bindGroupLayout = device.createBindGroupLayout({
-    entries: [
-        { binding: 0, visibility: GPUShaderStage.ALL, buffer: { type: 'uniform-buffer' } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { format: 'rgba16float' } },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { format: 'r32float' } },
-    ],
+let centerX = 0, centerZ = 0, scaleKm = 520;
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, LV > 1 ? 1.5 : 2);
+  canvas.width = Math.floor(innerWidth * dpr);
+  canvas.height = Math.floor(innerHeight * dpr);
+  canvas.style.width = innerWidth + 'px';
+  canvas.style.height = innerHeight + 'px';
+}
+addEventListener('resize', resize); resize();
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const k = 2 * scaleKm / innerHeight;
+  centerX -= (e.clientX - lastX) * k; centerZ -= (e.clientY - lastY) * k;
+  lastX = e.clientX; lastY = e.clientY;
 });
-
-const pipelineLayout = device.createPipelineLayout({
-    bindGroupLayouts: [bindGroupLayout],
+canvas.addEventListener('pointerup', () => dragging = false);
+addEventListener('wheel', e => { scaleKm = clamp(scaleKm * Math.exp(e.deltaY * 0.001), 25, 900); }, { passive: true });
+addEventListener('keydown', e => {
+  if (e.key === '0') { centerX = 0; centerZ = 0; scaleKm = 520; }
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 8 && REF_SITES[n - 1]) { centerX = REF_SITES[n - 1].wx; centerZ = REF_SITES[n - 1].wz; scaleKm = 90; }
+  if (e.key === 'h' || e.key === 'H') hud.classList.toggle('hidden');
 });
-
-const createShaderModule = (code) => device.createShaderModule({ code });
-
-const createRenderPipeline = (shaderCode) => {
-    return device.createRenderPipeline({
-        layout: pipelineLayout,
-        vertex: {
-            module: createShaderModule(shaderCode),
-            entryPoint: 'vs_sky',
-            buffers: [],
-        },
-        fragment: {
-            module: createShaderModule(shaderCode),
-            entryPoint: 'fs_sky',
-            targets: [{ format: swapChainFormat }],
-        },
-        primitive: {
-            topology: 'triangle-list',
-        },
-        depthStencil: {
-            depthWriteEnabled: true,
-            depthCompare: 'less',
-            format: 'depth32float',
-        },
-    });
-};
-
-const createDepthTexture = () => {
-    return device.createTexture({
-        size: [canvas.width, canvas.height, 1],
-        format: 'depth32float',
-        usage: GPUTextureUsage.RENDER_ATTACHMENT,
-    });
-};
-
-const createTMapTexture = (data) => {
-    return device.createTexture({
-        size: [data.width, data.height, 1],
-        format: 'rgba16float',
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    });
-};
-
-const createNoiseTexture = (data) => {
-    return device.createTexture({
-        size: [data.width, data.height, 1],
-        format: 'r32float',
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    });
-};
-
-const createBindGroup = () => {
-    return device.createBindGroup({
-        layout: bindGroupLayout,
-        entries: [
-            { binding: 0, resource: { buffer: device.createBuffer({ size: uniforms.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) } },
-            { binding: 1, resource: tMapTexture.createView() },
-            { binding: 2, resource: noiseTexture.createView() },
-        ],
-    });
-};
-
-const updateUniforms = () => {
-    uniforms.set(g.viewProj, 0);
-    uniforms.set(g.cameraPos, 16);
-    uniforms.set(g.lightDir, 20);
-    uniforms.set(g.lightColor, 24);
-    uniforms[28] = g.time;
-    device.queue.writeBuffer(bindGroup.getBuffer(0), 0, uniforms);
-};
-
-const render = () => {
-    const commandEncoder = device.createCommandEncoder();
-    const textureView = context.getCurrentTexture().createView();
-    const renderPassDescriptor = {
-        colorAttachments: [{
-            view: textureView,
-            resolveTarget: undefined,
-            loadValue: { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
-            storeOp: 'store',
-        }],
-        depthStencilAttachment: {
-            view: depthTexture.createView(),
-            depthLoadValue: 1.0,
-            depthStoreOp: 'store',
-            stencilLoadValue: 0,
-            stencilStoreOp: 'store',
-        },
-    };
-
-    const passEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
-    passEncoder.setPipeline(renderPipeline);
-    passEncoder.setBindGroup(0, bindGroup);
-    passEncoder.draw(3, 1, 0, 0);
-    passEncoder.endPass();
-
-    device.queue.submit([commandEncoder.finish()]);
-    frameCount++;
-    const now = performance.now();
-    const deltaTime = now - lastTime;
-    if (deltaTime >= 1000) {
-        fps = frameCount;
-        ms = deltaTime / frameCount;
-        fpsDisplay.textContent = fps;
-        msDisplay.textContent = ms.toFixed(2);
-        frameCount = 0;
-        lastTime = now;
+async function init() {
+  if (!navigator.gpu) throw new Error('WebGPU não suportado neste navegador');
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) throw new Error('Sem adaptador WebGPU');
+  const device = await adapter.requestDevice();
+  const ctx = canvas.getContext('webgpu');
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({ device, format, alphaMode: 'opaque' });
+  generateWorld();
+  const tex = device.createTexture({ size: [512, 512], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+  device.queue.writeTexture({ texture: tex }, tMapF16, { bytesPerRow: 512 * 8, rowsPerImage: 512 }, [512, 512]);
+  const uni = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const module = device.createShaderModule({ code: shaders.W_MAIN });
+  const pipeline = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module, entryPoint: 'vs' },
+    fragment: { module, entryPoint: 'fs', targets: [{ format }] },
+    primitive: { topology: 'triangle-list' }
+  });
+  const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
+    { binding: 0, resource: { buffer: uni } },
+    { binding: 1, resource: tex.createView() }
+  ]});
+  const data = new Float32Array(8);
+  let frames = 0, last = performance.now();
+  function frame(now) {
+    data[0] = centerX; data[1] = centerZ; data[2] = scaleKm; data[3] = canvas.width / canvas.height; data[4] = now / 1000;
+    device.queue.writeBuffer(uni, 0, data);
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', clearValue: { r: 0.02, g: 0.08, b: 0.16, a: 1 }, storeOp: 'store' }] });
+    pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.draw(3); pass.end();
+    device.queue.submit([enc.finish()]);
+    frames++;
+    if (now - last >= 1000) {
+      document.getElementById('fps').textContent = frames;
+      document.getElementById('ms').textContent = (1000 / Math.max(frames, 1)).toFixed(1);
+      document.getElementById('altitude').textContent = Math.round(scaleKm * 2);
+      document.getElementById('coords').textContent = Math.round(centerX) + ', ' + Math.round(centerZ);
+      frames = 0; last = now;
     }
-};
-
-const initWebGPU = async () => {
-    if (!navigator.gpu) {
-        alert('WebGPU not supported');
-        return;
-    }
-
-    adapter = await navigator.gpu.requestAdapter();
-    device = await adapter.requestDevice();
-    context = canvas.getContext('webgpu');
-    swapChainFormat = navigator.gpu.getPreferredCanvasFormat();
-    context.configure({
-        device: device,
-        format: swapChainFormat,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT,
-    });
-
-    depthTexture = createDepthTexture();
-    tMapTexture = createTMapTexture({ width: 1024, height: 1024 }); // Placeholder, replace with actual data from world.js
-    noiseTexture = createNoiseTexture({ width: 1024, height: 1024 }); // Placeholder, replace with actual data from world.js
-
-    renderPipeline = createRenderPipeline(shaders.W_SKY);
-    bindGroup = createBindGroup();
-
-    requestAnimationFrame(render);
-};
-
-const handleInput = (event) => {
-    // Placeholder for input handling, replace with actual logic
-};
-
-document.addEventListener('keydown', handleInput);
-document.addEventListener('keyup', handleInput);
-document.addEventListener('mousemove', handleInput);
-document.addEventListener('mousedown', handleInput);
-document.addEventListener('mouseup', handleInput);
-
-initWebGPU();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+init();

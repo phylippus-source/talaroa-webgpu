@@ -1,160 +1,39 @@
-﻿const wgslCommon = `
-struct G {
-    viewProj: mat4x4<f32>,
-    cameraPos: vec3<f32>,
-    lightDir: vec3<f32>,
-    lightColor: vec3<f32>,
-    time: f32,
-};
-
-struct Uniforms {
-    g: G,
-    tMapSize: vec2<f32>,
-};
-
-@group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var tMap: texture_2d<rgba16float>;
-@group(0) @binding(2) var noise: texture_2d<f32>;
-
-fn noise3d(p: vec3<f32>) -> f32 {
-    return textureSample(noise, textureSampler(), p.xy * 0.01).r;
+const W_MAIN = /*wgsl*/`
+struct U { center: vec2<f32>, scale: f32, aspect: f32, time: f32, pad0: f32, pad1: f32, pad2: f32 };
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var tMap: texture_2d<f32>;
+struct VSOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex fn vs(@builtin(vertex_index) i: u32) -> VSOut {
+  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  var o: VSOut; o.pos = vec4<f32>(p[i], 0.0, 1.0); o.uv = p[i]; return o;
 }
-
-fn fbm(p: vec3<f32>, octaves: i32) -> f32 {
-    var value = 0.0;
-    var amplitude = 0.5;
-    var frequency = 1.0;
-    for (var i = 0; i < octaves; i++) {
-        value += amplitude * noise3d(p * frequency);
-        amplitude *= 0.5;
-        frequency *= 2.0;
-    }
-    return value;
+fn sampleAt(wx: f32, wz: f32) -> vec4<f32> {
+  let gx = clamp(i32((wx / 1000.0 + 0.5) * 512.0), 0, 511);
+  let gz = clamp(i32((wz / 1000.0 + 0.5) * 512.0), 0, 511);
+  return textureLoad(tMap, vec2<i32>(gx, gz), 0);
 }
-
-fn heightfieldRayShadow(pos: vec3<f32>, lightDir: vec3<f32>, maxDist: f32, steps: i32) -> f32 {
-    var shadow = 1.0;
-    var stepDist = maxDist / f32(steps);
-    var currentPos = pos;
-    for (var i = 0; i < steps; i++) {
-        currentPos += lightDir * stepDist;
-        var height = textureSample(tMap, textureSampler(), currentPos.xz / uniforms.tMapSize).r;
-        if (currentPos.y < height) {
-            shadow = 0.0;
-            break;
-        }
-    }
-    return shadow;
-}
-`;
-
-const W_SKY = `
-${wgslCommon}
-@stage(vertex)
-fn vs_sky(@builtin(vertex_index) vertexIndex : u32) -> @builtin(position) vec4<f32> {
-    var pos = vec4<f32>(vertexIndex == 1 ? vec3<f32>(1.0, 1.0, 0.0) : vertexIndex == 2 ? vec3<f32>(-1.0, 1.0, 0.0) : vec3<f32>(0.0, -1.0, 0.0), 1.0);
-    return uniforms.g.viewProj * pos;
-}
-
-@stage(fragment)
-fn fs_sky(@builtin(position) fragCoord : vec4<f32>) -> @location(0) vec4<f32> {
-    var dir = normalize(fragCoord.xyz / fragCoord.w);
-    var sunAngle = max(dot(dir, uniforms.g.lightDir), 0.0);
-    var rayleigh = 0.8 * pow(sunAngle, 1.5);
-    var mie = 0.2 * pow(sunAngle, 5.0);
-    var clouds = fbm(dir * 100.0, 4) * 0.5 + 0.5;
-    var fog = exp(-fragCoord.z * 0.0001);
-    var color = uniforms.g.lightColor * (rayleigh + mie + clouds) * fog;
-    return vec4<f32>(color, 1.0);
-}
-`;
-
-const W_TERRAIN = `
-${wgslCommon}
-@stage(vertex)
-fn vs_terrain(@builtin(vertex_index) vertexIndex : u32) -> @builtin(position) vec4<f32> {
-    var pos = vec4<f32>(vertexIndex == 1 ? vec3<f32>(1.0, 1.0, 0.0) : vertexIndex == 2 ? vec3<f32>(-1.0, 1.0, 0.0) : vec3<f32>(0.0, -1.0, 0.0), 1.0);
-    return uniforms.g.viewProj * pos;
-}
-
-@stage(fragment)
-fn fs_terrain(@builtin(position) fragCoord : vec4<f32>) -> @location(0) vec4<f32> {
-    var dir = normalize(fragCoord.xyz / fragCoord.w);
-    var height = textureSample(tMap, textureSampler(), dir.xz * 0.001).r;
-    var shadow = heightfieldRayShadow(fragCoord.xyz, uniforms.g.lightDir, 1000.0, 6);
-    var color = vec3<f32>(0.0);
-    if (height > 3700.0) {
-        color = vec3<f32>(1.0, 1.0, 1.0); // Snow
-    } else if (height > 3200.0) {
-        color = vec3<f32>(0.5, 0.5, 0.5); // Glacier
-    } else if (height > 2000.0) {
-        color = vec3<f32>(0.3, 0.5, 0.2); // Forest
-    } else if (height > 1000.0) {
-        color = vec3<f32>(0.8, 0.5, 0.3); // Savanna
-    } else {
-        color = vec3<f32>(0.8, 0.8, 0.5); // Desert
-    }
-    color *= shadow;
-    return vec4<f32>(color, 1.0);
-}
-`;
-
-const W_OCEAN = `
-${wgslCommon}
-@stage(vertex)
-fn vs_ocean(@builtin(vertex_index) vertexIndex : u32) -> @builtin(position) vec4<f32> {
-    var pos = vec4<f32>(vertexIndex == 1 ? vec3<f32>(1.0, 1.0, 0.0) : vertexIndex == 2 ? vec3<f32>(-1.0, 1.0, 0.0) : vec3<f32>(0.0, -1.0, 0.0), 1.0);
-    return uniforms.g.viewProj * pos;
-}
-
-@stage(fragment)
-fn fs_ocean(@builtin(position) fragCoord : vec4<f32>) -> @location(0) vec4<f32> {
-    var dir = normalize(fragCoord.xyz / fragCoord.w);
-    var height = textureSample(tMap, textureSampler(), dir.xz * 0.001).r;
-    var depth = height - fragCoord.y;
-    var waveHeight = 0.0;
-    for (var i = 0; i < 4; i++) {
-        var angle = uniforms.g.time + float(i) * 1.0;
-        var wave = sin(dir.x * 10.0 + angle) * cos(dir.z * 10.0 + angle) * 0.1;
-        waveHeight += wave;
-    }
-    waveHeight *= max(0.0, depth);
-    var color = vec3<f32>(0.0, 0.0, 1.0) + waveHeight * vec3<f32>(0.5, 0.5, 0.5);
-    return vec4<f32>(color, 1.0);
-}
-`;
-
-const W_POST = `
-${wgslCommon}
-@stage(vertex)
-fn vs_post(@builtin(vertex_index) vertexIndex : u32) -> @builtin(position) vec4<f32> {
-    var pos = vec4<f32>(vertexIndex == 1 ? vec3<f32>(1.0, 1.0, 0.0) : vertexIndex == 2 ? vec3<f32>(-1.0, 1.0, 0.0) : vec3<f32>(0.0, -1.0, 0.0), 1.0);
-    return uniforms.g.viewProj * pos;
-}
-
-@stage(fragment)
-fn fs_post(@builtin(position) fragCoord : vec4<f32>) -> @location(0) vec4<f32> {
-    var color = textureSample(tMap, textureSampler(), fragCoord.xy * 0.001).rgb;
-    var bloom = color * 0.1;
-    color = color + bloom;
-    color = color / (color + vec3<f32>(1.0));
-    color = color * 2.0 - 1.0;
-    color = color * 0.5 + 0.5;
-    return vec4<f32>(color, 1.0);
-}
-`;
-
-const shaders = {
-    W_SKY,
-    W_TERRAIN,
-    W_OCEAN,
-    W_POST,
-};
-
-// Bindings and uniforms expected by main.js
-// g: G
-// tMap: texture_2d<rgba16float>
-// noise: texture_2d<f32>
-```
-
-This code provides the complete `shaders.js` file for the `talaroa-webgpu` project, including the required shaders for sky, terrain, ocean, and post-processing. Each shader is designed to meet the specified technical and performance constraints, ensuring compatibility across different devices and platforms.
+@fragment fn fs(in: VSOut) -> @location(0) vec4<f32> {
+  let wx = u.center.x + in.uv.x * u.scale * u.aspect;
+  let wz = u.center.y - in.uv.y * u.scale;
+  let s = sampleAt(wx, wz);
+  let alt = s.r; let moist = s.g; let river = s.b; let heat = s.a;
+  let e = 4.0;
+  let shade = clamp(0.75 + (sampleAt(wx - e, wz - e).r - sampleAt(wx + e, wz + e).r) / 900.0, 0.45, 1.25);
+  var col: vec3<f32>;
+  if (alt < 0.0) {
+    let d = clamp(-alt / 800.0, 0.0, 1.0);
+    col = mix(vec3<f32>(0.10, 0.45, 0.55), vec3<f32>(0.01, 0.10, 0.28), d);
+  } else {
+    let dry = vec3<f32>(0.76, 0.66, 0.42);
+    let wet = vec3<f32>(0.10, 0.42, 0.18);
+    col = mix(dry, wet, clamp(moist, 0.0, 1.0));
+    col = mix(col, vec3<f32>(0.45, 0.38, 0.30), clamp((alt - 1800.0) / 1400.0, 0.0, 1.0));
+    col = mix(col, vec3<f32>(0.95, 0.97, 1.0), clamp((alt - 3400.0) / 700.0, 0.0, 1.0));
+    col *= shade;
+  }
+  col = mix(col, vec3<f32>(0.15, 0.45, 0.75), clamp(river * step(0.0, alt), 0.0, 0.85));
+  col = mix(col, vec3<f32>(0.85, 0.30, 0.10), clamp(heat - 0.75, 0.0, 0.25) * 2.0);
+  let vig = 1.0 - 0.18 * dot(in.uv, in.uv);
+  return vec4<f32>(col * vig, 1.0);
+}`;
+const shaders = { W_MAIN };

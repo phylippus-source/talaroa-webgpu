@@ -1,5 +1,3 @@
-import { CLIP_N, CLIP_RINGS, OCEAN_R, OCEAN_A } from '../quality.js';
-import { INV_SQRT2 } from '../world.js';
 
 function buildClipmapMesh(N = CLIP_N, rings = CLIP_RINGS) {
     const h0 = 24;
@@ -27,53 +25,14 @@ function buildClipmapMesh(N = CLIP_N, rings = CLIP_RINGS) {
             }
         }
 
-        let firstTriY = 0;
+        const base = r * (N + 1) * (N + 1);
         for (let i = 0; i < N; i++) {
             for (let j = 0; j < N; j++) {
-                const p0 = ringVerts[i * (N + 1) + j];
-                const p1 = ringVerts[(i + 1) * (N + 1) + j];
-                const p2 = ringVerts[(i + 1) * (N + 1) + (j + 1)];
-
-                const dx1 = p1[0] - p0[0];
-                const dz1 = p1[2] - p0[2];
-                const dx2 = p2[0] - p0[0];
-                const dz2 = p2[2] - p0[2];
-
-                const crossY = dx1 * dz2 - dz1 * dx2;
-
-                if (crossY < 0) {
-                    firstTriY = -1;
-                    break;
-                }
-            }
-            if (firstTriY !== 0) break;
-        }
-
-        for (let i = 0; i < N; i++) {
-            for (let j = 0; j < N; j++) {
-                const p0 = ringVerts[i * (N + 1) + j];
-                const p1 = ringVerts[(i + 1) * (N + 1) + j];
-                const p2 = ringVerts[(i + 1) * (N + 1) + (j + 1)];
-                const p3 = ringVerts[i * (N + 1) + (j + 1)];
-
-                let idx0 = indices.length;
-                indices.push(i * (N + 1) + j);
-                indices.push((i + 1) * (N + 1) + j);
-                indices.push((i + 1) * (N + 1) + (j + 1));
-
-                if (firstTriY < 0) {
-                    indices[idx0 + 1] = (i + 1) * (N + 1) + (j + 1);
-                    indices[idx0 + 2] = (i + 1) * (N + 1) + j;
-                }
-
-                indices.push(i * (N + 1) + j);
-                indices.push(i * (N + 1) + (j + 1));
-                indices.push((i + 1) * (N + 1) + (j + 1));
-
-                if (firstTriY < 0) {
-                    indices[idx0 + 3] = i * (N + 1) + (j + 1);
-                    indices[idx0 + 4] = (i + 1) * (N + 1) + (j + 1);
-                }
+                const p0 = base + i * (N + 1) + j;
+                const p1 = base + (i + 1) * (N + 1) + j;
+                const p2 = base + (i + 1) * (N + 1) + (j + 1);
+                const p3 = base + i * (N + 1) + (j + 1);
+                indices.push(p0, p2, p1, p0, p3, p2);
             }
         }
 
@@ -95,7 +54,7 @@ function buildRadialOceanMesh(nr = OCEAN_R, na = OCEAN_A, maxRadiusKm = 1400) {
             const ang = 2 * Math.PI * j / na;
             const x = r * Math.cos(ang);
             const z = r * Math.sin(ang);
-            vertices.push(x, z, i * na + j);
+            vertices.push(x, z);
         }
     }
 
@@ -107,8 +66,9 @@ function buildRadialOceanMesh(nr = OCEAN_R, na = OCEAN_A, maxRadiusKm = 1400) {
             const p2 = (i + 1) * na + j;
             const p3 = (i + 1) * na + jNext;
 
-            const crossY = (vertices[p2 * 2] - vertices[p0 * 2]) * (vertices[p1 * 2 + 1] - vertices[p0 * 2 + 1]) -
-                          (vertices[p2 * 2 + 1] - vertices[p0 * 2 + 1]) * (vertices[p1 * 2] - vertices[p0 * 2]);
+            const ax = vertices[p1 * 2] - vertices[p0 * 2], az = vertices[p1 * 2 + 1] - vertices[p0 * 2 + 1];
+            const bx = vertices[p2 * 2] - vertices[p0 * 2], bz = vertices[p2 * 2 + 1] - vertices[p0 * 2 + 1];
+            const crossY = az * bx - ax * bz;
 
             if (crossY < 0) {
                 indices.push(p1, p0, p2);

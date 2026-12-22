@@ -3,39 +3,8 @@ const INV_SQRT2 = 0.70710678;
 let tMapData = new Float32Array(512 * 512 * 4);
 let tMapF16 = new Uint16Array(512 * 512 * 4);
 
-function fbm2(u, v, octaves, seed) {
-    let sum = 0, amp = 0.5, freq = 1, total = 0;
-    for (let i = 0; i < octaves; i++) {
-        sum += Math.sin(u * freq + v * freq * 2 + seed + i * 123) * amp;
-        total += amp;
-        amp *= 0.5;
-        freq *= 2;
-    }
-    return sum / total;
-}
-
-function ridged2(u, v, octaves, seed) {
-    let sum = 0, amp = 0.5, freq = 1, total = 0;
-    for (let i = 0; i < octaves; i++) {
-        let val = Math.sin(u * freq + v * freq * 2 + seed + i * 123);
-        val = val * val * 3 - 2 * val * val * val * val;
-        sum += val * amp;
-        total += amp;
-        amp *= 0.5;
-        freq *= 2;
-    }
-    return sum / total;
-}
-
-function smoothstep(a, b, x) {
-    if (x <= a) return 0;
-    if (x >= b) return 1;
-    let t = (x - a) / (b - a);
-    return t * t * (3 - 2 * t);
-}
-
-function bay(uc, vc, ru, rv, k) {
-    return k * Math.exp(-(((uc - uc) / ru) ** 2 + ((vc - vc) / rv) ** 2));
+function bay(u, v, uc, vc, ru, rv, k) {
+    return k * Math.exp(-(((u - uc) / ru) ** 2 + ((v - vc) / rv) ** 2));
 }
 
 function generateWorld(cfg = GEO) {
@@ -56,7 +25,7 @@ function generateWorld(cfg = GEO) {
             dv = 40 * (fbm2(u * 0.01 + 50, v * 0.01 + 50, 4, cfg.seed + 7) - 0.5);
 
             d = Math.sqrt(((u + du) / 550) ** 2 + ((v + dv) / 300) ** 2);
-            d += bay(-390, 20, 70, 60, 0.55) + bay(125, -215, 65, 45, 0.45) + bay(480, -5, 60, 55, 0.5) - bay(190, 255, 70, 35, 0.5);
+            d += bay(u, v, -390, 20, 70, 60, 0.55) + bay(u, v, 125, -215, 65, 45, 0.45) + bay(u, v, 480, -5, 60, 55, 0.5) - bay(u, v, 190, 255, 70, 35, 0.5);
 
             S = smoothstep(1.30, 0.90, d);
             alt = -800 + 1000 * S;
@@ -68,7 +37,6 @@ function generateWorld(cfg = GEO) {
                 alt += 700 * Math.exp(-(((u - 70) / 110) ** 2 + ((v + 105) / 45) ** 2));
                 let r2 = (u + 275) ** 2 + (v - 20) ** 2;
                 alt += 4650 * Math.exp(-r2 / (2 * 30 * 30)) - 150 * Math.exp(-r2 / (2 * 3 * 3));
-                alt = Math.min(alt, 120 + 0.7 * Math.exp(-(((u - 100) / 110) ** 2 + ((v - 215) / 50) ** 2)));
                 let vRift = -15 + 35 * Math.sin(u * 0.0045);
                 let W = smoothstep(-290, -250, u) * smoothstep(530, 490, u);
                 let floor = 350 * (1 - smoothstep(-280, 500, u));
@@ -132,7 +100,7 @@ function generateWorld(cfg = GEO) {
     }
 
     for (let j = 0; j < tMapData.length; j++) {
-        tMapF16[j] = (tMapData[j] * 65535).toFixed(0);
+        tMapF16[j] = f32ToF16(tMapData[j]);
     }
 
     return { maxAlt, minAlt };
@@ -148,7 +116,7 @@ function sampleTMap(wx, wz) {
     let x0 = Math.floor(gx), x1 = x0 + 1;
     let z0 = Math.floor(gz), z1 = z0 + 1;
     let fx = gx - x0, fz = gz - z0;
-    let i00 = z0 * TMAP + x0, i10 = z0 * TMAP + x1, i01 = z1 * TMAP + x0, i11 = z1 * TMAP + x1;
+    let i00 = (z0 * TMAP + x0) * 4, i10 = (z0 * TMAP + x1) * 4, i01 = (z1 * TMAP + x0) * 4, i11 = (z1 * TMAP + x1) * 4;
     let t00 = (1 - fx) * (1 - fz), t10 = fx * (1 - fz), t01 = (1 - fx) * fz, t11 = fx * fz;
     let alt = t00 * tMapData[i00] + t10 * tMapData[i10] + t01 * tMapData[i01] + t11 * tMapData[i11];
     let moist = t00 * tMapData[i00 + 1] + t10 * tMapData[i10 + 1] + t01 * tMapData[i01 + 1] + t11 * tMapData[i11 + 1];

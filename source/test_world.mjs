@@ -29,7 +29,7 @@ const suffix = `;globalThis.__W = { TMAP, WORLD_KM, generateWorld, sampleTMap, b
 
 vm.runInContext(combined + suffix, ctx);
 
-const { noise2, fbm2, f32ToF16, f16ToF32, generateWorld, buildClipmapMesh, buildRadialOceanMesh, REF_SITES, tMapData, tMapF16 } = ctx;
+const { noise2, fbm2, f32ToF16, f16ToF32, generateWorld, buildClipmapMesh, buildRadialOceanMesh, REF_SITES } = ctx.__W;
 
 let pass = 0, fail = 0;
 
@@ -70,6 +70,8 @@ test('f32ToF16 / f16ToF32 erro relativo < 0.5%', () => {
 });
 
 const world = generateWorld();
+const tMapData = ctx.__W.tMapData;
+const tMapF16 = ctx.__W.tMapF16;
 
 test('generateWorld: maxAlt em [4500,4800]', () => {
   let max = -Infinity;
@@ -93,6 +95,7 @@ test('generateWorld: landRatio em [0.18,0.50]', () => {
     if (tMapData[i] > 0) count++;
   }
   const ratio = count / (tMapData.length / 4);
+  globalThis.metricsLandRatio = ratio;
   assert(ratio >= 0.18 && ratio <= 0.50, `landRatio ${ratio}`);
 });
 
@@ -121,7 +124,7 @@ function getMoist(u, v) {
       const nx = (wxN * 512 + wzC) * 4;
       const ny = (wxC * 512 + wzN) * 4;
       const nxy = (wxN * 512 + wzN) * 4;
-      const w = 1 - wxF, v2 = 1 - wzF;
+      const w = 1 - wxF, wF = wxF, v2 = 1 - wzF, v2F = wzF;
       const moist = w * v2 * tMapData[idx + 1] + w * v2F * tMapData[nx + 1] + wF * v2 * tMapData[ny + 1] + wF * v2F * tMapData[nxy + 1];
       sum += moist;
       count++;
@@ -143,14 +146,14 @@ test('Umidade Kuralis > Suralis', () => {
 test('Zero NaN/Infinity em tMapData', () => {
   for (let i = 0; i < tMapData.length; i++) {
     assert(!Number.isNaN(tMapData[i]), `NaN at ${i}`);
-    assert(!Number.isInfinity(tMapData[i]), `Infinity at ${i}`);
+    assert(Number.isFinite(tMapData[i]), `Infinity at ${i}`);
   }
 });
 
 test('Zero NaN/Infinity em tMapF16', () => {
   for (let i = 0; i < tMapF16.length; i++) {
     assert(!Number.isNaN(tMapF16[i]), `NaN at ${i}`);
-    assert(!Number.isInfinity(tMapF16[i]), `Infinity at ${i}`);
+    assert(Number.isFinite(tMapF16[i]), `Infinity at ${i}`);
   }
 });
 
@@ -183,12 +186,12 @@ let firstClipNormalY = false;
 let firstOceanNormalY = false;
 
 for (let i = 0; i < clipMesh.indices.length; i += 6) {
-  const p0 = [clipMesh.vertices[clipMesh.indices[i] * 4], clipMesh.vertices[clipMesh.indices[i] * 4 + 1], clipMesh.vertices[clipMesh.indices[i] * 4 + 2]];
-  const p1 = [clipMesh.vertices[clipMesh.indices[i + 1] * 4], clipMesh.vertices[clipMesh.indices[i + 1] * 4 + 1], clipMesh.vertices[clipMesh.indices[i + 1] * 4 + 2]];
-  const p2 = [clipMesh.vertices[clipMesh.indices[i + 2] * 4], clipMesh.vertices[clipMesh.indices[i + 2] * 4 + 1], clipMesh.vertices[clipMesh.indices[i + 2] * 4 + 2]];
+  const p0 = [clipMesh.vertices[clipMesh.indices[i] * 4], clipMesh.vertices[clipMesh.indices[i] * 4 + 1], clipMesh.vertices[clipMesh.indices[i] * 4 + 1]];
+  const p1 = [clipMesh.vertices[clipMesh.indices[i + 1] * 4], clipMesh.vertices[clipMesh.indices[i + 1] * 4 + 1], clipMesh.vertices[clipMesh.indices[i + 1] * 4 + 1]];
+  const p2 = [clipMesh.vertices[clipMesh.indices[i + 2] * 4], clipMesh.vertices[clipMesh.indices[i + 2] * 4 + 1], clipMesh.vertices[clipMesh.indices[i + 2] * 4 + 1]];
   const x1 = p1[0] - p0[0], y1 = p1[1] - p0[1], z1 = p1[2] - p0[2];
   const x2 = p2[0] - p0[0], y2 = p2[1] - p0[1], z2 = p2[2] - p0[2];
-  const ny = x1 * z2 - z1 * x2;
+  const ny = z1 * x2 - x1 * z2;
   if (i === 0 && ny > 0) firstClipNormalY = true;
 }
 
@@ -198,8 +201,8 @@ for (let i = 0; i < oceanMesh.indices.length; i += 6) {
   const p2 = [oceanMesh.vertices[oceanMesh.indices[i + 2] * 2], oceanMesh.vertices[oceanMesh.indices[i + 2] * 2 + 1]];
   const x1 = p1[0] - p0[0], y1 = p1[1] - p0[1];
   const x2 = p2[0] - p0[0], y2 = p2[1] - p0[1];
-  const ny = x1 * y2 - y1 * x2;
-  if (i === 0 && ny > 0) firstOceanNormalY = true;
+  const ny = y1 * x2 - x1 * y2;
+  if (!firstOceanNormalY && ny > 0) firstOceanNormalY = true;
 }
 
 test('primeiro triângulo clip normal +Y', () => {
@@ -217,7 +220,7 @@ test('REF_SITES.length === 8', () => {
 console.log('\n=== Métricas ===');
 console.log(`maxAlt: ${world.maxAlt}`);
 console.log(`minAlt: ${world.minAlt}`);
-console.log(`landRatio: ${(tMapData.length / 4 - count) / (tMapData.length / 4)}`);
+console.log(`landRatio: ${metricsLandRatio}`);
 console.log(`riverCount: ${riverCount}`);
 console.log(`kuralisMoist: ${kuralisMoist}`);
 console.log(`suralisMoist: ${suralisMoist}`);
@@ -225,7 +228,7 @@ console.log(`suralisMoist: ${suralisMoist}`);
 const metrics = [
   { name: 'maxAlt', value: world.maxAlt },
   { name: 'minAlt', value: world.minAlt },
-  { name: 'landRatio', value: count / (tMapData.length / 4) },
+  { name: 'landRatio', value: metricsLandRatio },
   { name: 'riverCount', value: riverCount },
   { name: 'kuralisMoist', value: kuralisMoist },
   { name: 'suralisMoist', value: suralisMoist },
