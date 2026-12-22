@@ -650,3 +650,45 @@ encosta no canto (0,70 → 0,35) p/ não somar com a máscara nova.
   costa baixa e estrato lendo como faixa no flanco do Kura — números de
   ajuste são as rampas de `mascarasTerreno`/GLSL e o coeficiente do
   estrato, em `main.js`.
+
+## Construção modular em estágios — item 4/5 da fila (22/12/2026)
+
+Estruturas modulares + montagem em estágios estilo Conan/Ark, lógica das
+skills MengTo adaptada ao WebGL2 próprio (sem Three.js, sem asset, sem
+draw call novo — continua 10), preparando a Escala do Tempo (meta 8).
+Escala/relevo/clima do cânone intactos — `world.js` não foi tocado; a
+vila nasce nas mesmas posições (hash da posição em `inst2.w`, antes
+padding, sem RNG novo).
+
+- **Kit no mesmo mesh instanciado** (atributo `aMod` por vértice, 294
+  vértices/casa contra 66; contagens 24/48/80 intactas): fundação de
+  pedra (base + laje + degrau), estrutura de madeira (paredes, oitões,
+  postes de canto, vigas, porta, janelas), cobertura (palha/telha +
+  cumeeira) e anexo alternativo — varanda lean-to (~42% das casas) ou
+  silo octogonal da fibra (~16%), resto sem anexo; anexo apontado pra
+  casa vizinha é suprimido em pós-passe determinístico. Píer ficou de
+  fora: lote da vila não é margem — píer pede posicionamento na costa,
+  junto da Escala do Tempo.
+- **Estágio por instância:** progresso = época global `S.epoca` (0..1)
+  menos o hash da casa — época 0 só terreno, 1 todas prontas, no meio a
+  vila mistura fundação/estrutura/cobertura/anexo/pronta. Cada módulo
+  cresce do seu âncora em janela própria no vertex shader (fundação
+  0–0,25, estrutura 0,22–0,58, cobertura 0,55–0,82, anexo 0,80–1);
+  madeira em obra lê mais clara. LOD/impostor de casa intactos (a obra
+  achata junto de longe).
+- **Controle mínimo e reversível, sem UI nova:** padrão época 1 (vila
+  pronta como antes, + anexos); tecla **T** constrói do zero em ~10 s,
+  **,/.** ajusta a época de 5 em 5%, **`?epoca=0..1`** fixa p/ julgar
+  no Moto G52 sem teclado. Slider por sítio é a Escala do Tempo.
+- **Colisão acompanha a obra:** terreno livre, fundação é degrau,
+  parede sem telhado é mais baixa, pronta volta aos 4,9 de sempre;
+  varanda/silo colidem na zona deles (silo 5,95).
+- Suíte: 105 testes verdes (+1 essencial em `test_besiege.mjs`); página
+  ~78,7 KB (gzip ~28,9 KB). Sem verificação visual renderizada: julgar
+  na vista 2 (vila: postes/porta/varanda/silo; descer à rua) e com
+  `?epoca=0.55` ou tecla T (mistura de estágios) no Moto G52. Risco
+  conhecido: módulo crescendo do âncora pode ler como "inflando" em
+  vez de montando, anexo pode flutuar/enterrar em lote inclinado e
+  varanda/silo em toda vila pronta pode poluir a leitura de longe —
+  números de ajuste são as janelas `JANELAS_MODULO`, os limiares de
+  `varianteAnexo` e a duração da tecla T, em `main.js`.

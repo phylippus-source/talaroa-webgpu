@@ -5,8 +5,10 @@ const {corTerrenoBase, mascaraFibra, pesoFoz} = eval(fs.readFileSync('src/math.j
 let pass=0; const t=(n,f)=>{f();pass++;console.log('✓',n)};
 // QUAL com vento/casas crescentes
 const trecho = src.slice(src.indexOf('const QUAL'), src.indexOf('function lerQualidadeSalva'));
-const {QUAL,tomUmido,focoFeixe,intensidadeFeixe,mascarasTerreno}=eval(
-  fs.readFileSync('src/math.js','utf8')+trecho+';({QUAL,tomUmido,focoFeixe,intensidadeFeixe,mascarasTerreno})');
+const {QUAL,tomUmido,focoFeixe,intensidadeFeixe,mascarasTerreno,
+  hashCasa,progressoCasa,crescimentoModulo,estagioCasa,varianteAnexo,alturaCasa,ESTAGIOS_CASA}=eval(
+  fs.readFileSync('src/math.js','utf8')+trecho+
+  ';({QUAL,tomUmido,focoFeixe,intensidadeFeixe,mascarasTerreno,hashCasa,progressoCasa,crescimentoModulo,estagioCasa,varianteAnexo,alturaCasa,ESTAGIOS_CASA})');
 t('vento e casas por nivel',()=>{assert.equal(QUAL.baixo.vento,0.3);assert.equal(QUAL.medio.vento,0.7);
   assert.equal(QUAL.alto.vento,1.0);assert.deepEqual([QUAL.baixo.casas,QUAL.medio.casas,QUAL.alto.casas],[24,48,80])});
 t('nevoa limpa e grade unico, sem fog constante antiga',()=>{
@@ -50,10 +52,13 @@ t('saturacao domada pos-grade: encosta rica sem fluorescente, rio azul sem ciano
   assert(hsv(oceano)[1]<0.92&&Math.min(...oceano)>0.03,'oceano saturado/clipado pos-grade')});
 t('atlas procedural ligado',()=>{assert(src.includes('criarAtlasTexturas(gl, S.qualidade)'));
   assert(src.includes('amostraAtlas(vec2(0.0,0.5),vuv'))});
-t('geometria da casa: 66 vertices, UV no atlas',()=>{
+t('geometria da casa modular: 294 vertices, 5 modulos, UV no atlas',()=>{
   const bloco = src.slice(src.indexOf('const TILE'), src.indexOf('const casaVbo'));
-  const {casaPos,casaUv}=eval(bloco+';({casaPos,casaUv})');
-  assert.equal(casaPos.length/3,66); assert.equal(casaUv.length/2,66);
+  const {casaPos,casaUv,casaMod}=eval(bloco+';({casaPos,casaUv,casaMod})');
+  assert.equal(casaPos.length/3,294); assert.equal(casaUv.length/2,294);
+  assert.equal(casaMod.length,294);
+  // fundacao/estrutura/cobertura/varanda/silo: nenhum modulo vazio
+  assert.deepEqual([0,1,2,3,4].map(m=>casaMod.filter(v=>v===m).length),[42,108,18,54,72]);
   assert(casaUv.every(v=>v>=0&&v<=1))});
 t('vegetacao diorama: tronco, variacao, rajada',()=>{
   assert(src.includes('gl_InstanceID'));assert(src.includes('corTronco'));
@@ -139,4 +144,46 @@ t('terreno: rocha por declive, margem por altura, neve segura, sem draw call nov
   assert(src.includes('mats.push(altCor ? altCor[5] : 0, alt, altCor ? altCor[4] : 0, pesoFoz(wx, wz))'));
   assert(src.includes('oceanMbo'));
   assert.equal((src.match(/gl\.draw/g)||[]).length,10,'draw call novo no terreno')});
+t('construcao modular: estagio por hash+epoca, anexo, colisao, sem draw call novo',()=>{
+  // Epoca 0 = so terreno; epoca 1 = todas prontas; no meio, mistura real.
+  const hashes=Array.from({length:256},(_,i)=>i/256);
+  assert(hashes.every(h=>progressoCasa(h,0)===0&&progressoCasa(h,1)===1));
+  assert(hashes.every(h=>estagioCasa(h,0)===0&&estagioCasa(h,1)===5));
+  assert.deepEqual(ESTAGIOS_CASA,['terreno','fundação','estrutura','cobertura','anexo','pronta']);
+  const meio=new Set(hashes.map(h=>estagioCasa(h,0.55)));
+  assert(meio.size>=4,'epoca media sem mistura de estagios: '+[...meio]);
+  for(const h of hashes){let ant=-1;for(let e=0;e<=1.001;e+=0.02){
+    const p=progressoCasa(h,e);assert(p>=ant&&p>=0&&p<=1,'progresso nao monotonico');ant=p}}
+  // Janelas dos modulos: fundacao pronta antes da cobertura nascer,
+  // anexo so no fim, tudo 0 no terreno e 1 na pronta.
+  assert.equal(crescimentoModulo(0.25,0),1); assert.equal(crescimentoModulo(0.55,2),0);
+  assert.equal(crescimentoModulo(0.79,3),0); assert.equal(crescimentoModulo(0.79,4),0);
+  for(let m=0;m<5;m++){assert.equal(crescimentoModulo(0,m),0);assert.equal(crescimentoModulo(1,m),1)}
+  // Hash da posicao: estavel, em [0,1), quantizado p/ float32 exato.
+  for(const [x,z] of [[232.7,95.3],[0,0],[-311.1,70.7]]){
+    const h=hashCasa(x,z);assert(h>=0&&h<1&&h===hashCasa(x,z));
+    assert(Math.abs(h*256-Math.round(h*256))<1e-9,'hash nao quantizado')}
+  // Anexo: varanda ~42%, silo ~16%, resto sem anexo (orcamento visual).
+  const cont={varanda:0,silo:0,nenhum:0};
+  for(const h of hashes) cont[varianteAnexo(h)||'nenhum']++;
+  assert(cont.varanda>90&&cont.varanda<125&&cont.silo>28&&cont.silo<55&&cont.nenhum>90,
+    'variantes fora do orcamento: '+JSON.stringify(cont));
+  // Colisao acompanha a obra: terreno livre, fundacao baixa, pronta 4,9.
+  assert(hashes.every(h=>alturaCasa(h,0)===0));
+  assert(hashes.every(h=>Math.abs(alturaCasa(h,1)-4.9)<1e-9),'pronta nao volta a 4,9');
+  assert(alturaCasa(0,0.09)<0.7&&alturaCasa(0,0.09)>0.4,'fundacao com altura de parede');
+  for(const h of hashes){let ant=0;for(let e=0;e<=1.001;e+=0.02){
+    const a=alturaCasa(h,e);assert(a>=ant-1e-12,'altura de colisao regrediu');ant=a}}
+  // GLSL espelha as constantes puras; hash vai em inst2.w sem RNG novo.
+  assert(src.includes('layout(location=5) in float aMod'));
+  assert(src.includes('uniform float uEpoca'));
+  assert(src.includes('clamp((uEpoca-hash*0.55)/0.45,0.0,1.0)'));
+  assert(src.includes('smoothstep(0.22,0.58,obra)')&&src.includes('smoothstep(0.80,1.00,obra)'));
+  assert(src.includes('fract(hash*13.73+0.37)'));
+  assert(src.includes('0.90+rnd()*0.18, hashCasa(wx, wz))'),'hash fora de inst2.w');
+  assert(src.includes('alturaCasa(hash, S.epoca)'),'colisao nao le o estagio');
+  assert(src.includes('Anexo nao invade o vizinho'),'anexo pode invadir a casa vizinha');
+  assert(src.includes('gl.uniform1f(casaU.epoca,S.epoca)'));
+  assert(src.includes("get('epoca')")&&src.includes('function ajustarEpoca'));
+  assert.equal((src.match(/gl\.draw/g)||[]).length,10,'draw call novo na construcao')});
 console.log(pass+' testes Besiege verdes');

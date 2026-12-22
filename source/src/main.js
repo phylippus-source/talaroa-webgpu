@@ -289,6 +289,67 @@ function mascarasTerreno({ declive, alt, neve, foz, det = 0.5 }) {
   return { rocha, molhado, areia };
 }
 // TERRENO_PURO_FIM
+// Construção modular (item 4/5 da fila de 22/12/2026): lógica de estruturas
+// modulares + montagem em estágios das skills MengTo adaptada ao WebGL2
+// próprio — sem Three.js, sem asset, sem draw call novo. A casa de diorama
+// vira kit de módulos no MESMO mesh instanciado (atributo aMod por vértice):
+// 0 fundação de pedra, 1 estrutura de madeira (paredes/postes/porta),
+// 2 cobertura (palha/telha), 3 varanda e 4 silo (anexos alternativos).
+// Cada instância carrega o hash da própria posição em inst2.w (antes
+// padding zero; sem RNG novo, a vila não desloca) e o estágio deriva de
+// hash + época global S.epoca (0..1): a casa nasce, levanta parede, recebe
+// telhado e anexo em janelas sobrepostas, crescendo do âncora do módulo no
+// vertex shader. É a preparação da Escala do Tempo (meta 8): hoje a época
+// é um parâmetro simples (tecla T constrói em ~10 s, ,/. ajusta, ?epoca=
+// fixa p/ testar no celular); o slider por sítio vem depois. Padrão 1 =
+// vila pronta, como antes (+ anexos). Funções puras espelham as constantes
+// do GLSL p/ test_besiege provar estágio, variante e altura de colisão.
+// CONSTRUCAO_PURO_INICIO
+const JANELAS_MODULO = [[0, 0.25], [0.22, 0.58], [0.55, 0.82], [0.80, 1], [0.80, 1]];
+const ESTAGIOS_CASA = ['terreno', 'fundação', 'estrutura', 'cobertura', 'anexo', 'pronta'];
+// Hash estável da posição, quantizado em 1/256: exato em float32, então o
+// shader e a colisão (JS) leem o mesmo valor de inst2.w.
+function hashCasa(wx, wz) {
+  const s = Math.sin(wx * 127.1 + wz * 311.7) * 43758.5453;
+  return Math.floor((s - Math.floor(s)) * 256) / 256;
+}
+// Progresso da obra: cada casa começa em hash*0,55 da época e constrói em
+// 0,45 — época 0 = só terreno, época 1 = todas prontas, no meio a vila
+// mistura fundação/estrutura/cobertura/pronta sem sincronia artificial.
+const progressoCasa = (hash, epoca) =>
+  clamp((clamp(isFinite(epoca) ? epoca : 1, 0, 1) - hash * 0.55) / 0.45, 0, 1);
+const crescimentoModulo = (p, modulo) => {
+  const j = JANELAS_MODULO[modulo] || JANELAS_MODULO[0];
+  return smoothstep(j[0], j[1], clamp(p, 0, 1));
+};
+function estagioCasa(hash, epoca) {
+  const p = progressoCasa(hash, epoca);
+  return p <= 0 ? 0 : p < 0.25 ? 1 : p < 0.58 ? 2 : p < 0.82 ? 3 : p < 1 ? 4 : 5;
+}
+// Anexo da casa pronta: varanda (lean-to) ou silo do Distrito da Fibra,
+// descorrelacionado do hash de início (casa antiga não é sempre a mesma).
+function varianteAnexo(hash) {
+  const v = (hash * 13.73 + 0.37) % 1;
+  return v < 0.42 ? 'varanda' : v < 0.58 ? 'silo' : null;
+}
+// Topo da casa (sem escala) p/ a colisão de telhado acompanhar a obra:
+// terreno não colide, fundação é degrau, parede sem telhado é mais baixa,
+// pronta volta aos 4,9 de sempre. Anexo colide à parte (pisoCasas).
+function alturaCasa(hash, epoca) {
+  const p = progressoCasa(hash, epoca);
+  if (p <= 0) return 0;
+  let topo = 0.7 * crescimentoModulo(p, 0);
+  if (crescimentoModulo(p, 1) > 0) topo = Math.max(topo, 0.7 + 2.0 * crescimentoModulo(p, 1));
+  if (crescimentoModulo(p, 2) > 0) topo = Math.max(topo, 2.7 + 2.2 * crescimentoModulo(p, 2));
+  return topo;
+}
+// CONSTRUCAO_PURO_FIM
+// Época inicial: ?epoca=0..1 fixa p/ julgar estágio no Moto G52 sem
+// teclado; sem parâmetro, vila pronta (1), o visual aprovado de sempre.
+function epocaInicial() {
+  const v = parseFloat(new URLSearchParams(location.search).get('epoca'));
+  return isFinite(v) ? clamp(v, 0, 1) : 1;
+}
 // Queda automática (só desce, nunca sobe sozinha): julga janelas de ~333 ms
 // de updateFps. Carência longa porque os primeiros segundos são aquecimento
 // (compilação preguiçosa de shader no 1º draw, upload de textura/buffer,
@@ -349,7 +410,8 @@ const S = {
   dragging: false, lastX: 0, lastY: 0, keys: {}, joy: null, joyUp: false, joyDown: false,
   pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null,
   audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
-  camPos: [0, 700, 0], vistaAtiva: 7, qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qQuedas: 0
+  camPos: [0, 700, 0], vistaAtiva: 7, qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qQuedas: 0,
+  epoca: epocaInicial(), epocaAnim: false // Escala do Tempo (item 4/5): época global da construção
 };
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
@@ -427,6 +489,14 @@ function irParaVista(i) {
   if (S.ready) { S.distTarget = clampDist(v.dist); S.targetY = alvoTerrenoY(S.centerX, S.centerZ, v.dist); }
   S.vistaAtiva = i;
   hudMsg.textContent = v.name + ' — ' + v.role;
+}
+// Controle mínimo e reversível da época (sem UI nova): ,/. ajusta de 5 em
+// 5%, T reconstrói a vila do terreno à pronta em ~10 s (moveCamera avança).
+function ajustarEpoca(delta) {
+  S.epocaAnim = false;
+  S.epoca = clamp(S.epoca + delta, 0, 1);
+  hudMsg.textContent = 'Época da vila: ' + Math.round(S.epoca * 100) +
+    '% · ,/. ajusta · T constrói do zero';
 }
 function pintarBotoesQualidade() {
   document.querySelectorAll('#qualidade button').forEach(b =>
@@ -1454,35 +1524,54 @@ function initGL(note) {
   }
   const plumeInstBuf = buffer(plumeInst), plumeColBuf = buffer(plumeCol);
 
-  // Casa prototipo de diorama (bloco+telhado, atlas procedural): vila em
-  // Kuralis, Mandlav so no Alto. Escala e simbolo de diorama, como a arvore.
+  // Casa modular de diorama (item 4/5): kit fundação/estrutura/cobertura/
+  // anexo no mesmo mesh instanciado, atlas procedural de sempre. Vila em
+  // Kuralis, Mandlav só no Alto. Escala é símbolo de diorama, como a árvore.
+  // aMod diz o módulo de cada vértice; inst2.w é o hash da posição. O
+  // estágio sai de hash + uEpoca (mesma conta de progressoCasa) e cada
+  // módulo cresce do seu âncora na janela dele — montagem em estágios sem
+  // draw call novo, sem reupload: época é só um uniform por frame.
   const casaProg = prog(`#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec3 nor;
-  layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2;
-  uniform mat4 mvp; uniform vec3 uCamPos; uniform vec4 uLod;
-  out vec2 vuv; out vec3 vnor; out vec3 vpos; out float vtom;
+  layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2; layout(location=5) in float aMod;
+  uniform mat4 mvp; uniform vec3 uCamPos; uniform vec4 uLod; uniform float uEpoca;
+  out vec2 vuv; out vec3 vnor; out vec3 vpos; out float vtom; out float vnovo;
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
-    vec3 p=pos*inst2.x;
     float distCasa = distance(inst.xyz, uCamPos);
     if (distCasa >= uLod.w) { // culling: alem do alcance, nem rasteriza
-      vuv=vec2(0.0); vnor=vec3(0.0,1.0,0.0); vpos=inst.xyz; vtom=1.0;
+      vuv=vec2(0.0); vnor=vec3(0.0,1.0,0.0); vpos=inst.xyz; vtom=1.0; vnovo=0.0;
       gl_Position=vec4(0.0,0.0,-2.0,1.0); return;
     }
+    float hash=inst2.w;
+    float obra=clamp((uEpoca-hash*0.55)/0.45,0.0,1.0); // progressoCasa
+    float g; vec3 ancora;
+    if (aMod<0.5)      { g=smoothstep(0.00,0.25,obra); ancora=vec3(0.0,0.0,0.0); }
+    else if (aMod<1.5) { g=smoothstep(0.22,0.58,obra); ancora=vec3(0.0,0.7,0.0); }
+    else if (aMod<2.5) { g=smoothstep(0.55,0.82,obra); ancora=vec3(0.0,2.7,0.0); }
+    else { // anexo: varanda (3) ou silo (4), variante pelo hash (varianteAnexo)
+      float v=fract(hash*13.73+0.37);
+      float quer = aMod<3.5 ? step(v,0.4199) : step(0.42,v)*step(v,0.5799);
+      g=smoothstep(0.80,1.00,obra)*quer;
+      ancora=vec3(aMod<3.5?3.4:4.35,0.0,0.0);
+    }
+    vec3 q=ancora+(pos-ancora)*g; // g=0 colapsa no ancora: modulo ausente
+    vec3 p=q*inst2.x;
     float impCasa = smoothstep(uLod.x, uLod.y, distCasa);
     p.y *= mix(1.0, 0.45, impCasa); p.xz *= mix(1.0, 1.25, impCasa);
     p=vec3(p.x*c+p.z*sn, p.y, -p.x*sn+p.z*c)+inst.xyz;
     vnor=vec3(nor.x*c+nor.z*sn, nor.y, -nor.x*sn+nor.z*c);
     vuv=uv; if(uv.y<0.5) vuv.x+=inst2.y*0.5; // palha(0) -> telha(1)
     vtom=inst2.z; vpos=p;
+    vnovo=(1.0-smoothstep(0.97,1.0,obra))*step(0.5,aMod); // madeira nova, mais clara
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
-  precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in float vtom;
+  precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in float vtom; in float vnovo;
   uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
   ${GLSL_NEVOA}${GLSL_GRADE}
   void main(){
     float diff=max(0.0,dot(normalize(vnor),normalize(vec3(-0.45,0.8,-0.35))));
-    vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom;
+    vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
     o=vec4(col,1.0);
@@ -1490,36 +1579,78 @@ function initGL(note) {
   const casaU = { mvp: gl.getUniformLocation(casaProg,'mvp'), atlas: gl.getUniformLocation(casaProg,'uAtlas'),
     camPos: gl.getUniformLocation(casaProg,'uCamPos'), solDir: gl.getUniformLocation(casaProg,'uSolDir'),
     grade: gl.getUniformLocation(casaProg,'uGrade'), lod: gl.getUniformLocation(casaProg,'uLod'), nevoaFaixa: gl.getUniformLocation(casaProg,'uNevoaFaixa'),
-    luz: gl.getUniformLocation(casaProg,'uLuz'), tempo: gl.getUniformLocation(casaProg,'uTempo'), tom: gl.getUniformLocation(casaProg,'uTom') };
+    luz: gl.getUniformLocation(casaProg,'uLuz'), tempo: gl.getUniformLocation(casaProg,'uTempo'), tom: gl.getUniformLocation(casaProg,'uTom'),
+    epoca: gl.getUniformLocation(casaProg,'uEpoca') };
   const TILE = { madeira:[0,0.5], pedra:[0.5,0.5], palha:[0,0] };
-  const casaPos=[], casaUv=[], casaNor=[];
-  function casaFace(pts, tile, sub) {
+  const casaPos=[], casaUv=[], casaNor=[], casaMod=[];
+  function casaFace(pts, tile, sub, modulo) {
     const [a,b,c] = pts, u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
     let n=[u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
     const nl=Math.hypot(...n)||1; n=n.map(x=>x/nl);
     const uvq = pts.length===4 ? [[0,0],[1,0],[1,1],[0,1]] : [[0,0],[1,0],[0.5,1]];
     const ordem = pts.length===4 ? [0,1,2, 0,2,3] : [0,1,2];
     for (const i of ordem) {
-      casaPos.push(...pts[i]); casaNor.push(...n);
+      casaPos.push(...pts[i]); casaNor.push(...n); casaMod.push(modulo);
       casaUv.push(TILE[tile][0]+(sub[0]+uvq[i][0]*(sub[2]-sub[0]))*0.5,
                   TILE[tile][1]+(sub[1]+uvq[i][1]*(sub[3]-sub[1]))*0.5);
     }
   }
   const E=[0.012,0.012,0.988,0.988];
-  casaFace([[-3.2,0,2.7],[3.2,0,2.7],[3.2,0.7,2.7],[-3.2,0.7,2.7]],'pedra',E);
-  casaFace([[3.2,0,-2.7],[-3.2,0,-2.7],[-3.2,0.7,-2.7],[3.2,0.7,-2.7]],'pedra',E);
-  casaFace([[3.2,0,2.7],[3.2,0,-2.7],[3.2,0.7,-2.7],[3.2,0.7,2.7]],'pedra',E);
-  casaFace([[-3.2,0,-2.7],[-3.2,0,2.7],[-3.2,0.7,2.7],[-3.2,0.7,-2.7]],'pedra',E);
-  casaFace([[-2.8,0.7,2.3],[2.8,0.7,2.3],[2.8,2.7,2.3],[-2.8,2.7,2.3]],'madeira',E);
-  casaFace([[2.8,0.7,-2.3],[-2.8,0.7,-2.3],[-2.8,2.7,-2.3],[2.8,2.7,-2.3]],'madeira',E);
-  casaFace([[2.8,0.7,2.3],[2.8,0.7,-2.3],[2.8,2.7,-2.3],[2.8,2.7,2.3]],'madeira',E);
-  casaFace([[-2.8,0.7,-2.3],[-2.8,0.7,2.3],[-2.8,2.7,2.3],[-2.8,2.7,-2.3]],'madeira',E);
-  casaFace([[2.8,2.7,2.3],[2.8,2.7,-2.3],[2.8,4.85,0]],'madeira',E);
-  casaFace([[-2.8,2.7,-2.3],[-2.8,2.7,2.3],[-2.8,4.85,0]],'madeira',E);
-  casaFace([[-3.3,2.7,2.8],[3.3,2.7,2.8],[3.3,4.9,0],[-3.3,4.9,0]],'palha',E);
-  casaFace([[3.3,2.7,-2.8],[-3.3,2.7,-2.8],[-3.3,4.9,0],[3.3,4.9,0]],'palha',E);
+  // Modulo 0 — fundacao de pedra: base, laje (chao da obra) e degrau da porta.
+  casaFace([[-3.2,0,2.7],[3.2,0,2.7],[3.2,0.7,2.7],[-3.2,0.7,2.7]],'pedra',E,0);
+  casaFace([[3.2,0,-2.7],[-3.2,0,-2.7],[-3.2,0.7,-2.7],[3.2,0.7,-2.7]],'pedra',E,0);
+  casaFace([[3.2,0,2.7],[3.2,0,-2.7],[3.2,0.7,-2.7],[3.2,0.7,2.7]],'pedra',E,0);
+  casaFace([[-3.2,0,-2.7],[-3.2,0,2.7],[-3.2,0.7,2.7],[-3.2,0.7,-2.7]],'pedra',E,0);
+  casaFace([[-3.2,0.7,-2.7],[-3.2,0.7,2.7],[3.2,0.7,2.7],[3.2,0.7,-2.7]],'pedra',E,0);
+  casaFace([[-1.0,0.35,2.7],[-1.0,0.35,3.35],[1.0,0.35,3.35],[1.0,0.35,2.7]],'pedra',E,0);
+  casaFace([[-1.0,0,3.35],[1.0,0,3.35],[1.0,0.35,3.35],[-1.0,0.35,3.35]],'pedra',E,0);
+  // Modulo 1 — estrutura de madeira: paredes, oitões, postes de canto
+  // salientes, vigas do beiral, porta e janelas (relevo sobre a parede).
+  casaFace([[-2.8,0.7,2.3],[2.8,0.7,2.3],[2.8,2.7,2.3],[-2.8,2.7,2.3]],'madeira',E,1);
+  casaFace([[2.8,0.7,-2.3],[-2.8,0.7,-2.3],[-2.8,2.7,-2.3],[2.8,2.7,-2.3]],'madeira',E,1);
+  casaFace([[2.8,0.7,2.3],[2.8,0.7,-2.3],[2.8,2.7,-2.3],[2.8,2.7,2.3]],'madeira',E,1);
+  casaFace([[-2.8,0.7,-2.3],[-2.8,0.7,2.3],[-2.8,2.7,2.3],[-2.8,2.7,-2.3]],'madeira',E,1);
+  casaFace([[2.8,2.7,2.3],[2.8,2.7,-2.3],[2.8,4.85,0]],'madeira',E,1);
+  casaFace([[-2.8,2.7,-2.3],[-2.8,2.7,2.3],[-2.8,4.85,0]],'madeira',E,1);
+  for (const sx of [-1,1]) for (const sz of [-1,1]) {
+    const x=sx*2.8, z=sz*2.3, xf=x+sx*0.15, zf=z+sz*0.15;
+    const faceZ=[[x-0.15,0.7,zf],[x+0.15,0.7,zf],[x+0.15,2.88,zf],[x-0.15,2.88,zf]];
+    casaFace(sz>0?faceZ:faceZ.reverse(),'madeira',[0.4,0,0.6,1],1);
+    const faceX=[[xf,0.7,z-0.15],[xf,0.7,z+0.15],[xf,2.88,z+0.15],[xf,2.88,z-0.15]];
+    casaFace(sx>0?faceX.reverse():faceX,'madeira',[0.4,0,0.6,1],1);
+  }
+  casaFace([[-2.95,2.62,2.42],[2.95,2.62,2.42],[2.95,2.9,2.42],[-2.95,2.9,2.42]],'madeira',[0,0.42,1,0.58],1);
+  casaFace([[2.95,2.62,-2.42],[-2.95,2.62,-2.42],[-2.95,2.9,-2.42],[2.95,2.9,-2.42]],'madeira',[0,0.42,1,0.58],1);
+  casaFace([[-0.55,0.7,2.33],[0.55,0.7,2.33],[0.55,2.2,2.33],[-0.55,2.2,2.33]],'madeira',[0.06,0.04,0.30,0.96],1);
+  for (const sx of [-1,1])
+    casaFace([[sx*1.7-0.42,1.5,2.33],[sx*1.7+0.42,1.5,2.33],[sx*1.7+0.42,2.3,2.33],[sx*1.7-0.42,2.3,2.33]],
+      'madeira',[0.62,0.55,0.94,0.95],1);
+  // Modulo 2 — cobertura: duas aguas (palha vira telha por instancia) + cumeeira.
+  casaFace([[-3.3,2.7,2.8],[3.3,2.7,2.8],[3.3,4.9,0],[-3.3,4.9,0]],'palha',E,2);
+  casaFace([[3.3,2.7,-2.8],[-3.3,2.7,-2.8],[-3.3,4.9,0],[3.3,4.9,0]],'palha',E,2);
+  casaFace([[-3.4,4.93,-0.2],[-3.4,4.93,0.2],[3.4,4.93,0.2],[3.4,4.93,-0.2]],'madeira',[0,0.42,1,0.58],2);
+  // Modulo 3 — varanda (lean-to): base de pedra, postes e telhado de uma agua.
+  casaFace([[2.8,0.5,-1.9],[2.8,0.5,1.9],[4.7,0.5,1.9],[4.7,0.5,-1.9]],'pedra',E,3);
+  casaFace([[4.7,0,1.9],[4.7,0,-1.9],[4.7,0.5,-1.9],[4.7,0.5,1.9]],'pedra',E,3);
+  casaFace([[2.8,0,1.9],[4.7,0,1.9],[4.7,0.5,1.9],[2.8,0.5,1.9]],'pedra',E,3);
+  casaFace([[4.7,0,-1.9],[2.8,0,-1.9],[2.8,0.5,-1.9],[4.7,0.5,-1.9]],'pedra',E,3);
+  for (const sz of [-1,1]) {
+    const z=sz*1.65;
+    const faceZ=[[4.3,0.5,z+sz*0.14],[4.6,0.5,z+sz*0.14],[4.6,2.02,z+sz*0.14],[4.3,2.02,z+sz*0.14]];
+    casaFace(sz>0?faceZ:faceZ.reverse(),'madeira',[0.4,0,0.6,1],3);
+    casaFace([[4.59,0.5,z-0.14],[4.59,0.5,z+0.14],[4.59,2.02,z+0.14],[4.59,2.02,z-0.14]],'madeira',[0.4,0,0.6,1],3);
+  }
+  casaFace([[2.65,2.65,-2.0],[2.65,2.65,2.0],[4.85,1.95,2.0],[4.85,1.95,-2.0]],'palha',E,3);
+  // Modulo 4 — silo da fibra: prisma octogonal de pedra + cone de palha/telha.
+  for (let k=0;k<8;k++) {
+    const a0=k*Math.PI/4+Math.PI/8, a1=(k+1)*Math.PI/4+Math.PI/8;
+    const px=a=>4.35+Math.cos(a)*1.15, pz=a=>Math.sin(a)*1.15;
+    casaFace([[px(a1),0,pz(a1)],[px(a0),0,pz(a0)],[px(a0),4.4,pz(a0)],[px(a1),4.4,pz(a1)]],'pedra',E,4);
+    casaFace([[4.35+Math.cos(a1)*1.38,4.4,Math.sin(a1)*1.38],
+              [4.35+Math.cos(a0)*1.38,4.4,Math.sin(a0)*1.38],[4.35,5.95,0]],'palha',E,4);
+  }
   const casaVbo=buffer(new Float32Array(casaPos)), casaUvbo=buffer(new Float32Array(casaUv)),
-        casaNbo=buffer(new Float32Array(casaNor));
+        casaNbo=buffer(new Float32Array(casaNor)), casaModbo=buffer(new Float32Array(casaMod));
   const casaInst=[], casaInst2=[];
   for (const [site,dx,dz,meta,raio,declMax] of [[REF_SITES[4],10,14,48,44,0.7],[REF_SITES[3],8,4,32,34,0.55]]) {
     const cx=site.wx+dx, cz=site.wz+dz; let feitas=0, tent=0;
@@ -1537,8 +1668,28 @@ function initGL(note) {
       if (perto) continue;
       const rot=Math.atan2(cx-wx,cz-wz)+(rnd()-0.5)*0.6;
       casaInst.push(wx,groundHeight(wx,wz)-0.35,wz,rot);
-      casaInst2.push(0.85+rnd()*0.4, rnd()<0.55?0:1, 0.90+rnd()*0.18, 0);
+      // inst2.w era padding: agora e o hash da posicao (estagio/variante
+      // da obra). Sem RNG novo aqui — a ordem de nascimento nao muda.
+      casaInst2.push(0.85+rnd()*0.4, rnd()<0.55?0:1, 0.90+rnd()*0.18, hashCasa(wx, wz));
       feitas++;
+    }
+  }
+  // Anexo nao invade o vizinho: espacamento minimo e 8 km e a ponta do
+  // anexo chega a ~5x escala do centro. Se aponta p/ outra casa, troca o
+  // hash pelo vizinho de grade sem anexo (estagio quase nao muda, sem RNG).
+  for (let i = 0; i < casaInst.length / 4; i++) {
+    if (!varianteAnexo(casaInst2[i * 4 + 3])) continue;
+    const rot = casaInst[i * 4 + 3], escala = casaInst2[i * 4];
+    const tipX = casaInst[i * 4] + Math.cos(rot) * 5.0 * escala;
+    const tipZ = casaInst[i * 4 + 2] - Math.sin(rot) * 5.0 * escala;
+    let invade = false;
+    for (let j = 0; j < casaInst.length / 4 && !invade; j++) {
+      if (j === i) continue;
+      invade = Math.hypot(casaInst[j * 4] - tipX, casaInst[j * 4 + 2] - tipZ) < 4.4 * casaInst2[j * 4];
+    }
+    if (invade) for (let k = 1; k < 256; k++) {
+      const h2 = ((casaInst2[i * 4 + 3] * 256 + k) % 256) / 256;
+      if (!varianteAnexo(h2)) { casaInst2[i * 4 + 3] = h2; break; }
     }
   }
   const casaInstBuf=buffer(new Float32Array(casaInst)), casaInst2Buf=buffer(new Float32Array(casaInst2));
@@ -1547,16 +1698,31 @@ function initGL(note) {
   // Colisão com casas (só regime perto, só as desenhadas no nível):
   // dentro da planta da casa o piso vira o telhado + margem — a câmera
   // desliza por cima em vez de entrar na parede. Alvo dentro da casa
-  // não importa; quem colide é a câmera.
+  // não importa; quem colide é a câmera. A altura acompanha o estágio da
+  // obra (alturaCasa): terreno livre, fundação degrau, pronta 4,9 como
+  // sempre; anexo colide na zona dele (varanda 2,65, silo 5,95).
   function pisoCasas(wx, wz) {
     if (!regimePertoChao(S.dist, S.pitch)) return -Infinity;
     let teto = -Infinity;
     const total = Math.min(QUAL[S.qualidade].casas, casaTotal);
     for (let i = 0; i < total; i++) {
-      const escala = casaInst2[i * 4], r = 3.4 * escala;
+      const escala = casaInst2[i * 4], hash = casaInst2[i * 4 + 3];
+      const obra = progressoCasa(hash, S.epoca);
+      if (obra <= 0) continue; // so terreno: nada p/ colidir
       const dx = wx - casaInst[i * 4], dz = wz - casaInst[i * 4 + 2];
+      const r = 3.4 * escala;
       if (dx * dx + dz * dz < r * r)
-        teto = Math.max(teto, casaInst[i * 4 + 1] + 4.9 * escala);
+        teto = Math.max(teto, casaInst[i * 4 + 1] + alturaCasa(hash, S.epoca) * escala);
+      const gAnexo = crescimentoModulo(obra, 3);
+      if (gAnexo > 0) {
+        const c = Math.cos(casaInst[i * 4 + 3]), sn = Math.sin(casaInst[i * 4 + 3]);
+        const lx = (c * dx - sn * dz) / escala, lz = (sn * dx + c * dz) / escala;
+        const variante = varianteAnexo(hash);
+        if (variante === 'varanda' && lx > 2.6 && lx < 4.9 && Math.abs(lz) < 2.05)
+          teto = Math.max(teto, casaInst[i * 4 + 1] + (0.5 + 2.15 * gAnexo) * escala);
+        else if (variante === 'silo' && (lx - 4.35) * (lx - 4.35) + lz * lz < 1.45 * 1.45)
+          teto = Math.max(teto, casaInst[i * 4 + 1] + 5.95 * gAnexo * escala);
+      }
     }
     return teto;
   }
@@ -1616,6 +1782,11 @@ function initGL(note) {
   function moveCamera(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000 || 0); lastT = now;
     S.dtFrame = dt;
+    // Tecla T: a vila se constrói do terreno à pronta em ~10 s.
+    if (S.epocaAnim) {
+      S.epoca = Math.min(1, S.epoca + dt / 10);
+      if (S.epoca >= 1) { S.epocaAnim = false; hudMsg.textContent = 'Vila pronta — época 100% · ,/. volta no tempo'; }
+    }
     // Velocidade proporcional a distancia nos dois regimes (rua x voo);
     // joystick mantem o x2,2 conhecido do Moto G52 sobre a mesma base.
     const passo = velocidadeCamera(S.dist, S.keys['shift']) * dt;
@@ -1838,8 +2009,10 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER,casaNbo);  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2,3,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(2,0);
     gl.bindBuffer(gl.ARRAY_BUFFER,casaInstBuf);  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3,4,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(3,1);
     gl.bindBuffer(gl.ARRAY_BUFFER,casaInst2Buf); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4,4,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(4,1);
+    gl.bindBuffer(gl.ARRAY_BUFFER,casaModbo); gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5,1,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(5,0);
+    gl.uniform1f(casaU.epoca,S.epoca); // epoca global da construcao (item 4/5)
     gl.drawArraysInstanced(gl.TRIANGLES,0,casaPos.length/3,Math.min(QUAL[S.qualidade].casas,casaTotal));
-    gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4);
+    gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4); gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     if (usePost) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1923,6 +2096,11 @@ addEventListener('keydown', e => {
     src.start(); lfo.start();
     hudMsg.textContent = 'Som ligado — vento e mar sintetizados';
   } else if (e.key.toLowerCase() === 'h') document.body.classList.toggle('sem-hud');
+  else if (e.key === ',' || e.key === '.') ajustarEpoca(e.key === '.' ? 0.05 : -0.05);
+  else if (e.key.toLowerCase() === 't') {
+    S.epoca = 0; S.epocaAnim = true;
+    hudMsg.textContent = 'Construindo a vila — fundação, estrutura, cobertura, anexo…';
+  }
 });
 
 const sitesEl = document.getElementById('sites');
