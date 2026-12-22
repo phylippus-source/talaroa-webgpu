@@ -5,7 +5,8 @@ const {corTerrenoBase, mascaraFibra} = eval(fs.readFileSync('src/math.js','utf8'
 let pass=0; const t=(n,f)=>{f();pass++;console.log('✓',n)};
 // QUAL com vento/casas crescentes
 const trecho = src.slice(src.indexOf('const QUAL'), src.indexOf('function lerQualidadeSalva'));
-const {QUAL}=eval(trecho+';({QUAL})');
+const {QUAL,tomUmido,focoFeixe,intensidadeFeixe}=eval(
+  fs.readFileSync('src/math.js','utf8')+trecho+';({QUAL,tomUmido,focoFeixe,intensidadeFeixe})');
 t('vento e casas por nivel',()=>{assert.equal(QUAL.baixo.vento,0.3);assert.equal(QUAL.medio.vento,0.7);
   assert.equal(QUAL.alto.vento,1.0);assert.deepEqual([QUAL.baixo.casas,QUAL.medio.casas,QUAL.alto.casas],[24,48,80])});
 t('nevoa limpa e grade unico, sem fog constante antiga',()=>{
@@ -77,4 +78,33 @@ t('agua Gerstner/glitter/espuma: mesmo programa, sem draw call novo',()=>{
   assert(src.includes('-4000, -0.50, -4000')); // oceano sob o fundo clampado
   assert(!src.includes('foam*0.35'),'espuma de noise antiga de volta');
   assert.equal((src.match(/gl\.draw/g)||[]).length,10,'draw call novo na agua')});
+t('luz: feixe na fatia de Kuralis, ceu pelo raio real, sem draw call novo',()=>{
+  // Intensidade por nivel (lida viva no frame: queda automatica reduz).
+  assert.deepEqual([QUAL.baixo.luz,QUAL.medio.luz,QUAL.alto.luz],[0.5,0.8,1.0]);
+  assert(src.includes('const luz = QUAL[S.qualidade].luz'));
+  // Tom quente-umido so no barlavento: vila de Kuralis x savana x capital NW.
+  assert(tomUmido(232.7,95.3)>0.9,'tom umido nao acende em Kuralis');
+  assert(tomUmido(311.1,-70.7)<0.3,'savana de Suralis lavada pelo tom umido');
+  assert(tomUmido(-24.7,-123.7)<0.05,'capital NW lavada pelo tom umido');
+  const mata=[0.09,0.29,0.15], seca=[0.60,0.54,0.24], agua=[0.09,0.50,0.54];
+  const base={dist:120,alturaY:3,dotSol:0.47,nevoa:0.2,luz:QUAL.baixo.luz}; // vista 6, contra a luz
+  const contra=intensidadeFeixe({...base,col:mata,foco:focoFeixe(232.7,95.3)});
+  const salpicada=intensidadeFeixe({...base,dotSol:-0.34,col:mata,foco:focoFeixe(232.7,95.3)});
+  assert(contra>0.15&&salpicada>0&&contra>2*salpicada,'forward scattering sem piso de salpicada');
+  assert(Math.abs(intensidadeFeixe({...base,col:mata,foco:focoFeixe(232.7,95.3),luz:1})-2*contra)<1e-9,
+    'Alto nao e o dobro do Baixo');
+  assert(intensidadeFeixe({...base,col:seca,foco:focoFeixe(311.1,-70.7)})<contra/5,'feixe lava bioma seco');
+  assert(intensidadeFeixe({...base,col:agua,foco:focoFeixe(232.7,95.3)})<contra/10,'feixe sobre agua (glitter ja cobre)');
+  assert.equal(intensidadeFeixe({...base,dist:900,col:mata,foco:1}),0,'feixe na vista geral');
+  assert.equal(intensidadeFeixe({...base,alturaY:40,col:mata,foco:1}),0,'feixe na serra/neve');
+  const maxBaixo=intensidadeFeixe({dist:60,alturaY:0,dotSol:1,col:mata,foco:1,nevoa:1,luz:QUAL.baixo.luz});
+  assert(maxBaixo*0.32<=0.12,'aditivo do Baixo estoura o teto pre-grade');
+  // Ceu: raio real da camera + disco/halo em SOL_DIR + horizonte unico.
+  assert.equal((src.match(/vec3 corHorizonte/g)||[]).length,1,'horizonte duplicado nevoa/ceu');
+  assert(src.includes('vec3 dir=normalize(uFwd+uRight*(uv.x*uAspect*uTanFov)+uUp*(uv.y*uTanFov))'));
+  assert(src.includes('float disco=smoothstep(0.99955,0.99985,cosSol)'));
+  assert(!src.includes('vec2(-0.55,0.55'),'sol fixo em espaco de tela de volta');
+  assert(src.includes('float lacunaCopa(vec3 wpos)'));
+  assert(src.includes('if (uLuz > 0.65) onda ='),'Baixo pagando a 2a oitava do feixe');
+  assert.equal((src.match(/gl\.draw/g)||[]).length,10,'draw call novo na luz')});
 console.log(pass+' testes Besiege verdes');

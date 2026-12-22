@@ -175,9 +175,9 @@ const fracaoMedidor = dist =>
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
-  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:24 },
-  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:48 },
-  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:80 }
+  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:24, luz:0.5 },
+  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:48, luz:0.8 },
+  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:80, luz:1.0 }
 };
 const QORDEM = { baixo:0, medio:1, alto:2 };
 const QKEY = 'talaroa:qualidade:v1';
@@ -227,6 +227,41 @@ function lodPluma(q) {
   return { lodPerto: q.lodPerto * 1.6, lodLonge: q.lodLonge * 1.6, lodPiso: PLUMA_PISO, lodSome: 1e9 };
 }
 // LOD_PURO_FIM
+// Luz (item 2/5 da fila de 22/12/2026): lógica de sky rays + céu
+// procedural das skills MengTo adaptada ao WebGL2 próprio — sem Three.js,
+// sem volumetria, sem draw call novo. O feixe é in-scattering analítico
+// dentro da névoa que já existe (GLSL_NEVOA, compartilhada por terreno/
+// árvore/casa): lacunas de copa projetadas ao longo da direção real do
+// sol, moduladas por alinhamento com o sol (forward scattering + piso de
+// luz salpicada), altura, distância, névoa, mata assada inferida da cor
+// (verde escuro = copa; dourado seco e água quase não acendem) e foco
+// geográfico na fatia úmida de Kuralis. Intensidade por nível em
+// QUAL.luz (lido vivo: queda automática apaga o feixe sem reload);
+// Baixo roda 1 oitava do padrão, Médio/Alto somam a 2ª (branch uniforme).
+// O céu usa o raio real da câmera (base fwd/right/up): gradiente, disco
+// e halo na direção SOL_DIR de verdade (gira com o yaw, some atrás da
+// serra pelo depth) e horizonte da MESMA função da névoa (corHorizonte),
+// com tom quente-úmido do barlavento só onde o centro está na fatia —
+// bioma seco não lava. Tudo pré-grade: o grade continua único (cena no
+// Baixo, pós no Médio/Alto) e o rebatimento assado do vértice não muda.
+// Funções puras espelham as constantes do GLSL p/ test_besiege provar.
+// LUZ_PURO_INICIO
+function tomUmido(wx, wz) {
+  const u = (wx - wz) * 0.70710678, v = (wx + wz) * 0.70710678;
+  const du = (u - 100) / 150, dv = (v - 215) / 95; // mesma gaussiana da várzea (world.js)
+  return Math.exp(-(du * du + dv * dv));
+}
+const focoFeixe = (wx, wz) => 0.12 + 0.88 * tomUmido(wx, wz);
+function intensidadeFeixe({ dist, alturaY, dotSol, col, foco, nevoa, lacuna = 1, luz }) {
+  const alinh = 0.30 + 0.70 * smoothstep(0.05, 0.75, dotSol);
+  const altura = 1 - smoothstep(7, 30, alturaY);
+  const distFade = smoothstep(4, 26, dist) * (1 - smoothstep(300, 650, dist));
+  const agua = clamp((col[2] - col[0] - 0.12) * 6, 0, 1);
+  const mata = clamp((col[1] - col[0]) * 3.2, 0, 1) * (1 - agua);
+  return luz * alinh * altura * distFade * foco * (0.22 + 0.78 * mata)
+    * (1 - agua * 0.85) * (0.55 + 0.45 * clamp(nevoa * 2.2, 0, 1)) * lacuna;
+}
+// LUZ_PURO_FIM
 // Queda automática (só desce, nunca sobe sozinha): julga janelas de ~333 ms
 // de updateFps. Carência longa porque os primeiros segundos são aquecimento
 // (compilação preguiçosa de shader no 1º draw, upload de textura/buffer,
@@ -837,8 +872,34 @@ function initGL(note) {
   const gl = canvas.getContext('webgl2');
   if (!gl) throw new Error('sem WebGL2 neste navegador');
   const SOL_DIR = [-0.458, 0.815, -0.356]; // normalize(-0.45,0.8,-0.35), mesma luz do shade
-  const GLSL_NEVOA = `
-  uniform vec3 uCamPos; uniform vec3 uSolDir; uniform vec2 uNevoaFaixa;
+  // Horizonte unico: nevoa e ceu leem a MESMA funcao, entao a linha do
+  // horizonte casa por construcao. uTom = tomUmido(centro): barlavento
+  // de Kuralis quente-umido; fora da fatia, base mais azul e sol menos
+  // quente (bioma seco nao lava). Separado do GLSL_NEVOA p/ o ceu nao
+  // carregar nevoa/feixe que nao usa (string GLSL nao minifica).
+  const GLSL_HORIZONTE = `
+  uniform vec3 uSolDir; uniform float uTom;
+  vec3 corHorizonte(float sol){
+    vec3 base = mix(vec3(0.70,0.84,0.92), vec3(0.73,0.86,0.90), uTom);
+    return mix(base, vec3(1.00,0.85,0.62), sol * mix(0.50, 0.75, uTom));
+  }`;
+  const GLSL_NEVOA = `${GLSL_HORIZONTE}
+  uniform vec3 uCamPos; uniform vec2 uNevoaFaixa;
+  uniform float uLuz; uniform float uTempo;
+  // Lacunas da copa: projeta o ponto ao longo do sol ate um plano de
+  // copa (y=10) e le faixas onduladas nesse plano — o padrao desliza
+  // com a altura na direcao do sol, que e o que faz o feixe inclinar
+  // atraves de copa/telhado sem volumetria. Deriva lenta = vento na copa.
+  float lacunaCopa(vec3 wpos){
+    vec2 eixo = normalize(uSolDir.xz);
+    vec2 perp = vec2(-eixo.y, eixo.x);
+    vec2 q = wpos.xz + (10.0 - wpos.y) * (uSolDir.xz / uSolDir.y);
+    float a = dot(q, perp), b = dot(q, eixo);
+    float onda = sin(a * 1.55 + sin(b * 0.32 + uTempo * 0.05) * 1.9 + uTempo * 0.03);
+    if (uLuz > 0.65) onda = onda * 0.72 + 0.28 * sin(a * 3.35 - b * 0.55 - uTempo * 0.04); // 2a oitava so Medio/Alto
+    float lac = smoothstep(0.05, 0.95, 0.5 + 0.5 * onda);
+    return lac * lac;
+  }
   vec3 nevoa(vec3 col, vec3 wpos){
     vec3 vd = wpos - uCamPos;
     float dist = length(vd);
@@ -849,9 +910,28 @@ function initGL(note) {
     f *= smoothstep(uNevoaFaixa.x, uNevoaFaixa.y, dist); // faixa = faixaNevoa(S.dist)
     f = min(f, 0.92);
     float sol = pow(max(dot(dir, uSolDir), 0.0), 6.0);
-    vec3 cor = mix(vec3(0.73,0.86,0.90), vec3(1.00,0.85,0.62), sol * 0.75); // horizonte quente-umido
+    vec3 cor = corHorizonte(sol);
     cor = mix(cor, vec3(0.62,0.76,0.90), smoothstep(18.0, 55.0, wpos.y) * 0.45);
-    return mix(col, cor, f);
+    vec3 saida = mix(col, cor, f);
+    // Feixe de sol (sky rays analitico, espelho de intensidadeFeixe):
+    // forward scattering contra a luz + piso de luz salpicada de costas
+    // p/ o sol; morre alto (serra/neve), longe (vista geral) e sobre
+    // agua (glitter ja e o feixe do mar). Aditivo pre-grade, por cima
+    // do rebatimento assado, sem tocar nele.
+    float alinh = 0.30 + 0.70 * smoothstep(0.05, 0.75, dot(dir, uSolDir));
+    float altura = 1.0 - smoothstep(7.0, 30.0, wpos.y);
+    float distFade = smoothstep(4.0, 26.0, dist) * (1.0 - smoothstep(300.0, 650.0, dist));
+    if (uLuz > 0.01 && altura > 0.01 && distFade > 0.01) {
+      float u = (wpos.x - wpos.z) * 0.70710678, v = (wpos.x + wpos.z) * 0.70710678;
+      float du = (u - 100.0) / 150.0, dv = (v - 215.0) / 95.0;
+      float foco = 0.12 + 0.88 * exp(-(du * du + dv * dv)); // fatia de Kuralis
+      float agua = clamp((col.b - col.r - 0.12) * 6.0, 0.0, 1.0);
+      float mata = clamp((col.g - col.r) * 3.2, 0.0, 1.0) * (1.0 - agua); // mata assada na cor
+      float raio = uLuz * alinh * altura * distFade * foco * (0.22 + 0.78 * mata)
+        * (1.0 - agua * 0.85) * (0.55 + 0.45 * clamp(f * 2.2, 0.0, 1.0)) * lacunaCopa(wpos);
+      saida += vec3(1.00, 0.82, 0.52) * raio * 0.32;
+    }
+    return saida;
   }`;
   const GLSL_GRADE = `
   vec3 saturacao(vec3 c, float s){
@@ -1045,7 +1125,8 @@ function initGL(note) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
   const terrainProg = prog(vs, fs);
   const terrainU = { mvp: gl.getUniformLocation(terrainProg, 'mvp'), detail: gl.getUniformLocation(terrainProg, 'detail'), time: gl.getUniformLocation(terrainProg, 'time'), vento: gl.getUniformLocation(terrainProg, 'vento'),
-    camPos: gl.getUniformLocation(terrainProg, 'uCamPos'), solDir: gl.getUniformLocation(terrainProg, 'uSolDir'), grade: gl.getUniformLocation(terrainProg, 'uGrade'), nevoaFaixa: gl.getUniformLocation(terrainProg, 'uNevoaFaixa') };
+    camPos: gl.getUniformLocation(terrainProg, 'uCamPos'), solDir: gl.getUniformLocation(terrainProg, 'uSolDir'), grade: gl.getUniformLocation(terrainProg, 'uGrade'), nevoaFaixa: gl.getUniformLocation(terrainProg, 'uNevoaFaixa'),
+    luz: gl.getUniformLocation(terrainProg, 'uLuz'), tempo: gl.getUniformLocation(terrainProg, 'uTempo'), tom: gl.getUniformLocation(terrainProg, 'uTom') };
   const atlasTex = criarAtlasTexturas(gl, S.qualidade);
   const atlasTexel = 1 / tamanhoAtlasTexturas(S.qualidade);
   const detailTex = (() => {
@@ -1074,19 +1155,30 @@ function initGL(note) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     return tex;
   })();
+  // Ceu procedural pelo raio real da camera (base fwd/right/up do mat4):
+  // gradiente por elevacao do raio, disco/halo na direcao SOL_DIR de
+  // verdade (gira com yaw/pitch, o depth da serra o esconde) e horizonte
+  // da mesma corHorizonte da nevoa (GLSL_HORIZONTE). Disco pre-grade >1:
+  // o grade unico (ACES) rola o ombro e o pos do Medio/Alto floresce dele.
   const skyProg = prog(`#version 300 es
   layout(location=0) in vec2 p; out vec2 uv;
   void main(){ uv=p; gl_Position=vec4(p,0.999,1.0); }`,
   `#version 300 es
-  precision highp float; in vec2 uv; uniform float uGrade; uniform float uPitch; uniform float uMeiaFov; out vec4 o;
-  ${GLSL_GRADE}
+  precision highp float; in vec2 uv; uniform float uGrade;
+  uniform vec3 uFwd; uniform vec3 uRight; uniform vec3 uUp;
+  uniform float uAspect; uniform float uTanFov; out vec4 o;
+  ${GLSL_HORIZONTE}${GLSL_GRADE}
   void main(){
-    // Elevacao aproximada do raio da tela: centro olha a -pitch, borda
-    // soma a meia-FOV. Horizonte quente fica onde o horizonte esta.
-    float t=clamp(0.5+(uv.y*uMeiaFov-uPitch)*0.55,0.0,1.0);
-    vec3 col=mix(vec3(0.73,0.86,0.90),vec3(0.16,0.42,0.80),pow(t,0.9)); // horizonte = nevoa
-    float sun=pow(max(0.0,1.0-length(uv-vec2(-0.55,0.55-(uPitch-0.85)*0.5))*1.4),6.0);
-    col+=vec3(1.0,0.85,0.55)*sun*0.6;
+    vec3 dir=normalize(uFwd+uRight*(uv.x*uAspect*uTanFov)+uUp*(uv.y*uTanFov));
+    float cosSol=dot(dir,uSolDir);
+    vec3 horizonte=corHorizonte(pow(max(cosSol,0.0),6.0));
+    vec3 zenite=mix(vec3(0.12,0.37,0.79),vec3(0.15,0.44,0.77),uTom); // umido: zenite mais teal
+    vec3 col=mix(horizonte,zenite,pow(clamp(dir.y,0.0,1.0),0.62));
+    col=mix(col,horizonte*0.94,1.0-smoothstep(-0.08,0.0,dir.y)); // sob o horizonte casa com o mar enevoado
+    col+=vec3(1.0,0.82,0.52)*(pow(max(cosSol,0.0),10.0)*0.14*mix(0.7,1.15,uTom)
+                             +pow(max(cosSol,0.0),90.0)*0.35); // halo largo + coroa
+    float disco=smoothstep(0.99955,0.99985,cosSol); // raio ~1,6 grau (diorama)
+    col=mix(col,vec3(1.35,1.18,0.92),disco*0.92);
     if(uGrade>0.5) col=grade(col);
     o=vec4(col,1.0);
   }`);
@@ -1096,9 +1188,13 @@ function initGL(note) {
   const treeU = { mvp: gl.getUniformLocation(treeProg, 'mvp'), time: gl.getUniformLocation(treeProg, 'time'), alpha: gl.getUniformLocation(treeProg, 'alpha'),
     camPos: gl.getUniformLocation(treeProg, 'uCamPos'), solDir: gl.getUniformLocation(treeProg, 'uSolDir'), grade: gl.getUniformLocation(treeProg, 'uGrade'),
     vento: gl.getUniformLocation(treeProg, 'vento'), modo: gl.getUniformLocation(treeProg, 'modo'), nevoaFaixa: gl.getUniformLocation(treeProg, 'uNevoaFaixa'),
+    luz: gl.getUniformLocation(treeProg, 'uLuz'), tempo: gl.getUniformLocation(treeProg, 'uTempo'), tom: gl.getUniformLocation(treeProg, 'uTom'),
     lod: gl.getUniformLocation(treeProg, 'uLod'), lodTipo: gl.getUniformLocation(treeProg, 'uLodTipo'),
     atlas: gl.getUniformLocation(treeProg, 'uAtlas'), atlasTexel: gl.getUniformLocation(treeProg, 'uAtlasTexel') };
-  const skyU = { grade: gl.getUniformLocation(skyProg, 'uGrade'), pitch: gl.getUniformLocation(skyProg, 'uPitch'), meiaFov: gl.getUniformLocation(skyProg, 'uMeiaFov') };
+  const skyU = { grade: gl.getUniformLocation(skyProg, 'uGrade'),
+    fwd: gl.getUniformLocation(skyProg, 'uFwd'), right: gl.getUniformLocation(skyProg, 'uRight'), up: gl.getUniformLocation(skyProg, 'uUp'),
+    aspect: gl.getUniformLocation(skyProg, 'uAspect'), tanFov: gl.getUniformLocation(skyProg, 'uTanFov'),
+    solDir: gl.getUniformLocation(skyProg, 'uSolDir'), tom: gl.getUniformLocation(skyProg, 'uTom') };
   const Q = QUAL[S.qualidade];
   const G = Q.G, verts = [], cols = [], idx = [];
   const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
@@ -1320,7 +1416,8 @@ function initGL(note) {
   }`);
   const casaU = { mvp: gl.getUniformLocation(casaProg,'mvp'), atlas: gl.getUniformLocation(casaProg,'uAtlas'),
     camPos: gl.getUniformLocation(casaProg,'uCamPos'), solDir: gl.getUniformLocation(casaProg,'uSolDir'),
-    grade: gl.getUniformLocation(casaProg,'uGrade'), lod: gl.getUniformLocation(casaProg,'uLod'), nevoaFaixa: gl.getUniformLocation(casaProg,'uNevoaFaixa') };
+    grade: gl.getUniformLocation(casaProg,'uGrade'), lod: gl.getUniformLocation(casaProg,'uLod'), nevoaFaixa: gl.getUniformLocation(casaProg,'uNevoaFaixa'),
+    luz: gl.getUniformLocation(casaProg,'uLuz'), tempo: gl.getUniformLocation(casaProg,'uTempo'), tom: gl.getUniformLocation(casaProg,'uTom') };
   const TILE = { madeira:[0,0.5], pedra:[0.5,0.5], palha:[0,0] };
   const casaPos=[], casaUv=[], casaNor=[];
   function casaFace(pts, tile, sub) {
@@ -1390,6 +1487,7 @@ function initGL(note) {
     }
     return teto;
   }
+  let baseCam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }; // p/ o raio do ceu procedural
   function mat4(aspect) {
     // Alvo na altura do terreno (suavizado no moveCamera; snap na vista):
     // olhar pra vila, nao pro nivel do mar. Far fixo 4000 (oceano +-4000).
@@ -1410,6 +1508,7 @@ function initGL(note) {
     let right = [-fwd[2], 0, fwd[0]];
     const rl = Math.hypot(...right) || 1; right = right.map(v => v / rl);
     const up = [right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]];
+    baseCam = { fwd, right, up };
     const view = [
       right[0], up[0], -fwd[0], 0, right[1], up[1], -fwd[1], 0, right[2], up[2], -fwd[2], 0,
       -(right[0] * cam[0] + right[1] * cam[1] + right[2] * cam[2]),
@@ -1559,14 +1658,19 @@ function initGL(note) {
     if (usePost) gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.enable(gl.DEPTH_TEST);
     const gGrade = usePost ? 0 : 1; // grade uma vez so: cena (Baixo) ou pos
-    gl.clearColor(0.73, 0.86, 0.90, 1); // = horizonte da nevoa/ceu gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const tom = tomUmido(S.centerX, S.centerZ); // tom quente-umido segue o centro (fatia de Kuralis)
+    const luz = QUAL[S.qualidade].luz, tempoSeg = now / 1000; // vivos: queda automatica reduz sem reload
+    gl.clearColor(0.70 + 0.03 * tom, 0.84 + 0.02 * tom, 0.92 - 0.02 * tom, 1); // = base do corHorizonte
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const m = mat4(canvas.width / canvas.height);
     const faixa = faixaNevoa(S.dist);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(skyProg);
     gl.uniform1f(skyU.grade, gGrade);
-    gl.uniform1f(skyU.pitch, S.pitch);
-    gl.uniform1f(skyU.meiaFov, meiaFov(S.dist, canvas.width / canvas.height));
+    gl.uniform3fv(skyU.fwd, baseCam.fwd); gl.uniform3fv(skyU.right, baseCam.right); gl.uniform3fv(skyU.up, baseCam.up);
+    gl.uniform1f(skyU.aspect, canvas.width / canvas.height);
+    gl.uniform1f(skyU.tanFov, Math.tan(meiaFov(S.dist, canvas.width / canvas.height)));
+    gl.uniform3fv(skyU.solDir, SOL_DIR); gl.uniform1f(skyU.tom, tom);
     gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
@@ -1577,6 +1681,7 @@ function initGL(note) {
     gl.uniform1f(terrainU.time, now / 1000);
     gl.uniform1f(terrainU.vento, QUAL[S.qualidade].vento); // vivo: queda automática acalma o mar sem reload
     gl.uniform3fv(terrainU.camPos, S.camPos); gl.uniform3fv(terrainU.solDir, SOL_DIR); gl.uniform1f(terrainU.grade, gGrade); gl.uniform2f(terrainU.nevoaFaixa, faixa[0], faixa[1]);
+    gl.uniform1f(terrainU.luz, luz); gl.uniform1f(terrainU.tempo, tempoSeg); gl.uniform1f(terrainU.tom, tom);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
@@ -1600,6 +1705,7 @@ function initGL(note) {
     gl.uniform1f(treeU.time, now / 1000);
     gl.uniform1f(treeU.alpha, 1);
     gl.uniform3fv(treeU.camPos, S.camPos); gl.uniform3fv(treeU.solDir, SOL_DIR); gl.uniform1f(treeU.grade, gGrade); gl.uniform2f(treeU.nevoaFaixa, faixa[0], faixa[1]);
+    gl.uniform1f(treeU.luz, luz); gl.uniform1f(treeU.tempo, tempoSeg); gl.uniform1f(treeU.tom, tom);
     gl.uniform1f(treeU.modo, 1); gl.uniform1f(treeU.vento, QUAL[S.qualidade].vento);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
     gl.uniform1i(treeU.atlas, 2); gl.uniform1f(treeU.atlasTexel, atlasTexel);
@@ -1644,6 +1750,7 @@ function initGL(note) {
     gl.useProgram(casaProg);
     gl.uniformMatrix4fv(casaU.mvp,false,m);
     gl.uniform3fv(casaU.camPos,S.camPos); gl.uniform3fv(casaU.solDir,SOL_DIR); gl.uniform1f(casaU.grade,gGrade); gl.uniform2f(casaU.nevoaFaixa,faixa[0],faixa[1]);
+    gl.uniform1f(casaU.luz,luz); gl.uniform1f(casaU.tempo,tempoSeg); gl.uniform1f(casaU.tom,tom);
     gl.uniform4f(casaU.lod, qLod.lodPerto * 1.6, qLod.lodLonge * 1.6, qLod.lodPiso, qLod.lodSome * 1.6);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,atlasTex);
     gl.uniform1i(casaU.atlas,2);

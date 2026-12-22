@@ -561,3 +561,45 @@ tocado; a profundidade vem da cor de bioma que já existia.
   costura móvel do swell na borda do patch de perto e espuma larga
   demais no anel raso — números de ajuste são `raso`, `margem` e
   amplitude no shader do terreno em `main.js`.
+
+## Luz — feixes e céu procedural — item 2/5 da fila (22/12/2026)
+
+Sky rays + céu procedural, lógica das skills MengTo adaptada ao WebGL2
+próprio (sem Three.js, sem volumetria, sem draw call novo — continua 10).
+Escala/relevo/clima do cânone intactos — `world.js` não foi tocado;
+rebatimento assado do vértice preservado e grade único (tudo pré-grade:
+cena no Baixo, pós no Médio/Alto, sem ACES duplo).
+
+- **Feixe analítico na névoa compartilhada** (`GLSL_NEVOA`, terreno/
+  árvore/casa): lacunas de copa projetadas ao longo de `SOL_DIR` até um
+  plano de copa — o padrão inclina com a altura como feixe atravessando
+  copa/telhado. Modulado por alinhamento com o sol (forward scattering
+  contra a luz + piso de luz salpicada de costas), altura (morre na
+  serra/neve), distância (morre na vista geral), fator de névoa, mata
+  assada inferida da cor (verde escuro acende; dourado seco e água —
+  glitter já é o feixe do mar — quase não) e foco geográfico na fatia
+  úmida de Kuralis (piso 0,12 fora dela). Deriva lenta = vento na copa.
+- **Intensidade por nível** (`QUAL.luz` 0,5/0,8/1,0, lido vivo — queda
+  automática reduz sem reload): Baixo roda 1 oitava do padrão, Médio/
+  Alto somam a 2ª por branch uniforme; pixel alto/longe nem calcula a
+  lacuna. Teto aditivo do Baixo ~0,12 pré-grade (provado em teste).
+- **Céu pelo raio real da câmera** (base fwd/right/up do `mat4`, fim do
+  sol fixo em espaço de tela que não girava com o yaw): gradiente por
+  elevação, disco (raio ~1,6°, pré-grade >1 p/ o ACES rolar o ombro e o
+  pós florescer) e halo na direção real `SOL_DIR` (elevação ~54,6°:
+  disco só aparece olhando pra cima perto do pitch mínimo; halo lê na
+  vista 6), horizonte da **mesma** `corHorizonte` da névoa — casa por
+  construção. `uTom` segue o centro: quente-úmido no barlavento de
+  Kuralis, base mais azul e sol menos quente fora (savana/capital não
+  lavam). De quebra, o `gl.clear` que vivia dentro de um comentário
+  voltou a executar (o céu fazia o papel dele).
+- Suíte: 103 testes verdes (+1 essencial em `test_besiege.mjs`); página
+  ~70,0 KB (gzip ~25,9 KB — string GLSL não minifica e a névoa é
+  compartilhada por 3 programas). Sem verificação visual renderizada:
+  julgar nas vistas 6 (contra-luz: feixes + halo), 2 (vila: luz
+  salpicada em telhado/mata, girar p/ NW acende o feixe), 1 (chegada:
+  horizonte casado) e 8 (geral: sem feixe, céu seco) no Moto G52.
+  Risco conhecido: feixe sutil demais no Baixo (aditivo típico ~0,06
+  pré-grade no pico da lacuna) ou faixa larga demais lendo como listra
+  — números de ajuste são o coeficiente 0,32, a frequência 1,55 da
+  `lacunaCopa` e `QUAL.luz`, todos em `main.js`.
