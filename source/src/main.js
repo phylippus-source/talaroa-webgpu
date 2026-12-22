@@ -18,6 +18,9 @@ function initGL(note) {
   uniform mat4 mvp; out vec3 vcol; out float vdist;
   void main(){ vcol=col; vec4 p=mvp*vec4(pos,1.0); vdist=p.w; gl_Position=p; }`;
   const fs = `#version 300 es
+  precision highp float; in vec3 vcol; in float vdist; out vec4 o;
+  void main(){ float fog=1.0-exp(-vdist*0.00035); o=vec4(mix(vcol,vec3(0.62,0.76,0.90),fog*0.6),1.0); }`;
+  const tfs = `#version 300 es
   precision highp float; in vec3 vcol; in float vdist; uniform float alpha; out vec4 o;
   void main(){ float fog=1.0-exp(-vdist*0.00035); o=vec4(mix(vcol,vec3(0.62,0.76,0.90),fog*0.6),alpha); }`;
   const tvs = `#version 300 es
@@ -50,7 +53,7 @@ function initGL(note) {
   }`);
   const skyBuf = (() => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW); return b; })();
-  const treeProg = prog(tvs, fs);
+  const treeProg = prog(tvs, tfs);
   const G = matchMedia('(pointer: coarse)').matches ? 256 : 384, verts = [], cols = [], idx = [];
   const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
     return [tMapData[i], tMapData[i + 1], tMapData[i + 2]]; };
