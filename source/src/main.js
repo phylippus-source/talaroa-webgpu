@@ -26,6 +26,10 @@ function initGL(note) {
     vec2 sp=gl_FragCoord.xy;
     float det=texture(detail,vpos.xz*0.004).r*0.45+texture(detail,vpos.xz*0.03).g*0.35+texture(detail,vpos.xz*0.22).b*0.2;
     vec3 col=vcol*(0.82+0.36*det);
+    if(vcol.b>vcol.r+0.12 && vcol.b>vcol.g){
+      float glint=pow(noise(vpos.xz*2.2+vec2(gl_FragCoord.x*0.0)),6.0);
+      col+=vec3(0.35,0.45,0.5)*glint;
+    }
     float fog=1.0-exp(-vdist*0.00035);
     col=mix(col,vec3(0.62,0.76,0.90),fog*0.6);
     col=col*(2.51*col+0.03)/(col*(2.43*col+0.59)+0.14);
