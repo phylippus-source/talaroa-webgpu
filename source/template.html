@@ -1,20 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="pragma" content="no-cache">
     <meta http-equiv="expires" content="0">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Talaroa WebGPU</title>
+    <title>Talaroa 3D</title>
     <style>
         body, html { margin: 0; padding: 0; overflow: hidden; }
-        #canvas { display: block; touch-action: none; }
+        #canvas { display: block; touch-action: none; width: 100dvw; height: 100dvh; }
         #hud { position: absolute; top: 10px; left: 10px; color: white; font-family: monospace; }
         #hud.hidden { display: none; }
         #joystick { z-index: 10; touch-action: none; position: absolute; bottom: 10px; left: 10px; width: 100px; height: 100px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
-        #up { z-index: 10; touch-action: none; position: absolute; bottom: 120px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
-        #down { z-index: 10; touch-action: none; position: absolute; bottom: 10px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
+        /* subir/descer empilhados acima do joystick (topo em bottom:110px):
+           antes #down ficava sobre o quadrante SE do joystick e roubava o toque */
+        #up { z-index: 10; touch-action: none; position: absolute; bottom: 180px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
+        #down { z-index: 10; touch-action: none; position: absolute; bottom: 120px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
     #sites { position:absolute; z-index:10; right:8px; top:70px; display:flex; flex-direction:column; gap:6px; }
     #sites button { width:40px; height:40px; border-radius:50%; border:none; background:rgba(255,255,255,0.55); font-size:16px; touch-action:none; }
     @media (pointer:fine){#joystick,#up,#down,#sites{display:none}}
@@ -22,11 +24,7 @@
 </head>
 <body>
     <canvas id="canvas"></canvas>
-    <div id="hud">
-        FPS: <span id="fps">0</span> / MS: <span id="ms">0</span><br>
-        Altitude: <span id="altitude">0</span> m<br>
-        Coordinates: <span id="coords">0, 0</span> km
-    </div>
+    <div id="hud"><span id="hudText"></span> <span id="fps"></span></div>
     <div id="sites"></div>
     <div id="joystick"></div>
     <div id="up"></div>

@@ -1,7 +1,9 @@
 const GEO = { seed: 4700, vertScale: 4.0, windAngleDeg: 135, moistureGain: 1.0, sunElevDeg: 32, sunAzimDeg: 55 };
 const INV_SQRT2 = 0.70710678;
+// tMapData: 512x512 texels x [alt (m), umidade, rio, livre]. O canal 3 era
+// o antigo "heat" (ninguém lia): removido o cálculo, o slot fica zerado e
+// livre para uso futuro sem mudar o stride que main/testes assumem.
 let tMapData = new Float32Array(512 * 512 * 4);
-let tMapF16 = new Uint16Array(512 * 512 * 4);
 
 function bay(u, v, uc, vc, ru, rv, k) {
     return k * Math.exp(-(((u - uc) / ru) ** 2 + ((v - vc) / rv) ** 2));
@@ -11,7 +13,7 @@ function generateWorld(cfg = GEO) {
     const TMAP = 512;
     const WORLD_KM = 1000;
     let altMap = new Float32Array(TMAP * TMAP);
-    let wx, wz, u, v, du, dv, d, S, alt;
+    let wx, wz, u, v, du, dv, d, mask, alt;
     let maxAlt = -Infinity, minAlt = Infinity;
 
     for (let z = 0; z < TMAP; z++) {
@@ -27,8 +29,8 @@ function generateWorld(cfg = GEO) {
             d = Math.sqrt(((u + du) / 550) ** 2 + ((v + dv) / 300) ** 2);
             d += bay(u, v, -390, 20, 90, 75, 0.28) + bay(u, v, 125, -215, 85, 60, 0.24) + bay(u, v, 480, -5, 80, 70, 0.26) - bay(u, v, 190, 255, 90, 45, 0.28);
 
-            S = smoothstep(1.30, 0.90, d);
-            alt = -735 + 1000 * S;
+            mask = smoothstep(1.30, 0.90, d);
+            alt = -735 + 1000 * mask;
 
             if (alt > 0) {
                 alt += (fbm2(u * 0.02, v * 0.02, 5, cfg.seed + 3) - 0.5) * 500;
@@ -102,22 +104,8 @@ function generateWorld(cfg = GEO) {
             if (alt < 0) river = 0;
             tMapData[i + 2] = river;
 
-            let cell = WORLD_KM / TMAP;
-            let altX1 = altAt(wx + cell, wz);
-            let altXm1 = altAt(wx - cell, wz);
-            let altZ1 = altAt(wx, wz + cell);
-            let altZm1 = altAt(wx, wz - cell);
-            let grad = (Math.abs(altX1 - altXm1) + Math.abs(altZ1 - altZm1)) / (2 * cell * 1000);
-            let slope = Math.max(0, Math.min(1, grad / 0.5));
-            let r2 = (u + 275) ** 2 + (v - 20) ** 2;
-            let heat = Math.max(0, Math.min(1, 0.5 * slope + 0.8 * Math.exp(-r2 / (2 * 35 * 35))));
-            tMapData[i + 3] = heat;
             tMapData[i] = alt;
         }
-    }
-
-    for (let j = 0; j < tMapData.length; j++) {
-        tMapF16[j] = f32ToF16(tMapData[j]);
     }
 
     return { maxAlt, minAlt };
@@ -130,16 +118,15 @@ function sampleTMap(wx, wz) {
     let gz = (wz / WORLD_KM + 0.5) * TMAP - 0.5;
     gx = Math.max(0, Math.min(TMAP - 1, gx));
     gz = Math.max(0, Math.min(TMAP - 1, gz));
-    let x0 = Math.floor(gx), x1 = x0 + 1;
-    let z0 = Math.floor(gz), z1 = z0 + 1;
+    let x0 = Math.floor(gx), x1 = Math.min(TMAP - 1, x0 + 1);
+    let z0 = Math.floor(gz), z1 = Math.min(TMAP - 1, z0 + 1);
     let fx = gx - x0, fz = gz - z0;
     let i00 = (z0 * TMAP + x0) * 4, i10 = (z0 * TMAP + x1) * 4, i01 = (z1 * TMAP + x0) * 4, i11 = (z1 * TMAP + x1) * 4;
     let t00 = (1 - fx) * (1 - fz), t10 = fx * (1 - fz), t01 = (1 - fx) * fz, t11 = fx * fz;
     let alt = t00 * tMapData[i00] + t10 * tMapData[i10] + t01 * tMapData[i01] + t11 * tMapData[i11];
     let moist = t00 * tMapData[i00 + 1] + t10 * tMapData[i10 + 1] + t01 * tMapData[i01 + 1] + t11 * tMapData[i11 + 1];
     let river = t00 * tMapData[i00 + 2] + t10 * tMapData[i10 + 2] + t01 * tMapData[i01 + 2] + t11 * tMapData[i11 + 2];
-    let heat = t00 * tMapData[i00 + 3] + t10 * tMapData[i10 + 3] + t01 * tMapData[i01 + 3] + t11 * tMapData[i11 + 3];
-    return { alt, moist, river, heat };
+    return { alt, moist, river };
 }
 
 const REF_SITES = [
@@ -152,3 +139,24 @@ const REF_SITES = [
     { id: 'poente', name: 'Enseada do Poente', role: 'baía protegida', u: 125, v: -215, viewAltKm: 4, wx: (125 + (-215)) * INV_SQRT2, wz: (-215 - 125) * INV_SQRT2 },
     { id: 'talavai', name: 'Barra do Talavai', role: 'delta fluvial', u: 480, v: -5, viewAltKm: 4, wx: (480 + (-5)) * INV_SQRT2, wz: (-5 - 480) * INV_SQRT2 }
 ];
+
+// --- Altura do chão (fonte única) ---
+// ALT_TO_Y: metros de altitude -> Y do render. Todo o main.js usa esta
+// constante; não voltar a espalhar o literal 0.012.
+const ALT_TO_Y = 0.012;
+const CAM_MARGIN_Y = 6; // ~500 m de folga sobre o relevo/água, na escala do render
+
+// Altura da superfície em (wx, wz) km, no Y do render: o terreno, ou o nível
+// do mar onde alt < 0 (sobre água o chão é a superfície, não o fundo).
+// Coordenadas são clampadas para dentro do mapa. Não inclui o micro-relevo
+// cosmético do patch de perto (+-0,28 Y no máximo) nem a depressão submersa
+// do mesh global: quem colide usa cameraFloorY, cuja margem cobre a diferença.
+function groundHeight(wx, wz) {
+    const alt = sampleTMap(clamp(wx, -499, 499), clamp(wz, -499, 499)).alt;
+    return Math.max(alt, 0) * ALT_TO_Y;
+}
+
+// Altura mínima (Y do render) da câmera sobre o ponto (wx, wz) em km.
+function cameraFloorY(wx, wz, margin = CAM_MARGIN_Y) {
+    return groundHeight(wx, wz) + margin;
+}

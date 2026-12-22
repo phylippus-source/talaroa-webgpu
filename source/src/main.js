@@ -1,18 +1,42 @@
 const canvas = document.getElementById('canvas');
 const hud = document.getElementById('hud');
+const hudMsg = document.getElementById('hudText');
+const fpsEl = document.getElementById('fps');
 const errBox = document.getElementById('error');
-let centerX = 0, centerZ = 0;
-let dragging = false, lastX = 0, lastY = 0;
+// Estado único do jogo (Etapa 0): substitui os antigos window.__joy/__joyUp/
+// __joyDown/__cameraDist/__getDist/__talarAudio e as variáveis soltas de
+// câmera/entrada. Tudo que outra frente precise ler ou comandar mora aqui.
+// ready=false até o initGL montar a cena: comando externo de distancia
+// (pinça, teclas 0/1-8) antes disso é ignorado, como era sem __cameraDist.
+const S = {
+  centerX: 0, centerZ: 0, yaw: 0.78, pitch: 0.85, dist: 950, distTarget: 950, ready: false,
+  dragging: false, lastX: 0, lastY: 0, keys: {}, joy: null, joyUp: false, joyDown: false,
+  pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null,
+  audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0
+};
+// FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
+// Só números por frame; a string do HUD só é montada na atualização.
+function updateFps(now) {
+  if (!S.fpsWindowStart) { S.fpsWindowStart = now; return; }
+  S.fpsFrames++;
+  const elapsed = now - S.fpsWindowStart;
+  if (elapsed >= 333) {
+    if (elapsed < 2000) { // janela maior = aba oculta/pausa: descarta, não exibe FPS falso
+      S.fps = Math.round(S.fpsFrames * 1000 / elapsed);
+      if (fpsEl) fpsEl.textContent = '· ' + S.fps + ' FPS';
+    }
+    S.fpsFrames = 0; S.fpsWindowStart = now;
+  }
+}
 
 function showError(msg) {
   errBox.style.display = 'block';
   errBox.textContent = 'Erro: ' + msg;
 }
 function initGL(note) {
-  hud.textContent = note;
+  hudMsg.textContent = note;
   const gl = canvas.getContext('webgl2');
-  if (!gl) throw new Error('sem WebGPU nem WebGL2 neste navegador');
-  let distTarget = 950, yaw = 0.78, pitch = 0.85, dist = 950;
+  if (!gl) throw new Error('sem WebGL2 neste navegador');
   const vs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
   uniform mat4 mvp; out vec3 vcol; out float vdist; out vec3 vpos;
@@ -64,6 +88,7 @@ function initGL(note) {
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
   const terrainProg = prog(vs, fs);
+  const terrainU = { mvp: gl.getUniformLocation(terrainProg, 'mvp'), detail: gl.getUniformLocation(terrainProg, 'detail'), time: gl.getUniformLocation(terrainProg, 'time') };
   const detailTex = (() => {
     const N = 256, data = new Uint8Array(N * N * 4);
     let seed = 4700; const rnd2 = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -105,13 +130,14 @@ function initGL(note) {
   const skyBuf = (() => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW); return b; })();
   const treeProg = prog(tvs, tfs);
+  const treeU = { mvp: gl.getUniformLocation(treeProg, 'mvp'), time: gl.getUniformLocation(treeProg, 'time'), alpha: gl.getUniformLocation(treeProg, 'alpha') };
   const G = matchMedia('(pointer: coarse)').matches ? 256 : 384, verts = [], cols = [], idx = [];
   const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
     return [tMapData[i], tMapData[i + 1], tMapData[i + 2]]; };
   for (let z = 0; z <= G; z++) for (let x = 0; x <= G; x++) {
     const wx = (x / G - 0.5) * 1000, wz = (z / G - 0.5) * 1000;
     const [alt, moist, river] = at(x, z);
-    verts.push(wx, Math.max(alt, -40) * 0.012, wz);
+    verts.push(wx, Math.max(alt, -40) * ALT_TO_Y, wz);
     let c;
     if (alt < 0) { const d = Math.min(1, -alt / 800); c = [0.12 - 0.1 * d, 0.48 - 0.36 * d, 0.58 - 0.26 * d];
       if (alt > -45) { const f = 1 + alt / 45; c = c.map((v, i) => v * (1 - f * 0.7) + [0.92, 0.97, 0.98][i] * f * 0.7); } }
@@ -123,7 +149,7 @@ function initGL(note) {
     const hz = at(x, Math.min(G, z + 1))[0] - at(x, Math.max(0, z - 1))[0];
     const slope = Math.min(1, Math.hypot(hx, hz) / 900);
     if (alt > 0 && slope > 0.35) { const k = (slope - 0.35) / 0.65; c = c.map((v, i) => v * (1 - k) + [0.42, 0.36, 0.30][i] * k); }
-    let nx = -hx * 0.012, ny = 7.8, nz = -hz * 0.012;
+    let nx = -hx * ALT_TO_Y, ny = 7.8, nz = -hz * ALT_TO_Y;
     const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
     const diff = Math.max(0, nx * -0.45 + ny * 0.8 + nz * -0.35);
     let shadow = 1;
@@ -159,14 +185,14 @@ function initGL(note) {
   const patchIbo = buffer(new Uint32Array(patchIdx), gl.ELEMENT_ARRAY_BUFFER);
   let patchCx = 1e9, patchCz = 1e9, patchSize = 0;
   function updatePatch(size) {
-    if (Math.abs(centerX - patchCx) < size * 0.08 && Math.abs(centerZ - patchCz) < size * 0.08 && Math.abs(size - patchSize) < size * 0.15) return;
-    patchCx = centerX; patchCz = centerZ; patchSize = size;
+    if (Math.abs(S.centerX - patchCx) < size * 0.08 && Math.abs(S.centerZ - patchCz) < size * 0.08 && Math.abs(size - patchSize) < size * 0.15) return;
+    patchCx = S.centerX; patchCz = S.centerZ; patchSize = size;
     let n = 0;
     for (let z = 0; z <= PATCH; z++) for (let x = 0; x <= PATCH; x++) {
-      const wx = centerX + (x / PATCH - 0.5) * size, wz = centerZ + (z / PATCH - 0.5) * size;
+      const wx = S.centerX + (x / PATCH - 0.5) * size, wz = S.centerZ + (z / PATCH - 0.5) * size;
       const s2 = sampleTMap(wx, wz);
       const alt = s2.alt + (Math.sin(wx * 1.7) * Math.cos(wz * 1.3)) * 18 * Math.min(1, Math.max(0, s2.alt) / 800);
-      patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * 0.012 + 0.06; patchVerts[n + 2] = wz;
+      patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.06; patchVerts[n + 2] = wz;
       let c = alt < 0 ? [0.10, 0.42, 0.56] : alt > 3400 ? [0.95, 0.97, 1] : alt > 2200 ? [0.32, 0.28, 0.24]
          : s2.river > 0.18 ? [0.15, 0.45, 0.75] : [0.78 - 0.68 * s2.moist, 0.68 - 0.36 * s2.moist, 0.40 - 0.26 * s2.moist];
       patchCols[n] = c[0]; patchCols[n + 1] = c[1]; patchCols[n + 2] = c[2];
@@ -216,7 +242,7 @@ function initGL(note) {
     else if (moist < 0.48) { species = 3; size = 0.7 + rnd() * 0.5; col = [0.34, 0.40, 0.18]; }
     else { species = 0; size = 1.3 + rnd() * 1.2; col = [0.10 + rnd() * 0.06, 0.32 + rnd() * 0.12, 0.14]; }
     if (species > 0) size = -(species * 10 + size);
-    inst.set([wx, alt * 0.012, wz, size], placed * 4);
+    inst.set([wx, alt * ALT_TO_Y, wz, size], placed * 4);
     icol.set(col, placed * 3);
     placed++;
   }
@@ -246,12 +272,14 @@ function initGL(note) {
     plumeCol.set([0.82, 0.84, 0.86], i * 3);
   }
   const plumeInstBuf = buffer(plumeInst), plumeColBuf = buffer(plumeCol);
-  hud.textContent = 'Talaroa 3D — ' + placed.toLocaleString('pt-BR') + ' árvores instanciadas · arrastar olha · WASD voa · E/Q sobe/desce · Shift rápido · M som';
+  hudMsg.textContent = 'Talaroa 3D — ' + placed.toLocaleString('pt-BR') + ' árvores instanciadas · arrastar olha · WASD voa · E/Q sobe/desce · Shift rápido · M som';
   function mat4(aspect) {
     const f = 1 / Math.tan(0.45), near = 1, far = 4000;
-    const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
-    const cam = [centerX + dist * cp * sy, dist * sp, centerZ + dist * cp * cy];
-    let fwd = [centerX - cam[0], -cam[1], centerZ - cam[2]];
+    const cp = Math.cos(S.pitch), sp = Math.sin(S.pitch), cy = Math.cos(S.yaw), sy = Math.sin(S.yaw);
+    const cam = [S.centerX + S.dist * cp * sy, S.dist * sp, S.centerZ + S.dist * cp * cy];
+    // Colisão com o terreno/água: a câmera desliza sobre o relevo, nunca entra nele.
+    cam[1] = Math.max(cam[1], cameraFloorY(cam[0], cam[2]));
+    let fwd = [S.centerX - cam[0], -cam[1], S.centerZ - cam[2]];
     const fl = Math.hypot(...fwd); fwd = fwd.map(v => v / fl);
     let right = [-fwd[2], 0, fwd[0]];
     const rl = Math.hypot(...right) || 1; right = right.map(v => v / rl);
@@ -270,38 +298,42 @@ function initGL(note) {
     return out;
   }
   canvas.onpointermove = e => {
-    if (!dragging) return;
-    yaw -= (e.clientX - lastX) * 0.005;
-    pitch = clamp(pitch + (e.clientY - lastY) * 0.005, 0.15, 1.45);
-    lastX = e.clientX; lastY = e.clientY;
+    if (!S.dragging) return;
+    S.yaw -= (e.clientX - S.lastX) * 0.005;
+    S.pitch = clamp(S.pitch + (e.clientY - S.lastY) * 0.005, 0.15, 1.45);
+    S.lastX = e.clientX; S.lastY = e.clientY;
   };
-  canvas.onwheel = e => { e.preventDefault(); distTarget = clamp(distTarget * Math.exp(e.deltaY * 0.001), 170, 1400); };
-  window.__cameraDist = v => { distTarget = v; }; window.__getDist = () => distTarget;
-  const keys = {};
+  canvas.onwheel = e => { e.preventDefault(); S.distTarget = clamp(S.distTarget * Math.exp(e.deltaY * 0.001), 170, 1400); };
+  S.ready = true; // a partir daqui comandos externos podem mexer em S.distTarget (antes: window.__cameraDist)
   const keyName = e => e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
-  addEventListener('keydown', e => { keys[keyName(e)] = true; if (['arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())) e.preventDefault(); });
-  addEventListener('keyup', e => keys[keyName(e)] = false);
+  addEventListener('keydown', e => { S.keys[keyName(e)] = true; if (['arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())) e.preventDefault(); });
+  addEventListener('keyup', e => S.keys[keyName(e)] = false);
+  // Sem isto, trocar de app/aba com tecla ou joystick ativos deixa o estado
+  // preso (keyup/pointerup nunca chegam) e a câmera anda sozinha ao voltar.
+  const clearKeys = () => { for (const k in S.keys) S.keys[k] = false; };
+  addEventListener('blur', clearKeys);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearKeys(); });
   canvas.tabIndex = 0; canvas.focus();
   let lastT = 0;
   function moveCamera(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000 || 0); lastT = now;
-    const speed = (keys['shift'] ? 260 : 85) * dt;
-    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
-    if (keys['w'] || keys['arrowup']) { centerX += fx * speed; centerZ += fz * speed; }
-    if (keys['s'] || keys['arrowdown']) { centerX -= fx * speed; centerZ -= fz * speed; }
-    if (keys['a'] || keys['arrowleft']) { centerX -= rx * speed; centerZ -= rz * speed; }
-    if (keys['d'] || keys['arrowright']) { centerX += rx * speed; centerZ += rz * speed; }
-    if (keys['e']) distTarget = clamp(distTarget - speed * 1.6, 170, 1400);
-    if (keys['q']) distTarget = clamp(distTarget + speed * 1.6, 170, 1400);
-    if (window.__joy) {
-      centerX += (fx * -window.__joy.y + rx * window.__joy.x) * speed * 2.2;
-      centerZ += (fz * -window.__joy.y + rz * window.__joy.x) * speed * 2.2;
+    const speed = (S.keys['shift'] ? 260 : 85) * dt;
+    const fx = -Math.sin(S.yaw), fz = -Math.cos(S.yaw);
+    const rx = Math.cos(S.yaw), rz = -Math.sin(S.yaw);
+    if (S.keys['w'] || S.keys['arrowup']) { S.centerX += fx * speed; S.centerZ += fz * speed; }
+    if (S.keys['s'] || S.keys['arrowdown']) { S.centerX -= fx * speed; S.centerZ -= fz * speed; }
+    if (S.keys['a'] || S.keys['arrowleft']) { S.centerX -= rx * speed; S.centerZ -= rz * speed; }
+    if (S.keys['d'] || S.keys['arrowright']) { S.centerX += rx * speed; S.centerZ += rz * speed; }
+    if (S.keys['e']) S.distTarget = clamp(S.distTarget - speed * 1.6, 170, 1400);
+    if (S.keys['q']) S.distTarget = clamp(S.distTarget + speed * 1.6, 170, 1400);
+    if (S.joy) {
+      S.centerX += (fx * -S.joy.y + rx * S.joy.x) * speed * 2.2;
+      S.centerZ += (fz * -S.joy.y + rz * S.joy.x) * speed * 2.2;
     }
-    if (window.__joyUp) distTarget = clamp(distTarget - speed * 1.6, 170, 1400);
-    if (window.__joyDown) distTarget = clamp(distTarget + speed * 1.6, 170, 1400);
-    dist += (distTarget - dist) * Math.min(1, dt * 6);
-    centerX = clamp(centerX, -520, 520); centerZ = clamp(centerZ, -520, 520);
+    if (S.joyUp) S.distTarget = clamp(S.distTarget - speed * 1.6, 170, 1400);
+    if (S.joyDown) S.distTarget = clamp(S.distTarget + speed * 1.6, 170, 1400);
+    S.dist += (S.distTarget - S.dist) * Math.min(1, dt * 6);
+    S.centerX = clamp(S.centerX, -520, 520); S.centerZ = clamp(S.centerZ, -520, 520);
   }
   const postProg = prog(`#version 300 es
   layout(location=0) in vec2 p; out vec2 uv;
@@ -330,6 +362,7 @@ function initGL(note) {
     c=c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14);
     o=vec4(pow(clamp(c,0.0,1.0),vec3(0.95))+(hash(gl_FragCoord.xy)-0.5)/255.0,1.0);
   }`);
+  const postU = { tex: gl.getUniformLocation(postProg, 'tex') };
   let fbo = null, fboTex = null, fboDepth = null, fboW = 0, fboH = 0;
   function ensureFbo(w, h) {
     if (fbo && fboW === w && fboH === h) return true;
@@ -352,6 +385,7 @@ function initGL(note) {
     return ok;
   }
   function frame(now) {
+    updateFps(now);
     moveCamera(now);
     const dpr = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.25 : 2);
     const cw = Math.floor(innerWidth * dpr), ch = Math.floor(innerHeight * dpr);
@@ -368,10 +402,10 @@ function initGL(note) {
     gl.enable(gl.DEPTH_TEST);
     const m = mat4(canvas.width / canvas.height);
     gl.useProgram(terrainProg);
-    gl.uniformMatrix4fv(gl.getUniformLocation(terrainProg, 'mvp'), false, m);
+    gl.uniformMatrix4fv(terrainU.mvp, false, m);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, detailTex);
-    gl.uniform1i(gl.getUniformLocation(terrainProg, 'detail'), 1);
-    gl.uniform1f(gl.getUniformLocation(terrainProg, 'time'), now / 1000);
+    gl.uniform1i(terrainU.detail, 1);
+    gl.uniform1f(terrainU.time, now / 1000);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
@@ -383,31 +417,31 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
-    if (dist < 520) {
-      updatePatch(dist * 1.1);
+    if (S.dist < 520) {
+      updatePatch(S.dist * 1.1);
       gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, patchIbo);
       gl.drawElements(gl.TRIANGLES, patchIdx.length, gl.UNSIGNED_INT, 0);
     }
     gl.useProgram(treeProg);
-    gl.uniformMatrix4fv(gl.getUniformLocation(treeProg, 'mvp'), false, m);
-    gl.uniform1f(gl.getUniformLocation(treeProg, 'time'), now / 1000);
-    const alphaLoc = gl.getUniformLocation(treeProg, 'alpha'); gl.uniform1f(alphaLoc, 1);
+    gl.uniformMatrix4fv(treeU.mvp, false, m);
+    gl.uniform1f(treeU.time, now / 1000);
+    gl.uniform1f(treeU.alpha, 1);
     gl.bindBuffer(gl.ARRAY_BUFFER, treeVbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, instBuf); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(1, 1);
     gl.bindBuffer(gl.ARRAY_BUFFER, icolBuf); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(2, 1);
-    const visible = Math.floor(placed * clamp(700 / dist, 0.25, 1));
+    const visible = Math.floor(placed * clamp(700 / S.dist, 0.25, 1));
     gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, visible);
     gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(alphaLoc, 0.38);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(treeU.alpha, 0.38);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, CLOUDS);
-    gl.uniform1f(alphaLoc, 1); gl.disable(gl.BLEND);
+    gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
@@ -415,16 +449,16 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(alphaLoc, 0.45);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(treeU.alpha, 0.45);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, 90);
-    gl.uniform1f(alphaLoc, 1); gl.disable(gl.BLEND);
+    gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     if (usePost) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.disable(gl.DEPTH_TEST);
       gl.useProgram(postProg);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboTex);
-      gl.uniform1i(gl.getUniformLocation(postProg, 'tex'), 0);
+      gl.uniform1i(postU.tex, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
@@ -435,20 +469,61 @@ function initGL(note) {
 
 
 async function init() {
-  hud.textContent = 'Gerando a ilha…';
+  hudMsg.textContent = 'Gerando a ilha…';
   await new Promise(r => setTimeout(r, 30));
   generateWorld();
   initGL('Talaroa 3D');
 }
 
-canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointerup', () => dragging = false);
+// --- Controles do canvas: arrastar (1 ponteiro) x pinça (>=2 ponteiros) ---
+// Mapa de ponteiros ativos no canvas. Com >=2, o arrasto fica suspenso e só a
+// pinça age; ao voltar a 1, o arrasto retoma da posição atual do dedo que
+// sobrou (S.lastX/S.lastY reancorados), sem matar nem saltar a câmera.
+const pinchDist = () => { const [a, b] = [...S.pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+const pinchBaseline = () => { S.pinchStart = pinchDist(); S.pinchCamStart = S.ready ? S.distTarget : 950; };
+// Estado preso: blur/aba oculta podem engolir keyup/pointerup; zera tudo.
+// (As teclas em si são limpas no listener dentro de initGL.)
+function resetInput() {
+  S.pointers.clear(); S.dragging = false; S.pinchStart = 0;
+  S.joyPointerId = null; S.joy = null; S.joyUp = false; S.joyDown = false;
+}
+addEventListener('blur', resetInput);
+document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
+canvas.addEventListener('pointerdown', e => {
+  S.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  if (S.pointers.size === 1) { S.dragging = true; S.lastX = e.clientX; S.lastY = e.clientY; }
+  else { S.dragging = false; pinchBaseline(); }
+});
+canvas.addEventListener('pointermove', e => {
+  const p = S.pointers.get(e.pointerId);
+  if (!p) return;
+  p.x = e.clientX; p.y = e.clientY;
+  if (S.pointers.size >= 2) {
+    S.dragging = false;
+    const d = pinchDist();
+    if (d > 0) {
+      if (!S.pinchStart) pinchBaseline();
+      else if (S.ready) S.distTarget = clamp(S.pinchCamStart * S.pinchStart / d, 170, 1400);
+    }
+  }
+});
+const endCanvasPointer = e => {
+  if (!S.pointers.delete(e.pointerId)) return; // ponteiro já limpo (ex.: blur)
+  if (S.pointers.size === 1) {
+    const [p] = [...S.pointers.values()];
+    S.dragging = true; S.lastX = p.x; S.lastY = p.y; S.pinchStart = 0;
+  } else if (S.pointers.size >= 2) { S.dragging = false; pinchBaseline(); } // novo par: reancora, sem salto
+  else { S.dragging = false; S.pinchStart = 0; }
+};
+canvas.addEventListener('pointerup', endCanvasPointer);
+canvas.addEventListener('pointercancel', endCanvasPointer);
 addEventListener('keydown', e => {
-  if (e.key === '0') { centerX = 0; centerZ = 0; if (window.__cameraDist) window.__cameraDist(950); hud.textContent = 'Talaroa 3D — vista geral · arrastar olha · WASD voa · 1–8 sítios'; }
+  if (e.key === '0') { S.centerX = 0; S.centerZ = 0; if (S.ready) S.distTarget = 950; hudMsg.textContent = 'Talaroa 3D — vista geral · arrastar olha · WASD voa · 1–8 sítios'; }
   else if (e.key >= '1' && e.key <= '8') {
     const site = REF_SITES[Number(e.key) - 1];
-    if (site) { centerX = site.wx; centerZ = site.wz; if (window.__cameraDist) window.__cameraDist(240); hud.textContent = site.name + ' — ' + site.role; }
-  } else if (e.key.toLowerCase() === 'm' && !window.__talarAudio) { window.__talarAudio = true;
+    if (site) { S.centerX = site.wx; S.centerZ = site.wz; if (S.ready) S.distTarget = 240; hudMsg.textContent = site.name + ' — ' + site.role; }
+  } else if (e.key.toLowerCase() === 'm' && !S.audioOn) { S.audioOn = true;
     const AC = new (window.AudioContext || window.webkitAudioContext)();
     const len = AC.sampleRate * 3, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
     let last = 0;
@@ -461,7 +536,7 @@ addEventListener('keydown', e => {
     lfo.connect(lfoGain); lfoGain.connect(gain.gain);
     src.connect(filt); filt.connect(gain); gain.connect(AC.destination);
     src.start(); lfo.start();
-    hud.textContent = 'Som ligado — vento e mar sintetizados';
+    hudMsg.textContent = 'Som ligado — vento e mar sintetizados';
   } else if (e.key.toLowerCase() === 'h') hud.style.display = hud.style.display === 'none' ? '' : 'none';
 });
 
@@ -476,34 +551,51 @@ if (sitesEl) {
 }
 const joyEl = document.getElementById('joystick');
 if (joyEl) {
+  const JOY_DEADZONE = 0.15; // fração do raio; abaixo disso o joystick é neutro
   const setJoy = e => {
     const r = joyEl.getBoundingClientRect();
-    const t = e;
-    window.__joy = {
-      x: clamp((t.clientX - (r.left + r.width / 2)) / (r.width / 2), -1, 1),
-      y: clamp((t.clientY - (r.top + r.height / 2)) / (r.height / 2), -1, 1)
-    };
+    const dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+    const dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const mag = Math.hypot(dx, dy);
+    let jx = 0, jy = 0;
+    if (mag > JOY_DEADZONE) {
+      // Reescala [deadzone..1] -> [0..1]: sem salto ao sair da zona morta e
+      // deflexão total continua valendo 1 (diagonal não passa de 1).
+      const s = Math.min(1, (mag - JOY_DEADZONE) / (1 - JOY_DEADZONE)) / mag;
+      jx = dx * s; jy = dy * s;
+    }
+    if (!S.joy) S.joy = { x: 0, y: 0 };
+    S.joy.x = jx; S.joy.y = jy;
   };
-  joyEl.addEventListener('pointerdown', e => { e.preventDefault(); joyEl.setPointerCapture(e.pointerId); setJoy(e); }, { passive: false });
-  joyEl.addEventListener('pointermove', e => { e.preventDefault(); setJoy(e); }, { passive: false });
-  joyEl.addEventListener('pointerup', () => window.__joy = null);
-  joyEl.addEventListener('pointercancel', () => window.__joy = null);
-  const upEl = document.getElementById('up'), downEl = document.getElementById('down');
-  if (upEl) { upEl.addEventListener('pointerdown', e => { e.preventDefault(); window.__joyUp = true; }, { passive: false });
-    upEl.addEventListener('pointerup', () => window.__joyUp = false); }
-  if (downEl) { downEl.addEventListener('pointerdown', e => { e.preventDefault(); window.__joyDown = true; }, { passive: false });
-    downEl.addEventListener('pointerup', () => window.__joyDown = false); }
-}
-let pinchStart = 0, pinchCamStart = 0;
-canvas.addEventListener('touchmove', e => {
-  if (e.touches.length === 2) {
+  // Só o ponteiro que apertou move/solta o joystick: um segundo dedo (ou o
+  // pointerup dele) não rouba nem mata o comando do primeiro.
+  joyEl.addEventListener('pointerdown', e => {
     e.preventDefault();
-    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-    if (!pinchStart) { pinchStart = d; pinchCamStart = window.__getDist ? window.__getDist() : 950; }
-    else if (window.__cameraDist) window.__cameraDist(clamp(pinchCamStart * pinchStart / d, 170, 1400));
-  }
-}, { passive: false });
-canvas.addEventListener('touchend', () => pinchStart = 0);
-canvas.addEventListener('touchcancel', () => pinchStart = 0);
-
+    if (S.joyPointerId !== null) return;
+    S.joyPointerId = e.pointerId;
+    try { joyEl.setPointerCapture(e.pointerId); } catch (_) {}
+    setJoy(e);
+  }, { passive: false });
+  joyEl.addEventListener('pointermove', e => { if (e.pointerId === S.joyPointerId) { e.preventDefault(); setJoy(e); } }, { passive: false });
+  const endJoy = e => { if (e.pointerId === S.joyPointerId) { S.joyPointerId = null; S.joy = null; } };
+  joyEl.addEventListener('pointerup', endJoy);
+  joyEl.addEventListener('pointercancel', endJoy);
+  const upEl = document.getElementById('up'), downEl = document.getElementById('down');
+  // pointercancel/leave também limpam: deslizar o dedo para fora ou o sistema
+  // cancelar o toque não pode deixar o zoom ligado. Soltar a captura implícita
+  // do toque é o que faz o pointerleave disparar ao sair do botão.
+  const bindZoomBtn = (el, flag) => {
+    if (!el) return;
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); S[flag] = true;
+      try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+    }, { passive: false });
+    const off = () => S[flag] = false;
+    el.addEventListener('pointerup', off);
+    el.addEventListener('pointercancel', off);
+    el.addEventListener('pointerleave', off);
+  };
+  bindZoomBtn(upEl, 'joyUp');
+  bindZoomBtn(downEl, 'joyDown');
+}
 init().catch(e => showError(e.message || String(e)));

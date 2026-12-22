@@ -23,11 +23,11 @@ const ctx = vm.createContext({
   Uint32Array,
 });
 
-const suffix = `;globalThis.__W = { generateWorld, sampleTMap, REF_SITES, noise2, fbm2, f32ToF16, f16ToF32, get tMapData() { return tMapData; }, get tMapF16() { return tMapF16; } };`;
+const suffix = `;globalThis.__W = { generateWorld, sampleTMap, groundHeight, cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES, noise2, fbm2, get tMapData() { return tMapData; } };`;
 
 vm.runInContext(combined + suffix, ctx);
 
-const { noise2, fbm2, f32ToF16, f16ToF32, generateWorld, REF_SITES } = ctx.__W;
+const { noise2, fbm2, generateWorld, sampleTMap, groundHeight, cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES } = ctx.__W;
 
 let pass = 0, fail = 0;
 
@@ -57,19 +57,8 @@ test('noise2 e fbm2 em [0,1]', () => {
   }
 });
 
-test('f32ToF16 / f16ToF32 erro relativo < 0.5%', () => {
-  const tests = [-800, 0.5, 1, 3500, 4700];
-  for (const v of tests) {
-    const f16 = f32ToF16(v);
-    const back = f16ToF32(f16);
-    const err = Math.abs(v - back) / (Math.abs(v) || 1);
-    assert(err < 0.005, `err ${err} for ${v}`);
-  }
-});
-
 const world = generateWorld();
 const tMapData = ctx.__W.tMapData;
-const tMapF16 = ctx.__W.tMapF16;
 
 test('generateWorld: maxAlt em [4500,4800]', () => {
   let max = -Infinity;
@@ -148,11 +137,151 @@ test('Zero NaN/Infinity em tMapData', () => {
   }
 });
 
-test('Zero NaN/Infinity em tMapF16', () => {
-  for (let i = 0; i < tMapF16.length; i++) {
-    assert(!Number.isNaN(tMapF16[i]), `NaN at ${i}`);
-    assert(Number.isFinite(tMapF16[i]), `Infinity at ${i}`);
+test('canal 3 do tMapData livre/zerado (ex-heat)', () => {
+  for (let i = 3; i < tMapData.length; i += 4) {
+    assert(tMapData[i] === 0, `canal 3 = ${tMapData[i]} em ${i}`);
   }
+});
+
+test('groundHeight: mar = 0, terra = alt*ALT_TO_Y, clamp fora do mapa', () => {
+  assert(groundHeight(-490, -490) === 0, `oceano ${groundHeight(-490, -490)}`);
+  const kura = REF_SITES[0];
+  const alt = sampleTMap(kura.wx, kura.wz).alt;
+  assert(Math.abs(groundHeight(kura.wx, kura.wz) - Math.max(alt, 0) * ALT_TO_Y) < 1e-9);
+  assert(groundHeight(kura.wx, kura.wz) > 40, `Kura ${groundHeight(kura.wx, kura.wz)}`);
+  assert(groundHeight(9999, 9999) === groundHeight(499, 499));
+  assert(Number.isFinite(groundHeight(9999, -9999)));
+});
+
+test('cameraFloorY = groundHeight + margem', () => {
+  assert(cameraFloorY(-490, -490) === CAM_MARGIN_Y);
+  assert(Math.abs(cameraFloorY(0, 0) - (groundHeight(0, 0) + CAM_MARGIN_Y)) < 1e-9);
+  assert(Math.abs(cameraFloorY(0, 0, 2) - (groundHeight(0, 0) + 2)) < 1e-9);
+});
+
+// --- Etapa 0 (frente de testes): bordas, grade e contrato estático ---
+// Sem DOM: sampleTMap/groundHeight/cameraFloorY são puros sobre o tMapData;
+// o medidor de FPS e o HUD são conferidos por leitura estática dos arquivos.
+
+test('sampleTMap nas bordas/cantos/fora do mapa: finito, canais em faixa', () => {
+  // Regressão: sem clamp de x1/z1, toda a borda z=+500 retornava NaN
+  // (leitura fora do array) e a borda x=+500 lia o texel da linha seguinte.
+  const pts = [[500, 500], [-500, -500], [500, -500], [-500, 500],
+    [520, 520], [-520, -520], [520, -520], [-520, 520],
+    [9999, 9999], [-9999, -9999], [9999, -9999], [-9999, 9999],
+    [500, 0], [-500, 0], [0, 500], [0, -500], [0, 0]];
+  for (const [x, z] of pts) {
+    const s = sampleTMap(x, z);
+    for (const k of ['alt', 'moist', 'river']) {
+      assert(Number.isFinite(s[k]), `${k} não finito em ${x},${z}: ${s[k]}`);
+    }
+    assert(s.alt >= -800 && s.alt <= 4800, `alt fora da faixa em ${x},${z}: ${s.alt}`);
+    assert(s.moist >= 0 && s.moist <= 1, `moist fora de [0,1] em ${x},${z}: ${s.moist}`);
+    assert(s.river >= 0 && s.river <= 1, `river fora de [0,1] em ${x},${z}: ${s.river}`);
+  }
+});
+
+test('sampleTMap: fora do mapa clampado na borda e determinístico', () => {
+  assert(sampleTMap(9999, 9999).alt === sampleTMap(500, 500).alt);
+  assert(sampleTMap(-9999, 0).alt === sampleTMap(-500, 0).alt);
+  assert(sampleTMap(0, 9999).alt === sampleTMap(0, 500).alt);
+  const a = sampleTMap(123.4, -56.7), b = sampleTMap(123.4, -56.7);
+  assert(a.alt === b.alt && a.moist === b.moist && a.river === b.river);
+});
+
+test('sampleTMap: continuidade (passo de 1 km não salta o relevo)', () => {
+  // Salto máximo observado no src: ~93 m/km em z=0. Limite folgado só
+  // para pegar leitura de texel errado/NaN, não para travar o desenho.
+  for (let x = -499; x < 499; x++) {
+    const d = Math.abs(sampleTMap(x + 1, 0).alt - sampleTMap(x, 0).alt);
+    assert(d < 400, `salto de ${d} m entre ${x} e ${x + 1} em z=0`);
+  }
+  for (let z = -499; z < 499; z++) {
+    const d = Math.abs(sampleTMap(0, z + 1).alt - sampleTMap(0, z).alt);
+    assert(d < 400, `salto de ${d} m entre ${z} e ${z + 1} em x=0`);
+  }
+});
+
+test('groundHeight/cameraFloorY: grade 41x41 + bordas, nunca sob o relevo/água', () => {
+  for (let x = -500; x <= 500; x += 25) for (let z = -500; z <= 500; z += 25) {
+    const g = groundHeight(x, z), f = cameraFloorY(x, z);
+    const relevoY = Math.max(sampleTMap(x, z).alt, 0) * ALT_TO_Y;
+    assert(Number.isFinite(g) && Number.isFinite(f), `não finito em ${x},${z}`);
+    assert(g >= 0 && f >= CAM_MARGIN_Y, `abaixo do mar/margem em ${x},${z}: g=${g} f=${f}`);
+    assert(Math.abs(g - relevoY) < 1e-9, `groundHeight != relevo em ${x},${z}`);
+    assert(Math.abs(f - (g + CAM_MARGIN_Y)) < 1e-9, `floor != chão+margem em ${x},${z}`);
+    assert(f > relevoY, `câmera dentro do relevo em ${x},${z}`);
+  }
+  for (const [x, z] of [[500, 500], [-500, 500], [520, 520], [9999, -9999], [-9999, 9999]]) {
+    assert(Number.isFinite(groundHeight(x, z)), `groundHeight não finito em ${x},${z}`);
+    assert(cameraFloorY(x, z) >= CAM_MARGIN_Y, `floor baixo em ${x},${z}`);
+  }
+});
+
+test('cameraFloorY: água = só a margem; Kura acima do relevo renderizado', () => {
+  assert(cameraFloorY(-499, -499) === CAM_MARGIN_Y, `oceano ${cameraFloorY(-499, -499)}`);
+  assert(groundHeight(-499, -499) === 0, 'sobre água o chão é o nível do mar');
+  const kura = REF_SITES[0];
+  const relevoY = Math.max(sampleTMap(kura.wx, kura.wz).alt, 0) * ALT_TO_Y;
+  assert(relevoY > 50, `relevo do Kura inesperado: ${relevoY}`);
+  assert(cameraFloorY(kura.wx, kura.wz) > relevoY, 'floor não passa do pico renderizado');
+  assert(Math.abs((cameraFloorY(kura.wx, kura.wz) - relevoY) - CAM_MARGIN_Y) < 1e-9,
+    'margem sobre o Kura difere da margem sobre a água');
+});
+
+test('REF_SITES: 8 sítios finitos no mapa, nomes únicos, sem sobreposição', () => {
+  assert(REF_SITES.length === 8, `sítios ${REF_SITES.length}`);
+  assert(new Set(REF_SITES.map(s => s.name)).size === 8, 'nome de sítio duplicado');
+  for (const s of REF_SITES) {
+    assert(Number.isFinite(s.wx) && Number.isFinite(s.wz), `sítio ${s.name} não finito`);
+    assert(Math.abs(s.wx) <= 500 && Math.abs(s.wz) <= 500, `sítio ${s.name} fora do mapa`);
+    assert(Number.isFinite(sampleTMap(s.wx, s.wz).alt), `alt não finita em ${s.name}`);
+  }
+  let minD = Infinity;
+  REF_SITES.forEach((a, i) => REF_SITES.forEach((b, j) => {
+    if (j > i) minD = Math.min(minD, Math.hypot(a.wx - b.wx, a.wz - b.wz));
+  }));
+  assert(minD > 90, `sítios perto demais: ${minD} km (observado ~104)`);
+});
+
+test('noise2/fbm2 determinísticos por seed', () => {
+  assert(noise2(3.7, 9.1, 42) === noise2(3.7, 9.1, 42));
+  assert(fbm2(3.7, 9.1, 5, 42) === fbm2(3.7, 9.1, 5, 42));
+  // hash2 faz seed|1: seeds adjacentes par/ímpar (42 e 43) colidem de
+  // propósito no desenho atual — mudar isso mudaria o mundo gerado.
+  assert(noise2(3.7, 9.1, 42) !== noise2(3.7, 9.1, 44));
+});
+
+// Contrato estático da Etapa 0: lê os arquivos-fonte (sem DOM) e garante
+// que o código morto removido não volta e o medidor está ligado.
+const mainCode = fs.readFileSync(path.join(__dirname, 'src/main.js'), 'utf8');
+const templateCode = fs.readFileSync(path.join(__dirname, 'template.html'), 'utf8');
+const semComentarios = code => code.split('\n').map(l => l.replace(/\/\/.*$/, '')).join('\n');
+
+test('[estático] template: título sem WebGPU, sem spans mortos, FPS presente', () => {
+  const titulo = (templateCode.match(/<title>([^<]*)<\/title>/) || [])[1] || '';
+  assert(!/webgpu/i.test(titulo), `título ainda cita WebGPU: ${titulo}`);
+  for (const id of ['ms', 'altitude', 'coords']) {
+    assert(!templateCode.includes(`id="${id}"`), `span morto #${id} de volta no template`);
+  }
+  assert(templateCode.includes('id="fps"'), 'span #fps do medidor sumiu');
+  assert(/getElementById\(['"]fps['"]\)/.test(mainCode), 'main.js não lê o #fps (medidor desligado)');
+});
+
+test('[estático] código morto fora: tMapF16, canal heat e window.__*', () => {
+  const codigo = semComentarios(mathCode + worldCode + mainCode);
+  assert(!codigo.includes('tMapF16'), 'tMapF16 voltou');
+  assert(!/\bheat\b/.test(codigo), 'canal heat voltou');
+  assert(!codigo.includes('window.__'), 'window.__* voltou (estado é o objeto S)');
+});
+
+test('[estático] getUniformLocation fora do frame (cacheado na init)', () => {
+  const ini = mainCode.indexOf('function frame');
+  assert(ini >= 0, 'function frame não encontrada em main.js');
+  const fim = mainCode.indexOf('requestAnimationFrame(frame)', ini);
+  const corpo = semComentarios(mainCode.slice(ini, fim > ini ? fim : undefined));
+  assert(!corpo.includes('getUniformLocation'),
+    'getUniformLocation por frame de volta (cachear na criação do programa)');
 });
 
 
