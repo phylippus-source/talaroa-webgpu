@@ -97,7 +97,7 @@ function generateWorld(cfg = GEO) {
                 let side = t % 2 === 0 ? 1 : -1;
                 let vTrib = vRift + side * Math.max(0, (u0 + 60 - u)) * 0.9 + 14 * Math.sin(u * 0.03 + t * 2.1);
                 let along = smoothstep(u0 - 190, u0 - 120, u) * smoothstep(u0 + 90, u0 + 30, u);
-                river = Math.max(river, Math.exp(-(((v - vTrib) / 2.2) ** 2)) * along * 0.85);
+                river = Math.max(river, Math.exp(-(((v - vTrib) / 3.6) ** 2)) * along * 0.85);
             }
             if (alt < 0) river = 0;
             tMapData[i + 2] = river;

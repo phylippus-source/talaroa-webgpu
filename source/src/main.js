@@ -115,8 +115,8 @@ function initGL(note) {
       if (alt > -45) { const f = 1 + alt / 45; c = c.map((v, i) => v * (1 - f * 0.7) + [0.92, 0.97, 0.98][i] * f * 0.7); } }
     else if (alt > 3400) c = [0.95, 0.97, 1.0];
     else if (alt > 2200) c = [0.32, 0.28, 0.24];
-    else if (river > 0.4) c = [0.15, 0.45, 0.75];
-    else c = [0.78 - 0.68 * moist, 0.68 - 0.36 * moist, 0.40 - 0.26 * moist];
+    else { c = [0.78 - 0.68 * moist, 0.68 - 0.36 * moist, 0.40 - 0.26 * moist];
+      if (river > 0.18) { const k = Math.min(1, (river - 0.18) / 0.4); c = c.map((v, i) => v * (1 - k) + [0.15, 0.45, 0.75][i] * k); } }
     const hx = at(Math.min(G, x + 1), z)[0] - at(Math.max(0, x - 1), z)[0];
     const hz = at(x, Math.min(G, z + 1))[0] - at(x, Math.max(0, z - 1))[0];
     const slope = Math.min(1, Math.hypot(hx, hz) / 900);
@@ -166,7 +166,7 @@ function initGL(note) {
       const alt = s2.alt + (Math.sin(wx * 1.7) * Math.cos(wz * 1.3)) * 18 * Math.min(1, Math.max(0, s2.alt) / 800);
       patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * 0.012 + 0.06; patchVerts[n + 2] = wz;
       let c = alt < 0 ? [0.10, 0.42, 0.56] : alt > 3400 ? [0.95, 0.97, 1] : alt > 2200 ? [0.32, 0.28, 0.24]
-        : s2.river > 0.4 ? [0.15, 0.45, 0.75] : [0.78 - 0.68 * s2.moist, 0.68 - 0.36 * s2.moist, 0.40 - 0.26 * s2.moist];
+         : s2.river > 0.18 ? [0.15, 0.45, 0.75] : [0.78 - 0.68 * s2.moist, 0.68 - 0.36 * s2.moist, 0.40 - 0.26 * s2.moist];
       patchCols[n] = c[0]; patchCols[n + 1] = c[1]; patchCols[n + 2] = c[2];
       n += 3;
     }
