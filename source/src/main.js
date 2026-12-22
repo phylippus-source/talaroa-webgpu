@@ -136,7 +136,7 @@ function initGL(note) {
     plumeCol.set([0.82, 0.84, 0.86], i * 3);
   }
   const plumeInstBuf = buffer(plumeInst), plumeColBuf = buffer(plumeCol);
-  hud.textContent = 'Talaroa 3D — ' + placed.toLocaleString('pt-BR') + ' árvores instanciadas · arrastar orbita · roda aproxima';
+  hud.textContent = 'Talaroa 3D — ' + placed.toLocaleString('pt-BR') + ' árvores instanciadas · arrastar olha · WASD voa · E/Q sobe/desce · Shift rápido · M som';
   function mat4(aspect) {
     const f = 1 / Math.tan(0.45), near = 1, far = 4000;
     const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
@@ -166,7 +166,25 @@ function initGL(note) {
     lastX = e.clientX; lastY = e.clientY;
   };
   canvas.onwheel = e => { e.preventDefault(); dist = clamp(dist * Math.exp(e.deltaY * 0.001), 80, 1600); };
+  const keys = {};
+  addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+  addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+  let lastT = 0;
+  function moveCamera(now) {
+    const dt = Math.min(0.05, (now - lastT) / 1000 || 0); lastT = now;
+    const speed = (keys['shift'] ? 260 : 85) * dt;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    if (keys['w']) { centerX += fx * speed; centerZ += fz * speed; }
+    if (keys['s']) { centerX -= fx * speed; centerZ -= fz * speed; }
+    if (keys['a']) { centerX -= rx * speed; centerZ -= rz * speed; }
+    if (keys['d']) { centerX += rx * speed; centerZ += rz * speed; }
+    if (keys['e']) dist = clamp(dist - speed * 1.6, 60, 1600);
+    if (keys['q']) dist = clamp(dist + speed * 1.6, 60, 1600);
+    centerX = clamp(centerX, -520, 520); centerZ = clamp(centerZ, -520, 520);
+  }
   function frame(now) {
+    moveCamera(now);
     const dpr = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.25 : 2);
     canvas.width = Math.floor(innerWidth * dpr); canvas.height = Math.floor(innerHeight * dpr);
     gl.viewport(0, 0, canvas.width, canvas.height);
