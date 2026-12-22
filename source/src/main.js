@@ -101,6 +101,12 @@ function initGL(note) {
     blob.push(Math.cos(a2), 0, Math.sin(a2), Math.cos(a1), 0, Math.sin(a1), 0, -0.28, 0);
   }
   const blobVbo = buffer(new Float32Array(blob));
+  const birdGeo = new Float32Array([
+    0, 0, 0.7, -1.6, 0.35, -0.4, -0.15, 0, -0.2,
+    0, 0, 0.7, 0.15, 0, -0.2, 1.6, 0.35, -0.4,
+    0, 0, 0.7, -0.15, 0, -0.2, 0.15, 0, -0.2
+  ]);
+  const birdVbo = buffer(birdGeo);
   const COUNT = matchMedia('(pointer: coarse)').matches ? 12000 : 60000;
   const inst = new Float32Array(COUNT * 4), icol = new Float32Array(COUNT * 3);
   let placed = 0, guard = 0, seed = 12345;
@@ -132,7 +138,7 @@ function initGL(note) {
   const BIRDS = 240;
   const birdInst = new Float32Array(BIRDS * 4), birdCol = new Float32Array(BIRDS * 3);
   for (let i = 0; i < BIRDS; i++) {
-    birdInst.set([(rnd() - 0.5) * 900, 34 + rnd() * 26, (rnd() - 0.5) * 900, 0.55 + rnd() * 0.5], i * 4);
+    birdInst.set([(rnd() - 0.5) * 900, 34 + rnd() * 26, (rnd() - 0.5) * 900, 1.1 + rnd() * 0.9], i * 4);
     birdCol.set([0.12, 0.12, 0.16], i * 3);
   }
   const birdInstBuf = buffer(birdInst), birdColBuf = buffer(birdCol);
@@ -237,10 +243,10 @@ function initGL(note) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(alphaLoc, 0.55);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, CLOUDS);
     gl.uniform1f(alphaLoc, 1); gl.disable(gl.BLEND);
-    gl.bindBuffer(gl.ARRAY_BUFFER, treeVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, birdVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, BIRDS);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, birdGeo.length / 3, BIRDS);
     gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
