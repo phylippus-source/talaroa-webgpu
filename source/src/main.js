@@ -60,6 +60,9 @@ async function init() {
   device.queue.writeTexture({ texture: tex }, tMapF16, { bytesPerRow: 512 * 8, rowsPerImage: 512 }, [512, 512]);
   const uni = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const module = device.createShaderModule({ code: shaders.W_MAIN });
+  const info = await module.getCompilationInfo();
+  const errs = info.messages.filter(m => m.type === 'error');
+  if (errs.length) throw new Error('Shader: ' + errs.map(m => m.message).join(' | '));
   const pipeline = device.createRenderPipeline({
     layout: 'auto',
     vertex: { module, entryPoint: 'vs' },
