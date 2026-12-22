@@ -175,18 +175,20 @@ function initGL(note) {
   canvas.onwheel = e => { e.preventDefault(); dist = clamp(dist * Math.exp(e.deltaY * 0.001), 60, 1600); };
   window.__cameraDist = v => { dist = v; };
   const keys = {};
-  addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
-  addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+  const keyName = e => e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
+  addEventListener('keydown', e => { keys[keyName(e)] = true; if (['arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())) e.preventDefault(); });
+  addEventListener('keyup', e => keys[keyName(e)] = false);
+  canvas.tabIndex = 0; canvas.focus();
   let lastT = 0;
   function moveCamera(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000 || 0); lastT = now;
     const speed = (keys['shift'] ? 260 : 85) * dt;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
-    if (keys['w']) { centerX += fx * speed; centerZ += fz * speed; }
-    if (keys['s']) { centerX -= fx * speed; centerZ -= fz * speed; }
-    if (keys['a']) { centerX -= rx * speed; centerZ -= rz * speed; }
-    if (keys['d']) { centerX += rx * speed; centerZ += rz * speed; }
+    if (keys['w'] || keys['arrowup']) { centerX += fx * speed; centerZ += fz * speed; }
+    if (keys['s'] || keys['arrowdown']) { centerX -= fx * speed; centerZ -= fz * speed; }
+    if (keys['a'] || keys['arrowleft']) { centerX -= rx * speed; centerZ -= rz * speed; }
+    if (keys['d'] || keys['arrowright']) { centerX += rx * speed; centerZ += rz * speed; }
     if (keys['e']) dist = clamp(dist - speed * 1.6, 60, 1600);
     if (keys['q']) dist = clamp(dist + speed * 1.6, 60, 1600);
     centerX = clamp(centerX, -520, 520); centerZ = clamp(centerZ, -520, 520);
