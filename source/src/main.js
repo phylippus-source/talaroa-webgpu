@@ -122,6 +122,20 @@ function initGL(note) {
     cloudCol.set([0.96, 0.98, 1.0], i * 3);
   }
   const cloudInstBuf = buffer(cloudInst), cloudColBuf = buffer(cloudCol);
+  const BIRDS = 240;
+  const birdInst = new Float32Array(BIRDS * 4), birdCol = new Float32Array(BIRDS * 3);
+  for (let i = 0; i < BIRDS; i++) {
+    birdInst.set([(rnd() - 0.5) * 900, 34 + rnd() * 26, (rnd() - 0.5) * 900, 0.55 + rnd() * 0.5], i * 4);
+    birdCol.set([0.12, 0.12, 0.16], i * 3);
+  }
+  const birdInstBuf = buffer(birdInst), birdColBuf = buffer(birdCol);
+  const plumeInst = new Float32Array(90 * 4), plumeCol = new Float32Array(90 * 3);
+  const kura = REF_SITES[0];
+  for (let i = 0; i < 90; i++) {
+    plumeInst.set([kura.wx + (rnd() - 0.5) * 14 + i * 0.55, 58 + i * 0.85, kura.wz + (rnd() - 0.5) * 14, 3 + i * 0.22], i * 4);
+    plumeCol.set([0.82, 0.84, 0.86], i * 3);
+  }
+  const plumeInstBuf = buffer(plumeInst), plumeColBuf = buffer(plumeCol);
   hud.textContent = 'Talaroa 3D — ' + placed.toLocaleString('pt-BR') + ' árvores instanciadas · arrastar orbita · roda aproxima';
   function mat4(aspect) {
     const f = 1 / Math.tan(0.45), near = 1, far = 4000;
@@ -192,6 +206,12 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, CLOUDS);
+    gl.bindBuffer(gl.ARRAY_BUFFER, birdInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, birdColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, BIRDS);
+    gl.bindBuffer(gl.ARRAY_BUFFER, plumeInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, plumeColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, 90);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     requestAnimationFrame(frame);
   }
@@ -259,6 +279,20 @@ addEventListener('keydown', e => {
   else if (e.key >= '1' && e.key <= '8') {
     const site = REF_SITES[Number(e.key) - 1];
     if (site) { centerX = site.wx; centerZ = site.wz; scaleKm = 90; hud.textContent = site.name; }
+  } else if (e.key.toLowerCase() === 'm') {
+    const AC = new (window.AudioContext || window.webkitAudioContext)();
+    const len = AC.sampleRate * 3, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; }
+    const src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
+    const filt = AC.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 420;
+    const gain = AC.createGain(); gain.gain.value = 0.16;
+    const lfo = AC.createOscillator(); lfo.frequency.value = 0.09;
+    const lfoGain = AC.createGain(); lfoGain.gain.value = 0.07;
+    lfo.connect(lfoGain); lfoGain.connect(gain.gain);
+    src.connect(filt); filt.connect(gain); gain.connect(AC.destination);
+    src.start(); lfo.start();
+    hud.textContent = 'Som ligado — vento e mar sintetizados';
   } else if (e.key.toLowerCase() === 'h') hud.style.display = hud.style.display === 'none' ? '' : 'none';
 });
 
