@@ -219,11 +219,14 @@ function initGL(note) {
   }
   const instBuf = buffer(inst.subarray(0, placed * 4));
   const icolBuf = buffer(icol.subarray(0, placed * 3));
-  const CLOUDS = 90;
+  const CLOUDS = 270;
   const cloudInst = new Float32Array(CLOUDS * 4), cloudCol = new Float32Array(CLOUDS * 3);
-  for (let i = 0; i < CLOUDS; i++) {
-    cloudInst.set([(rnd() - 0.5) * 1500, 95 + rnd() * 30, (rnd() - 0.5) * 1500, 12 + rnd() * 18], i * 4);
-    cloudCol.set([0.96, 0.98, 1.0], i * 3);
+  for (let i = 0; i < CLOUDS; i += 3) {
+    const cx = (rnd() - 0.5) * 1500, cy = 95 + rnd() * 30, cz = (rnd() - 0.5) * 1500, cs = 10 + rnd() * 14;
+    for (let j = 0; j < 3; j++) {
+      cloudInst.set([cx + (rnd() - 0.5) * cs * 1.6, cy + (rnd() - 0.5) * 5, cz + (rnd() - 0.5) * cs, cs * (0.55 + rnd() * 0.6)], (i + j) * 4);
+      cloudCol.set([0.96, 0.98, 1.0], (i + j) * 3);
+    }
   }
   const cloudInstBuf = buffer(cloudInst), cloudColBuf = buffer(cloudCol);
   const BIRDS = 240;
