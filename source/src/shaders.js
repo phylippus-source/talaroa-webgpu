@@ -66,6 +66,11 @@ fn heightAt(wx: f32, wz: f32) -> f32 { return max(sampleAt(wx, wz).r, 0.0) * 0.0
       base = mix(base, vec3<f32>(0.05, 0.32, 0.14), clamp((s.g - 0.55) * 2.2, 0.0, 1.0));
       base = mix(base, vec3<f32>(0.62, 0.58, 0.34), clamp((alt - 900.0) / 900.0, 0.0, 0.7));
       base *= 0.88 + 0.24 * veg;
+      let uu = (p.x - p.z) * 0.7071; let vv = (p.x + p.z) * 0.7071;
+      let basalt = exp(-pow((vv - 120.0) / 85.0, 2.0));
+      base = mix(base, vec3<f32>(0.23, 0.20, 0.18), basalt * clamp((alt - 1200.0) / 1600.0, 0.0, 0.75));
+      let shield = exp(-pow((vv + 165.0) / 70.0, 2.0));
+      base = mix(base, vec3<f32>(0.55, 0.42, 0.30), shield * clamp((alt - 700.0) / 1200.0, 0.0, 0.55));
       base = mix(base, vec3<f32>(0.45, 0.38, 0.30), clamp((alt - 1800.0) / 1400.0, 0.0, 1.0));
       base = mix(base, vec3<f32>(0.95, 0.97, 1.0), clamp((alt - 3400.0) / 700.0, 0.0, 1.0));
       base = mix(base, vec3<f32>(0.15, 0.45, 0.75), clamp(s.b, 0.0, 0.85));

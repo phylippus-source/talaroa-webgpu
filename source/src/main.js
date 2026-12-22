@@ -1,6 +1,6 @@
 const canvas = document.getElementById('canvas');
 const hud = document.getElementById('hud');
-let centerX = 0, centerZ = 0, scaleKm = 900, yaw = 0.78, pitch = 0.72;
+let centerX = 0, centerZ = 0, scaleKm = 900, yaw = 0.78, pitch = 1.32;
 function resize() {
   const dpr = Math.min(devicePixelRatio || 1, LV > 1 ? 1.5 : 2);
   canvas.width = Math.floor(innerWidth * dpr);
@@ -20,7 +20,7 @@ canvas.addEventListener('pointermove', e => {
 canvas.addEventListener('pointerup', () => dragging = false);
 addEventListener('wheel', e => { scaleKm = clamp(scaleKm * Math.exp(e.deltaY * 0.001), 60, 1600); }, { passive: true });
 addEventListener('keydown', e => {
-  if (e.key === '0') { centerX = 0; centerZ = 0; scaleKm = 900; yaw = 0.78; pitch = 0.72; }
+  if (e.key === '0') { centerX = 0; centerZ = 0; scaleKm = 900; yaw = 0.78; pitch = 1.32; }
   const n = parseInt(e.key, 10);
   if (n >= 1 && n <= 8 && REF_SITES[n - 1]) { centerX = REF_SITES[n - 1].wx; centerZ = REF_SITES[n - 1].wz; scaleKm = 220; }
   if (e.key === 'h' || e.key === 'H') hud.classList.toggle('hidden');
