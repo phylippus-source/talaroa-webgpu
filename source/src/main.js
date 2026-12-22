@@ -124,7 +124,17 @@ function initGL(note) {
     let nx = -hx * 0.012, ny = 7.8, nz = -hz * 0.012;
     const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
     const diff = Math.max(0, nx * -0.45 + ny * 0.8 + nz * -0.35);
-    const shade = alt < 0 ? 1 : 0.42 + 0.72 * diff;
+    let shadow = 1;
+    if (alt > 0) {
+      for (let step = 1; step <= 24; step++) {
+        const sx = x - step * 0.8, sz = z - step * 0.6;
+        if (sx < 0 || sz < 0) break;
+        const blocker = at(Math.floor(sx), Math.floor(sz))[0];
+        const rayAlt = alt + step * (1000 / G) * 1.35;
+        if (blocker > rayAlt) { shadow = 0.45; break; }
+      }
+    }
+    const shade = alt < 0 ? 1 : (0.42 + 0.72 * diff) * shadow;
     cols.push(c[0] * shade, c[1] * shade, c[2] * shade);
   }
   for (let z = 0; z < G; z++) for (let x = 0; x < G; x++) {
