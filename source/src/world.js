@@ -141,3 +141,14 @@ function sampleTMap(wx, wz) {
     let heat = t00 * tMapData[i00 + 3] + t10 * tMapData[i10 + 3] + t01 * tMapData[i01 + 3] + t11 * tMapData[i11 + 3];
     return { alt, moist, river, heat };
 }
+
+const REF_SITES = [
+    { id: 'kura', name: 'Monte Kura', role: 'vulcão e geleiras', u: -275, v: 20, viewAltKm: 9, wx: (-275 + 20) * INV_SQRT2, wz: (20 - (-275)) * INV_SQRT2 },
+    { id: 'fenda', name: 'Fenda de Mavakura', role: 'abismo subaquático', u: 100, v: -5, viewAltKm: 6, wx: (100 + (-5)) * INV_SQRT2, wz: (-5 - 100) * INV_SQRT2 },
+    { id: 'centralis', name: 'Planalto Centralis', role: 'região de planalto', u: 70, v: -105, viewAltKm: 5, wx: (70 + (-105)) * INV_SQRT2, wz: (-105 - 70) * INV_SQRT2 },
+    { id: 'mandlav', name: 'Baías de Mandlav', role: 'arquipélago costeiro', u: -390, v: 20, viewAltKm: 4, wx: (-390 + 20) * INV_SQRT2, wz: (20 - (-390)) * INV_SQRT2 },
+    { id: 'kuralis', name: 'Várzea de Kuralis', role: 'zona úmida costeira', u: 100, v: 215, viewAltKm: 5, wx: (100 + 215) * INV_SQRT2, wz: (215 - 100) * INV_SQRT2 },
+    { id: 'suralis', name: 'Savana de Suralis', role: 'ecossistema aberto', u: 270, v: 170, viewAltKm: 5, wx: (270 + 170) * INV_SQRT2, wz: (170 - 270) * INV_SQRT2 },
+    { id: 'poente', name: 'Enseada do Poente', role: 'baía protegida', u: 125, v: -215, viewAltKm: 4, wx: (125 + (-215)) * INV_SQRT2, wz: (-215 - 125) * INV_SQRT2 },
+    { id: 'talavai', name: 'Barra do Talavai', role: 'delta fluvial', u: 480, v: -5, viewAltKm: 4, wx: (480 + (-5)) * INV_SQRT2, wz: (-5 - 480) * INV_SQRT2 }
+];

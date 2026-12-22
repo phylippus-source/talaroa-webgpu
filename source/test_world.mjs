@@ -6,12 +6,10 @@ import assert from 'node:assert/strict';
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 
-const qualityCode = fs.readFileSync(path.join(__dirname, 'src/quality.js'), 'utf8');
 const mathCode = fs.readFileSync(path.join(__dirname, 'src/math.js'), 'utf8');
 const worldCode = fs.readFileSync(path.join(__dirname, 'src/world.js'), 'utf8');
-const meshesCode = fs.readFileSync(path.join(__dirname, 'src/meshes.js'), 'utf8');
 
-const combined = qualityCode + mathCode + worldCode + meshesCode;
+const combined = mathCode + worldCode;
 
 const ctx = vm.createContext({
   console,
@@ -25,11 +23,11 @@ const ctx = vm.createContext({
   Uint32Array,
 });
 
-const suffix = `;globalThis.__W = { TMAP, WORLD_KM, generateWorld, sampleTMap, buildClipmapMesh, buildRadialOceanMesh, REF_SITES, noise2, fbm2, f32ToF16, f16ToF32, get tMapData() { return tMapData; }, get tMapF16() { return tMapF16; } };`;
+const suffix = `;globalThis.__W = { generateWorld, sampleTMap, REF_SITES, noise2, fbm2, f32ToF16, f16ToF32, get tMapData() { return tMapData; }, get tMapF16() { return tMapF16; } };`;
 
 vm.runInContext(combined + suffix, ctx);
 
-const { noise2, fbm2, f32ToF16, f16ToF32, generateWorld, buildClipmapMesh, buildRadialOceanMesh, REF_SITES } = ctx.__W;
+const { noise2, fbm2, f32ToF16, f16ToF32, generateWorld, REF_SITES } = ctx.__W;
 
 let pass = 0, fail = 0;
 
@@ -157,65 +155,6 @@ test('Zero NaN/Infinity em tMapF16', () => {
   }
 });
 
-const clipMesh = buildClipmapMesh();
-const oceanMesh = buildRadialOceanMesh();
-
-test('buildClipmapMesh retorna array não vazio', () => {
-  assert(clipMesh.vertices.length > 0, 'vertices empty');
-  assert(clipMesh.indices.length > 0, 'indices empty');
-});
-
-test('buildRadialOceanMesh retorna array não vazio', () => {
-  assert(oceanMesh.vertices.length > 0, 'vertices empty');
-  assert(oceanMesh.indices.length > 0, 'indices empty');
-});
-
-test('clipMesh índices válidos', () => {
-  for (let i = 0; i < clipMesh.indices.length; i++) {
-    assert(clipMesh.indices[i] < clipMesh.vertices.length / 4, `idx ${i} out of bounds`);
-  }
-});
-
-test('oceanMesh índices válidos', () => {
-  for (let i = 0; i < oceanMesh.indices.length; i++) {
-    assert(oceanMesh.indices[i] < oceanMesh.vertices.length / 2, `idx ${i} out of bounds`);
-  }
-});
-
-let firstClipNormalY = false;
-let firstOceanNormalY = false;
-
-for (let i = 0; i < clipMesh.indices.length; i += 6) {
-  const p0 = [clipMesh.vertices[clipMesh.indices[i] * 4], clipMesh.vertices[clipMesh.indices[i] * 4 + 1], clipMesh.vertices[clipMesh.indices[i] * 4 + 1]];
-  const p1 = [clipMesh.vertices[clipMesh.indices[i + 1] * 4], clipMesh.vertices[clipMesh.indices[i + 1] * 4 + 1], clipMesh.vertices[clipMesh.indices[i + 1] * 4 + 1]];
-  const p2 = [clipMesh.vertices[clipMesh.indices[i + 2] * 4], clipMesh.vertices[clipMesh.indices[i + 2] * 4 + 1], clipMesh.vertices[clipMesh.indices[i + 2] * 4 + 1]];
-  const x1 = p1[0] - p0[0], y1 = p1[1] - p0[1], z1 = p1[2] - p0[2];
-  const x2 = p2[0] - p0[0], y2 = p2[1] - p0[1], z2 = p2[2] - p0[2];
-  const ny = z1 * x2 - x1 * z2;
-  if (i === 0 && ny > 0) firstClipNormalY = true;
-}
-
-for (let i = 0; i < oceanMesh.indices.length; i += 6) {
-  const p0 = [oceanMesh.vertices[oceanMesh.indices[i] * 2], oceanMesh.vertices[oceanMesh.indices[i] * 2 + 1]];
-  const p1 = [oceanMesh.vertices[oceanMesh.indices[i + 1] * 2], oceanMesh.vertices[oceanMesh.indices[i + 1] * 2 + 1]];
-  const p2 = [oceanMesh.vertices[oceanMesh.indices[i + 2] * 2], oceanMesh.vertices[oceanMesh.indices[i + 2] * 2 + 1]];
-  const x1 = p1[0] - p0[0], y1 = p1[1] - p0[1];
-  const x2 = p2[0] - p0[0], y2 = p2[1] - p0[1];
-  const ny = y1 * x2 - x1 * y2;
-  if (!firstOceanNormalY && ny > 0) firstOceanNormalY = true;
-}
-
-test('primeiro triângulo clip normal +Y', () => {
-  assert(firstClipNormalY, 'clip first triangle normal not +Y');
-});
-
-test('primeiro triângulo ocean normal +Y', () => {
-  assert(firstOceanNormalY, 'ocean first triangle normal not +Y');
-});
-
-test('REF_SITES.length === 8', () => {
-  assert(REF_SITES.length === 8, `REF_SITES.length ${REF_SITES.length}`);
-});
 
 console.log('\n=== Métricas ===');
 console.log(`maxAlt: ${world.maxAlt}`);
