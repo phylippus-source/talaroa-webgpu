@@ -563,4 +563,34 @@ addEventListener('keydown', e => {
   } else if (e.key.toLowerCase() === 'h') hud.style.display = hud.style.display === 'none' ? '' : 'none';
 });
 
+const joyEl = document.getElementById('joystick');
+if (joyEl) {
+  const setJoy = e => {
+    const r = joyEl.getBoundingClientRect();
+    const t = e.touches ? e.touches[0] : e;
+    window.__joy = {
+      x: clamp((t.clientX - (r.left + r.width / 2)) / (r.width / 2), -1, 1),
+      y: clamp((t.clientY - (r.top + r.height / 2)) / (r.height / 2), -1, 1)
+    };
+  };
+  joyEl.addEventListener('touchstart', e => { e.preventDefault(); setJoy(e); }, { passive: false });
+  joyEl.addEventListener('touchmove', e => { e.preventDefault(); setJoy(e); }, { passive: false });
+  joyEl.addEventListener('touchend', () => window.__joy = null);
+  const upEl = document.getElementById('up'), downEl = document.getElementById('down');
+  if (upEl) { upEl.addEventListener('touchstart', e => { e.preventDefault(); window.__joyUp = true; }, { passive: false });
+    upEl.addEventListener('touchend', () => window.__joyUp = false); }
+  if (downEl) { downEl.addEventListener('touchstart', e => { e.preventDefault(); window.__joyDown = true; }, { passive: false });
+    downEl.addEventListener('touchend', () => window.__joyDown = false); }
+}
+let pinchDist = 0;
+canvas.addEventListener('touchmove', e => {
+  if (e.touches.length === 2) {
+    e.preventDefault();
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    if (pinchDist && window.__cameraDist) window.__cameraDist(clamp(950 * pinchDist / d, 60, 1600));
+    pinchDist = d;
+  }
+}, { passive: false });
+canvas.addEventListener('touchend', () => pinchDist = 0);
+
 init().catch(e => showError(e.message || String(e)));
