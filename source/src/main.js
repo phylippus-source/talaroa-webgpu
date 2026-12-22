@@ -143,8 +143,7 @@ function initGL(note) {
     const cam = [centerX + dist * cp * sy, dist * sp, centerZ + dist * cp * cy];
     let fwd = [centerX - cam[0], -cam[1], centerZ - cam[2]];
     const fl = Math.hypot(...fwd); fwd = fwd.map(v => v / fl);
-    let right = [fwd[2] * 0 - fwd[1] * 0 + fwd[2], 0, -fwd[0]];
-    right = [ -fwd[2], 0, fwd[0] ];
+    let right = [-fwd[2], 0, fwd[0]];
     const rl = Math.hypot(...right) || 1; right = right.map(v => v / rl);
     const up = [right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]];
     const view = [
@@ -221,65 +220,18 @@ function initGL(note) {
 async function init() {
   hud.textContent = 'Gerando a ilha…';
   await new Promise(r => setTimeout(r, 30));
-  const world = generateWorld();
-  initGL('Talaroa 3D'); return;
-  const adapter = await navigator.gpu.requestAdapter();
-  if (!adapter) { initGL('WebGL2 — panorama 3D da ilha'); return; }
-  const device = await adapter.requestDevice();
-  device.lost.then(info => showError('dispositivo perdido: ' + info.message));
-  const ctx = canvas.getContext('webgpu');
-  const format = navigator.gpu.getPreferredCanvasFormat();
-  ctx.configure({ device, format, alphaMode: 'opaque' });
-  const N = 512;
-  const tex = device.createTexture({ size: [N, N], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-  device.queue.writeTexture({ texture: tex }, tMapF16, { bytesPerRow: N * 8, rowsPerImage: N }, [N, N]);
-  const uniform = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const module = device.createShaderModule({ code: shaders.W_MAIN });
-  const info = await module.getCompilationInfo();
-  const errs = info.messages.filter(m => m.type === 'error');
-  if (errs.length) throw new Error('shader: ' + errs.map(m => m.message).join(' | '));
-  const pipeline = device.createRenderPipeline({
-    layout: 'auto',
-    vertex: { module, entryPoint: 'vs' },
-    fragment: { module, entryPoint: 'fs', targets: [{ format }] },
-    primitive: { topology: 'triangle-list' }
-  });
-  const bind = device.createBindGroup({
-    layout: pipeline.getBindGroupLayout(0),
-    entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: tex.createView() }]
-  });
-  hud.textContent = 'Talaroa — arrastar move · roda aproxima · 1–8 sítios · 0 vista geral · H HUD';
-  const data = new Float32Array(8);
-  function frame(now) {
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    const w = Math.floor(innerWidth * dpr), h = Math.floor(innerHeight * dpr);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    data[0] = centerX; data[1] = centerZ; data[2] = scaleKm; data[3] = w / h; data[4] = now / 1000;
-    device.queue.writeBuffer(uniform, 0, data);
-    const enc = device.createCommandEncoder();
-    const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', clearValue: { r: 0.02, g: 0.12, b: 0.32, a: 1 }, storeOp: 'store' }] });
-    pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.draw(3); pass.end();
-    device.queue.submit([enc.finish()]);
-    requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
+  generateWorld();
+  initGL('Talaroa 3D');
 }
 
 canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointermove', e => {
-  if (!dragging) return;
-  const k = 2 * scaleKm / innerHeight;
-  centerX -= (e.clientX - lastX) * k; centerZ -= (e.clientY - lastY) * k;
-  lastX = e.clientX; lastY = e.clientY;
-});
 canvas.addEventListener('pointerup', () => dragging = false);
-canvas.addEventListener('wheel', e => { e.preventDefault(); scaleKm = clamp(scaleKm * Math.exp(e.deltaY * 0.001), 25, 700); }, { passive: false });
 addEventListener('keydown', e => {
   if (e.key === '0') { centerX = 0; centerZ = 0; scaleKm = 430; }
   else if (e.key >= '1' && e.key <= '8') {
     const site = REF_SITES[Number(e.key) - 1];
     if (site) { centerX = site.wx; centerZ = site.wz; scaleKm = 90; hud.textContent = site.name; }
-  } else if (e.key.toLowerCase() === 'm') {
+  } else if (e.key.toLowerCase() === 'm' && !window.__talarAudio) { window.__talarAudio = true;
     const AC = new (window.AudioContext || window.webkitAudioContext)();
     const len = AC.sampleRate * 3, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
     let last = 0;
