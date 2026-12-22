@@ -25,7 +25,7 @@ function generateWorld(cfg = GEO) {
             dv = 40 * (fbm2(u * 0.01 + 50, v * 0.01 + 50, 4, cfg.seed + 7) - 0.5);
 
             d = Math.sqrt(((u + du) / 550) ** 2 + ((v + dv) / 300) ** 2);
-            d += bay(u, v, -390, 20, 70, 60, 0.55) + bay(u, v, 125, -215, 65, 45, 0.45) + bay(u, v, 480, -5, 60, 55, 0.5) - bay(u, v, 190, 255, 70, 35, 0.5);
+            d += bay(u, v, -390, 20, 90, 75, 0.28) + bay(u, v, 125, -215, 85, 60, 0.24) + bay(u, v, 480, -5, 80, 70, 0.26) - bay(u, v, 190, 255, 90, 45, 0.28);
 
             S = smoothstep(1.30, 0.90, d);
             alt = -800 + 1000 * S;
@@ -37,7 +37,7 @@ function generateWorld(cfg = GEO) {
                 alt += 700 * Math.exp(-(((u - 70) / 110) ** 2 + ((v + 105) / 45) ** 2));
                 let r2 = (u + 275) ** 2 + (v - 20) ** 2;
                 alt += 4650 * Math.exp(-r2 / (2 * 30 * 30)) - 150 * Math.exp(-r2 / (2 * 3 * 3));
-                let vRift = -15 + 35 * Math.sin(u * 0.0045);
+                let vRift = -15 + 28 * Math.sin(u * 0.009) + 12 * Math.sin(u * 0.023 + 1.7);
                 let W = smoothstep(-290, -250, u) * smoothstep(530, 490, u);
                 let floor = 350 * (1 - smoothstep(-280, 500, u));
                 let carve = Math.exp(-(((v - vRift) / 22) ** 2)) * W;
@@ -79,7 +79,7 @@ function generateWorld(cfg = GEO) {
             moist = Math.max(0, Math.min(1, moist * cfg.moistureGain));
             tMapData[i + 1] = moist;
 
-            let vRift = -15 + 35 * Math.sin(u * 0.0045);
+            let vRift = -15 + 28 * Math.sin(u * 0.009) + 12 * Math.sin(u * 0.023 + 1.7);
             let sig = 2.5 + 6 * smoothstep(0, 520, u);
             let edge = smoothstep(-260, -240, u) * smoothstep(530, 500, u);
             let river = Math.exp(-(((v - vRift) / sig) ** 2)) * edge;

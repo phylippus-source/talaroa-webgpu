@@ -18,7 +18,7 @@ fn sampleAt(wx: f32, wz: f32) -> vec4<f32> {
   let s = sampleAt(wx, wz);
   let alt = s.r; let moist = s.g; let river = s.b; let heat = s.a;
   let e = 4.0;
-  let shade = clamp(0.75 + (sampleAt(wx - e, wz - e).r - sampleAt(wx + e, wz + e).r) / 900.0, 0.45, 1.25);
+  let shade = clamp(0.82 + (sampleAt(wx - e, wz - e).r - sampleAt(wx + e, wz + e).r) / 1600.0, 0.62, 1.12);
   var col: vec3<f32>;
   if (alt < 0.0) {
     let d = clamp(-alt / 800.0, 0.0, 1.0);
