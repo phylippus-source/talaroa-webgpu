@@ -45,7 +45,8 @@ function initGL(note) {
     const [alt, moist, river] = at(x, z);
     verts.push(wx, Math.max(alt, -40) * 0.012, wz);
     let c;
-    if (alt < 0) { const d = Math.min(1, -alt / 800); c = [0.12 - 0.1 * d, 0.48 - 0.36 * d, 0.58 - 0.26 * d]; }
+    if (alt < 0) { const d = Math.min(1, -alt / 800); c = [0.12 - 0.1 * d, 0.48 - 0.36 * d, 0.58 - 0.26 * d];
+      if (alt > -45) { const f = 1 + alt / 45; c = c.map((v, i) => v * (1 - f * 0.7) + [0.92, 0.97, 0.98][i] * f * 0.7); } }
     else if (alt > 3400) c = [0.95, 0.97, 1.0];
     else if (alt > 2200) c = [0.32, 0.28, 0.24];
     else if (river > 0.4) c = [0.15, 0.45, 0.75];
@@ -68,6 +69,9 @@ function initGL(note) {
     gl.bindBuffer(type || gl.ARRAY_BUFFER, b); gl.bufferData(type || gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; }
   const vbo = buffer(new Float32Array(verts)), cbo = buffer(new Float32Array(cols));
   const ibo = buffer(new Uint32Array(idx), gl.ELEMENT_ARRAY_BUFFER);
+  const oceanVerts = new Float32Array([-4000, -0.25, -4000, 4000, -0.25, -4000, -4000, -0.25, 4000, 4000, -0.25, 4000]);
+  const oceanCols = new Float32Array([0.03, 0.20, 0.42, 0.03, 0.20, 0.42, 0.03, 0.20, 0.42, 0.03, 0.20, 0.42]);
+  const oceanVbo = buffer(oceanVerts), oceanCbo = buffer(oceanCols);
   const cone = [];
   const seg = 6;
   for (let i = 0; i < seg; i++) {
@@ -97,6 +101,13 @@ function initGL(note) {
   }
   const instBuf = buffer(inst.subarray(0, placed * 4));
   const icolBuf = buffer(icol.subarray(0, placed * 3));
+  const CLOUDS = 260;
+  const cloudInst = new Float32Array(CLOUDS * 4), cloudCol = new Float32Array(CLOUDS * 3);
+  for (let i = 0; i < CLOUDS; i++) {
+    cloudInst.set([(rnd() - 0.5) * 1400, 62 + rnd() * 30, (rnd() - 0.5) * 1400, 26 + rnd() * 42], i * 4);
+    cloudCol.set([0.96, 0.98, 1.0], i * 3);
+  }
+  const cloudInstBuf = buffer(cloudInst), cloudColBuf = buffer(cloudCol);
   hud.textContent = 'Talaroa 3D — ' + placed.toLocaleString('pt-BR') + ' árvores instanciadas · arrastar orbita · roda aproxima';
   function mat4(aspect) {
     const f = 1 / Math.tan(0.45), near = 1, far = 4000;
@@ -141,6 +152,11 @@ function initGL(note) {
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(1, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, oceanVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, oceanCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
     gl.useProgram(treeProg);
@@ -154,6 +170,9 @@ function initGL(note) {
     gl.vertexAttribDivisor(2, 1);
     const visible = Math.floor(placed * clamp(700 / dist, 0.25, 1));
     gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, visible);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cloudInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cloudColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, CLOUDS);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     requestAnimationFrame(frame);
   }
