@@ -15,7 +15,9 @@
         #joystick { z-index: 10; touch-action: none; position: absolute; bottom: 10px; left: 10px; width: 100px; height: 100px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
         #up { z-index: 10; touch-action: none; position: absolute; bottom: 120px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
         #down { z-index: 10; touch-action: none; position: absolute; bottom: 10px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
-    @media (pointer:fine){#joystick,#up,#down{display:none}}
+    #sites { position:absolute; z-index:10; right:8px; top:70px; display:flex; flex-direction:column; gap:6px; }
+    #sites button { width:40px; height:40px; border-radius:50%; border:none; background:rgba(255,255,255,0.55); font-size:16px; touch-action:none; }
+    @media (pointer:fine){#joystick,#up,#down,#sites{display:none}}
     </style>
 </head>
 <body>
@@ -25,6 +27,7 @@
         Altitude: <span id="altitude">0</span> m<br>
         Coordinates: <span id="coords">0, 0</span> km
     </div>
+    <div id="sites"></div>
     <div id="joystick"></div>
     <div id="up"></div>
     <div id="down"></div>

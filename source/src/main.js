@@ -464,6 +464,15 @@ addEventListener('keydown', e => {
   } else if (e.key.toLowerCase() === 'h') hud.style.display = hud.style.display === 'none' ? '' : 'none';
 });
 
+const sitesEl = document.getElementById('sites');
+if (sitesEl) {
+  const go = key => dispatchEvent(new KeyboardEvent('keydown', { key }));
+  ['0','1','2','3','4','5','6','7','8'].forEach(k => {
+    const b = document.createElement('button'); b.textContent = k;
+    b.addEventListener('pointerdown', e => { e.preventDefault(); go(k); });
+    sitesEl.appendChild(b);
+  });
+}
 const joyEl = document.getElementById('joystick');
 if (joyEl) {
   const setJoy = e => {
