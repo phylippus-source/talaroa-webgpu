@@ -15,16 +15,16 @@ function initGL(note) {
   let yaw = 0.78, pitch = 0.85, dist = 950;
   const vs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
-  uniform mat4 mvp; out vec3 vcol; out float vdist;
-  void main(){ vcol=col; vec4 p=mvp*vec4(pos,1.0); vdist=p.w; gl_Position=p; }`;
+  uniform mat4 mvp; out vec3 vcol; out float vdist; out vec3 vpos;
+  void main(){ vcol=col; vpos=pos; vec4 p=mvp*vec4(pos,1.0); vdist=p.w; gl_Position=p; }`;
   const fs = `#version 300 es
-  precision highp float; in vec3 vcol; in float vdist; out vec4 o;
+  precision highp float; in vec3 vcol; in float vdist; in vec3 vpos; uniform sampler2D detail; out vec4 o;
   float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
   void main(){
     vec2 sp=gl_FragCoord.xy;
-    float det=noise(sp*0.08)*0.5+noise(sp*0.35)*0.3+noise(sp*1.4)*0.2;
+    float det=texture(detail,vpos.xz*0.004).r*0.45+texture(detail,vpos.xz*0.03).g*0.35+texture(detail,vpos.xz*0.22).b*0.2;
     vec3 col=vcol*(0.82+0.36*det);
     float fog=1.0-exp(-vdist*0.00035);
     col=mix(col,vec3(0.62,0.76,0.90),fog*0.6);
@@ -51,6 +51,32 @@ function initGL(note) {
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
   const terrainProg = prog(vs, fs);
+  const detailTex = (() => {
+    const N = 256, data = new Uint8Array(N * N * 4);
+    let seed = 4700; const rnd2 = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const grid = new Float32Array(64 * 64); for (let i = 0; i < grid.length; i++) grid[i] = rnd2();
+    const sample = (x, y, s) => {
+      const gx = x / N * s, gy = y / N * s, x0 = Math.floor(gx) % 64, y0 = Math.floor(gy) % 64;
+      const x1 = (x0 + 1) % 64, y1 = (y0 + 1) % 64, fx = gx - Math.floor(gx), fy = gy - Math.floor(gy);
+      const a = grid[y0 * 64 + x0], b = grid[y0 * 64 + x1], c = grid[y1 * 64 + x0], d = grid[y1 * 64 + x1];
+      return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+    };
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const i = (y * N + x) * 4;
+      data[i] = 255 * (sample(x, y, 4) * 0.6 + sample(x, y, 16) * 0.4);
+      data[i + 1] = 255 * (sample(x, y, 12) * 0.6 + sample(x, y, 48) * 0.4);
+      data[i + 2] = 255 * (sample(x, y, 32) * 0.5 + sample(x, y, 64) * 0.5);
+      data[i + 3] = 255;
+    }
+    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    return tex;
+  })();
   const skyProg = prog(`#version 300 es
   layout(location=0) in vec2 p; out vec2 uv;
   void main(){ uv=p; gl_Position=vec4(p,0.999,1.0); }`,
@@ -269,6 +295,8 @@ function initGL(note) {
     const m = mat4(canvas.width / canvas.height);
     gl.useProgram(terrainProg);
     gl.uniformMatrix4fv(gl.getUniformLocation(terrainProg, 'mvp'), false, m);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, detailTex);
+    gl.uniform1i(gl.getUniformLocation(terrainProg, 'detail'), 1);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
