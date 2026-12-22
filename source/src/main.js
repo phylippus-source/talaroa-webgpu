@@ -291,6 +291,12 @@ function initGL(note) {
     if (keys['d'] || keys['arrowright']) { centerX += rx * speed; centerZ += rz * speed; }
     if (keys['e']) dist = clamp(dist - speed * 1.6, 60, 1600);
     if (keys['q']) dist = clamp(dist + speed * 1.6, 60, 1600);
+    if (window.__joy) {
+      centerX += (fx * -window.__joy.y + rx * window.__joy.x) * speed * 2.2;
+      centerZ += (fz * -window.__joy.y + rz * window.__joy.x) * speed * 2.2;
+    }
+    if (window.__joyUp) dist = clamp(dist - speed * 1.6, 60, 1600);
+    if (window.__joyDown) dist = clamp(dist + speed * 1.6, 60, 1600);
     centerX = clamp(centerX, -520, 520); centerZ = clamp(centerZ, -520, 520);
   }
   const postProg = prog(`#version 300 es
