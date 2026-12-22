@@ -1,5 +1,7 @@
 import fs from 'node:fs'; import assert from 'node:assert';
 const src = fs.readFileSync('src/main.js','utf8');
+const worldSrc = fs.readFileSync('src/world.js','utf8');
+const {corTerrenoBase, mascaraFibra} = eval(fs.readFileSync('src/math.js','utf8') + worldSrc + ';({corTerrenoBase, mascaraFibra})');
 let pass=0; const t=(n,f)=>{f();pass++;console.log('✓',n)};
 // QUAL com vento/casas crescentes
 const trecho = src.slice(src.indexOf('const QUAL'), src.indexOf('function lerQualidadeSalva'));
@@ -11,11 +13,13 @@ t('nevoa limpa e grade unico, sem fog constante antiga',()=>{
   assert(src.includes('vec3 grade(vec3 c)'));
   assert(!src.includes('fog*0.6'));
   assert(src.includes('const gGrade = usePost ? 0 : 1'))});
-t('paleta diorama e praia',()=>{assert(src.includes('[0.96, 0.80, 0.52]'));
-  assert(src.includes('0.44 - 0.28 * k'));assert(src.includes('[0.08, 0.32, 0.55'));
-  // patch de perto le a MESMA paleta do mesh global (senao a cor muda ao aproximar)
-  assert(src.includes('[0.44 - 0.28 * kk, 0.55 - 0.05 * kk, 0.22]'));
-  assert.equal((src.match(/\[0\.12, 0\.36, 0\.72\]/g)||[]).length,2)});
+t('paleta diorama e praia: cor base unica em world.js',()=>{
+  assert(worldSrc.includes('[0.96, 0.80, 0.52]')); // praia
+  assert(src.includes('[0.08, 0.32, 0.55')); // oceano distante
+  // mesh global E patch chamam a MESMA funcao (sem paleta duplicada/costura)
+  assert.equal((src.match(/corTerrenoBase\(/g)||[]).length,2);
+  assert(!src.includes('0.44 - 0.28'),'paleta duplicada antiga de volta no main');
+  assert.equal((worldSrc.match(/\[0\.12, 0\.36, 0\.72\]/g)||[]).length,1)});
 t('saturacao domada pos-grade: encosta rica sem fluorescente, rio azul sem ciano',()=>{
   // Replica o grade GLSL (extraido do fonte) e mede HSV das cores-chave.
   const g1=src.match(/saturacao\(c \* ([\d.]+), ([\d.]+)\)/);
@@ -31,13 +35,12 @@ t('saturacao domada pos-grade: encosta rica sem fluorescente, rio azul sem ciano
     if(d>0){if(mx===c[0])h=60*(((c[1]-c[2])/d)%6);
       else if(mx===c[1])h=60*((c[2]-c[0])/d+2);else h=60*((c[0]-c[1])/d+4)}
     return [h<0?h+360:h,mx?d/mx:0,mx]};
-  const grama=src.match(/\[(\d\.\d+) - (\d\.\d+) \* k, (\d\.\d+) - (\d\.\d+) \* k, (\d\.\d+)\]/);
-  assert(grama,'formula da grama nao encontrada');
-  const [r0,dr,g0,dg,b]=grama.slice(1).map(Number);
-  for(let k=0;k<=1.001;k+=0.1){const [h,s,v]=hsv(grade([r0-dr*k,g0-dg*k,b]));
-    assert(h>=68&&h<=142,`grama k=${k.toFixed(1)} matiz ${h.toFixed(0)} fora de 68..142`);
-    assert(s<=0.66&&v<=0.76,`grama k=${k.toFixed(1)} fluorescente S=${s.toFixed(2)} V=${v.toFixed(2)}`);
-    assert(s>=0.40&&v>=0.65,`grama k=${k.toFixed(1)} lavada S=${s.toFixed(2)} V=${v.toFixed(2)}`)}
+  // Grama+mata assada reais via corTerrenoBase em ponto neutro (sem bioma
+  // forte), varrendo umidade: mata umida escura e de proposito (V menor).
+  for(let moist=0.25;moist<=0.751;moist+=0.05){const [h,s,v]=hsv(grade(corTerrenoBase(300,moist,0,0,300)));
+    assert(h>=68&&h<=142,`grama moist=${moist.toFixed(2)} matiz ${h.toFixed(0)} fora de 68..142`);
+    assert(s<=0.66&&v<=0.76,`grama moist=${moist.toFixed(2)} fluorescente S=${s.toFixed(2)} V=${v.toFixed(2)}`);
+    assert(s>=0.40&&v>=0.55,`grama moist=${moist.toFixed(2)} lavada S=${s.toFixed(2)} V=${v.toFixed(2)}`)}
   const rio=grade([0.12,0.36,0.72]),[hr,sr,vr]=hsv(rio);
   assert(hr>=196,`rio ciano eletrico: matiz ${hr.toFixed(0)} < 196`);
   assert(sr>=0.65&&sr<=0.82&&vr<=0.84,`rio fora da faixa viva S=${sr.toFixed(2)} V=${vr.toFixed(2)}`);
@@ -54,4 +57,10 @@ t('geometria da casa: 66 vertices, UV no atlas',()=>{
 t('vegetacao diorama: tronco, variacao, rajada',()=>{
   assert(src.includes('gl_InstanceID'));assert(src.includes('corTronco'));
   assert(src.includes('rajada'));assert(src.includes('gl.uniform1f(treeU.modo, 0)'))});
+t('fibra: mascara na varzea, fora na vila, terra nunca azul-dominante',()=>{
+  assert(mascaraFibra(400,0.76,260,60)>0.5,'talhao nao acende na varzea de Kuralis');
+  assert(mascaraFibra(337,0.76,232.7,95.3)<0.05,'talhao sobre a vila');
+  for(let wx=-480;wx<480;wx+=24)for(let wz=-480;wz<480;wz+=24)
+    for(const alt of [40,300,900,1600]){const c=corTerrenoBase(alt,0.7,0,wx,wz);
+      assert(c[2]-c[0]<=0.10,`terra confundivel com agua em ${wx},${wz},${alt}: ${c}`)}});
 console.log(pass+' testes Besiege verdes');

@@ -98,8 +98,10 @@ t('integracao: frame usa celulas/lodFracao, formula antiga sumiu', () => {
   assert(src.includes('decisaoLod(dCel, S.qualidade)'));
   assert(!src.includes('clamp(700 / S.dist'), 'LOD global antigo ainda presente');
   assert(src.includes('uLodTipo'), 'culling por hash nao ligado');
-  assert(src.includes('0.38 * smoothstep(0.32, 0.75, moist)'), 'mata assada no mesh global');
-  assert(src.includes('0.38 * smoothstep(0.32, 0.75, s2.moist)'), 'mata assada no patch');
+  // Mata assada mora na cor base unica (world.js), chamada pelos 2 meshes:
+  const worldSrc = fs.readFileSync(new URL('./src/world.js', import.meta.url), 'utf8');
+  assert(worldSrc.includes('0.42 * smoothstep(0.32, 0.75, moist)'), 'mata assada na cor base');
+  assert.equal((src.match(/corTerrenoBase\(/g) || []).length, 2, 'cor base no global E no patch');
 });
 
 t('orcamento G52: vista geral e perto no Baixo desenham fracao contida', () => {

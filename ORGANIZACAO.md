@@ -382,3 +382,47 @@ restaurar teclado/botões/ativo para `REF_SITES` — vistas originais:
 Mandlav, 5 Várzea de Kuralis, 6 Savana de Suralis, 7 Enseada do Poente,
 8 Barra do Talavai (todas dist 240, yaw/pitch inalterados), 0 vista geral,
 ícones globo + 8 sítios sem número.
+
+## Direção de arte — biomas e Distrito da Fibra (22/12/2026)
+
+Vibe Conan Exiles/Ark/Far Cry 3–4 em diorama, foco na fatia de Kuralis sem
+quebrar o resto: sol forte, sombras legíveis, mata densa escura nas bordas,
+contraste natureza orgânica × ocupação geométrica, água especular, névoa
+separando planos, cor natural levemente saturada (sem verde neon; paletas
+sRGB de referência convertidas à mão p/ o espaço pré-grade).
+
+- **Cor base única:** `corTerrenoBase(alt, moist, river, wx, wz)` em
+  `world.js`, chamada pelo mesh global E pelo patch de perto — acabou a
+  paleta duplicada divergente (rio binário/água chapada no patch = costura).
+  Shade assado continua só no global. Cor não depende de qualidade/pós.
+  Guarda-corpo: terra sempre `b - r <= 0,09` (o shader detecta água pela
+  cor: `b > r + 0,12 && b > g`).
+- **Biomas contínuos** (altitude + umidade + posição u/v, sem fronteira
+  dura): várzea úmida de Kuralis (grama viva, turquesa raso, areia clara),
+  mata nublada alta/úmida azulada, vale Talavai verde-claro seco com
+  terraço, escudo NW/capital dourado seco, savana de Suralis dourada aberta
+  (mata assada rala), foz NE com manguezal/lama/água barrenta, baías de
+  Mandlav teal profundas com costa verde.
+- **Distrito da Fibra:** talhões de cânhamo pintados no vértice na várzea
+  de Kuralis (`mascaraFibra`, grade em u/v alinhada à costa/drenagem,
+  parcela 15×10 km, hash estável por parcela: jovem/maduro/colheita/pousio,
+  bordas/canais escuros, variação leve). Clareira clara na vila. Em tons de
+  cinza: mata escura × talhão médio × cidade clara. Árvore dentro de talhão
+  vira arbusto (0,3×, pós-passe determinístico, zero RNG extra — vila não
+  desloca); casa não nasce em talhão (casas são o último uso do RNG).
+- **Árvores:** só cores por espécie (úmida profunda, alta azulada, seca
+  oliva/dourada); limiares/densidade/codificação intactos. Mata assada
+  sincronizada nos dois meshes via função única.
+- **Monte Kura:** neve com viés p/ faces S/SW e limite irregular
+  ~3.200–3.700 m (ruído + viés em `misturaNeve`), rocha cinza fria, pluma
+  em vapor branco suave. Sem novo draw call.
+- **Névoa/céu:** tom quente-úmido leve sincronizado (`GLSL_NEVOA`, céu,
+  `clearColor`); densidade intacta (premissa do LOD: névoa fraca no corte).
+- **Ficou de fora:** estrada de terra desenhada e cidade cinza/ferrugem
+  (atlas de casas cheio), fileiras de cânhamo em geometria, vapor na base
+  do gelo além da pluma existente, névoa densa da mata nublada (quebraria a
+  premissa do LOD), shade assado no patch. Parcela de talhão borra no
+  Baixo (célula global ~3,9 km) até o patch resolver de perto.
+- Suíte: 87 testes verdes (world 26, qualidade 25, besiege 8, hud 10,
+  lod 8, vistas 10); página ~59,5 KB (gzip ~21,8 KB). Sem verificação
+  visual renderizada: a prova é o olho do autor no Moto G52.

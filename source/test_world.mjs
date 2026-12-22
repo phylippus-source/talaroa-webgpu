@@ -23,12 +23,12 @@ const ctx = vm.createContext({
   Uint32Array,
 });
 
-const suffix = `;globalThis.__W = { generateWorld, sampleTMap, groundHeight, cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES, noise2, fbm2, misturaNeve, misturaRocha, corAltitude, ruidoAltitude, decliveAltitude, get tMapData() { return tMapData; } };`;
+const suffix = `;globalThis.__W = { generateWorld, sampleTMap, groundHeight, cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES, noise2, fbm2, misturaNeve, misturaRocha, corAltitude, ruidoAltitude, decliveAltitude, corTerrenoBase, mascaraFibra, get tMapData() { return tMapData; } };`;
 
 vm.runInContext(combined + suffix, ctx);
 
 const { noise2, fbm2, generateWorld, sampleTMap, groundHeight, cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES,
-  misturaNeve, misturaRocha, corAltitude, ruidoAltitude, decliveAltitude } = ctx.__W;
+  misturaNeve, misturaRocha, corAltitude, ruidoAltitude, decliveAltitude, corTerrenoBase, mascaraFibra } = ctx.__W;
 
 let pass = 0, fail = 0;
 
@@ -352,6 +352,14 @@ test('[estático] sem corte binário de neve/rocha; corAltitude nos dois meshes'
   assert(!/alt > 3400|alt > 2200/.test(codigo), 'corte binário 3400/2200 de volta');
   assert((codigo.match(/corAltitude\(/g) || []).length >= 2,
     'corAltitude precisa estar no mesh global E no patch de perto');
+});
+
+test('neve vies S/SW e cor base identica/deterministica', () => {
+  assert(misturaNeve(3400, 0.3, 0.5, 380) > misturaNeve(3400, 0.3, 0.5, -380) + 0.3,
+    'face S/SW nao acumula mais neve que N/NE');
+  const a = corTerrenoBase(400, 0.76, 0, 260, 60), b = corTerrenoBase(400, 0.76, 0, 260, 60);
+  assert.deepEqual(a, b, 'cor base nao deterministica (global x patch divergiriam)');
+  assert(mascaraFibra(400, 0.76, 260, 60) > 0.5, 'mascara da fibra fora da varzea');
 });
 
 console.log('\n=== Métricas ===');

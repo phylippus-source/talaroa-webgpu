@@ -129,6 +129,117 @@ function sampleTMap(wx, wz) {
     return { alt, moist, river };
 }
 
+// --- Direção de arte: cor base única do terreno (biomas contínuos) ---
+// Fonte ÚNICA da cor base p/ o mesh global e o patch de perto (antes cada
+// um tinha sua paleta e elas divergiam: rio binário e água chapada no
+// patch = costura visível). O shade assado (diffuse+sombra) continua só
+// no global; cor base/rio/água/mata/talhão são idênticos nos dois.
+// Não depende de qualidade/G/pós: mesma cor nos três níveis.
+// Princípio (Conan/Ark/Far Cry em diorama): sol forte, mata densa escura
+// nas bordas, contraste natureza orgânica x ocupação geométrica (talhões),
+// água especular, névoa separando planos, cor natural levemente saturada.
+// Paletas de referência sRGB convertidas à mão p/ o espaço pré-grade
+// (a grade já empurra exposição/saturação; literal sRGB viraria neon).
+// GUARDA-CORPO: o fragmento do terreno detecta água PELA COR
+// (b > r + 0.12 && b > g). Toda cor de terra aqui mantém b - r <= 0.09,
+// mesmo depois do shade azulado do mesh global. Não quebrar.
+const misturaCor = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+
+// Distrito da Fibra: máscara geométrica dos talhões de cânhamo na várzea
+// de Kuralis. Gaussiana na várzea úmida x janela de altitude/umidade x
+// clareira da vila (centro derivado de REF_SITES[4] + (10,14), o mesmo
+// das casas/vistas). Pura e determinística: quem planta/posiciona pode
+// consultá-la sem consumir RNG.
+function mascaraFibra(alt, moist, wx, wz) {
+    const u = (wx - wz) * INV_SQRT2, v = (wx + wz) * INV_SQRT2;
+    const gauss = Math.exp(-(((u - 100) / 95) ** 2 + ((v - 215) / 58) ** 2));
+    const vila = Math.hypot(wx - (REF_SITES[4].wx + 10), wz - (REF_SITES[4].wz + 14));
+    return gauss * smoothstep(24, 70, alt) * smoothstep(640, 430, alt)
+        * smoothstep(0.54, 0.68, moist) * smoothstep(16, 30, vila);
+}
+
+function corTerrenoBase(alt, moist, river, wx, wz) {
+    const u = (wx - wz) * INV_SQRT2, v = (wx + wz) * INV_SQRT2;
+    // Pesos de bioma (contínuos, sem fronteira dura): posição em u/v
+    // (u = eixo NE-SW da ilha, v = eixo SE-NW) + altitude + umidade.
+    const kur = Math.exp(-(((u - 100) / 125) ** 2 + ((v - 215) / 75) ** 2)); // várzea úmida Kuralis
+    const sur = Math.exp(-(((u - 270) / 115) ** 2 + ((v - 170) / 90) ** 2)); // savana seca Suralis
+    const mand = Math.exp(-(((u + 390) / 145) ** 2 + ((v - 20) / 105) ** 2)); // baías de Mandlav
+    const foz = smoothstep(335, 445, u) * smoothstep(115, 25, Math.abs(v + 5)); // foz NE do Talavai
+    if (alt < 0) {
+        const d = Math.min(1, -alt / 800);
+        let c = [0.10 - 0.02 * d, 0.50 - 0.18 * d, 0.58 - 0.03 * d];
+        c = misturaCor(c, [0.06, 0.40, 0.50], mand * 0.55); // baía teal profunda
+        c = misturaCor(c, [0.09, 0.50, 0.54], kur * 0.45 * (1 - d)); // turquesa raso de Kuralis
+        c = misturaCor(c, [0.15, 0.33, 0.34], foz * 0.65 * (1 - d * 0.5)); // água barrenta esverdeada
+        if (alt > -45) { // espuma de praia (menos na foz barrenta)
+            const f = (1 + alt / 45) * (1 - foz * 0.7);
+            c = misturaCor(c, [0.82, 0.92, 0.95], f * 0.45);
+        }
+        return c;
+    }
+    if (alt < 28) { // praia de diorama, areia clara em Kuralis, lama na foz
+        let c = misturaCor([0.96, 0.80, 0.52], [0.89, 0.82, 0.64], kur * 0.5);
+        return misturaCor(c, [0.34, 0.27, 0.18], foz * 0.75);
+    }
+    const k = clamp((moist - 0.25) / 0.5, 0, 1);
+    // Grama base: seca oliva -> úmida verde rico (pré-compensada p/ grade).
+    let c = misturaCor([0.46, 0.54, 0.20], [0.17, 0.47, 0.21], k);
+    c = misturaCor(c, [0.20, 0.52, 0.18], kur * 0.45); // várzea viva
+    const vale = Math.exp(-(((v + 15) / 40) ** 2)) * smoothstep(-280, -140, u) * smoothstep(520, 430, u);
+    c = misturaCor(c, [0.42, 0.56, 0.24], vale * 0.50); // vale Talavai verde-claro seco
+    c = misturaCor(c, [0.58, 0.46, 0.28], vale * smoothstep(260, 520, alt) * smoothstep(1100, 750, alt) * 0.45); // terraço
+    const nw = smoothstep(-30, -170, v) * smoothstep(280, 80, u); // escudo NW / capital (v bem negativo)
+    c = misturaCor(c, [0.58, 0.52, 0.24], nw * 0.55 * (1 - k * 0.45)); // dourado seco
+    c = misturaCor(c, [0.60, 0.54, 0.24], sur * 0.60); // savana dourada aberta
+    c = misturaCor(c, [0.16, 0.46, 0.22], mand * 0.40); // costa verde de Mandlav
+    c = misturaCor(c, [0.10, 0.34, 0.16], foz * 0.65); // manguezal
+    c = misturaCor(c, [0.32, 0.25, 0.17], foz * smoothstep(90, 35, alt) * 0.60); // lama da foz
+    // Mata nublada do arco externo: alta + úmida, verde-azulada escura
+    // (b - r = 0.09, no limite do guarda-corpo anti-água).
+    const nublada = smoothstep(780, 1300, alt) * smoothstep(0.50, 0.72, moist) * smoothstep(2100, 1750, alt);
+    c = misturaCor(c, [0.10, 0.30, 0.18], nublada * 0.55);
+    // Rio: azul vivo (verde contido p/ não girar p/ ciano na grade);
+    // na foz, barrento. Suave nos dois meshes (antes binário no patch).
+    if (river > 0.18) {
+        const r = Math.min(1, (river - 0.18) / 0.4);
+        c = misturaCor(c, misturaCor([0.12, 0.36, 0.72], [0.15, 0.34, 0.36], foz * 0.7), r);
+    }
+    // Impostor pintado: mata assada onde a árvore nasce (alt 28..1900,
+    // umidade > 0.32). De longe a fração de árvores cai e quem segura a
+    // leitura de floresta é esta cor. Úmida profunda/azulada, seca oliva;
+    // rala na savana/NW (mata aberta, árvore espaçada lê sozinha).
+    if (alt <= 1900 && moist > 0.32 && river <= 0.18) {
+        const fm = 0.42 * smoothstep(0.32, 0.75, moist) * (1 - sur * 0.45) * (1 - nw * 0.35);
+        c = misturaCor(c, misturaCor([0.22, 0.38, 0.12], [0.09, 0.29, 0.15], k), fm);
+    }
+    // Distrito da Fibra: talhões geométricos pintados no vértice. Grade
+    // em u/v = alinhada à costa (u) e à drenagem (v); parcela 15x10 km
+    // (célula global do Baixo ~3,9 km: legível de longe, borrada de
+    // perto até o patch resolver). Hash estável por parcela escolhe o
+    // estágio; bordas/canais escuros entre parcelas (b - r = 0.08).
+    // Em tons de cinza: mata escura x talhão médio x cidade clara.
+    // Clareira da vila de Kuralis: chão claro de terra batida p/ a cidade
+    // ler clara contra a mata escura e o talhão médio (regra tons de cinza).
+    const vilaDist = Math.hypot(wx - (REF_SITES[4].wx + 10), wz - (REF_SITES[4].wz + 14));
+    c = misturaCor(c, [0.52, 0.50, 0.32], smoothstep(20, 8, vilaDist) * 0.55);
+    const mf = mascaraFibra(alt, moist, wx, wz);
+    if (mf > 0.02 && river <= 0.18) {
+        const PU = 15, PV = 10, iu = Math.floor(u / PU), iv = Math.floor(v / PV);
+        const h = hash2(iu, iv, 4711), h2 = hash2(iu, iv, 90210);
+        let talhao = h < 0.30 ? [0.48, 0.66, 0.24] // cânhamo jovem
+            : h < 0.65 ? [0.28, 0.52, 0.18] // maduro
+            : h < 0.85 ? [0.62, 0.56, 0.28] // colheita
+            : [0.44, 0.34, 0.20]; // pousio
+        const varr = (0.92 + 0.16 * h2) * (0.97 + 0.03 * Math.sin(v * 2.2)); // variação + fileiras sutis
+        talhao = talhao.map(x => x * varr);
+        const bordaKm = Math.min(u - iu * PU, (iu + 1) * PU - u, v - iv * PV, (iv + 1) * PV - v);
+        talhao = misturaCor(talhao, [0.10, 0.32, 0.18], (1 - smoothstep(0.7, 2.4, bordaKm)) * 0.85);
+        c = misturaCor(c, talhao, Math.min(1, mf) * 0.92);
+    }
+    return c;
+}
+
 // --- Neve e rocha de altitude (transição suave, sem corte binário) ---
 // Antes: alt > 3400 = neve branca, alt > 2200 = rocha escura, direto.
 // Com a grade grossa do nível Baixo e o ruído do relevo, o Monte Kura
@@ -143,7 +254,7 @@ function sampleTMap(wx, wz) {
 // qualidade e entre o mesh global e o patch de perto. (O slope antigo,
 // hypot/900 sobre 2 células, saturava em 1 no Baixo e pintava a neve
 // do flanco 100% de marrom.)
-const COR_ROCHA_ALT = [0.59, 0.56, 0.58]; // cinza quente claro (era 0.44/0.42/0.46)
+const COR_ROCHA_ALT = [0.54, 0.53, 0.54]; // cinza frio claro (rocha do Kura sem virar preto)
 function ruidoAltitude(wx, wz) {
     return fbm2(wx * 0.04 + 27.3, wz * 0.04 + 11.9, 3, 4741);
 }
@@ -155,9 +266,12 @@ function decliveAltitude(wx, wz) {
 function misturaRocha(alt, ruido) {
     return smoothstep(1700, 2600, alt + (ruido - 0.5) * 450);
 }
-function misturaNeve(alt, declive, ruido) {
-    const altEfetiva = alt + (ruido - 0.5) * 750 - 500 * smoothstep(0.45, 1, declive);
-    return smoothstep(2950, 4000, altEfetiva) * 0.97;
+// vies (m): desloca a linha de neve por face — S/SW do Kura acumula
+// (vies positivo, neve desce), N/NE expõe rocha. Com o ruído (±325 m),
+// o limite fica irregular na faixa ~3.200-3.700 m, nunca anel perfeito.
+function misturaNeve(alt, declive, ruido, vies = 0) {
+    const altEfetiva = alt + (ruido - 0.5) * 650 - 500 * smoothstep(0.45, 1, declive) + vies;
+    return smoothstep(2950, 3750, altEfetiva) * 0.97;
 }
 // Aplica encosta -> rocha de altitude -> neve sobre a cor base (vegetação/
 // praia/rio). Retorna [r, g, b, rocha, neve]; rocha/neve servem ao piso
@@ -167,17 +281,24 @@ function corAltitude(c, alt, wx, wz) {
     const ruido = ruidoAltitude(wx, wz);
     const declive = decliveAltitude(wx, wz);
     const rocha = misturaRocha(alt, ruido);
-    const neve = misturaNeve(alt, declive, ruido);
+    // Face S/SW do Monte Kura (sul = +wz, oeste = -wx): direção do ponto
+    // em relação ao pico, passo fixo — mesma cor nos 3 níveis/meshes.
+    const dx = wx - REF_SITES[0].wx, dz = wz - REF_SITES[0].wz;
+    const distPico = Math.hypot(dx, dz);
+    const vies = distPico < 140
+        ? 380 * clamp((dz - dx * 0.6) / Math.max(distPico, 1), -1, 1) * smoothstep(140, 60, distPico)
+        : 0;
+    const neve = misturaNeve(alt, declive, ruido, vies);
     const mistura = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
     // Rocha de encosta antes da neve: onde a neve é parcial, a encosta
     // aparece como faixa exposta; em altitude ela clareia p/ a rocha alta.
-    const corEncosta = mistura([0.52, 0.42, 0.34], COR_ROCHA_ALT, rocha);
+    const corEncosta = mistura([0.48, 0.39, 0.31], COR_ROCHA_ALT, rocha);
     let cor = mistura(c, corEncosta, smoothstep(0.34, 0.94, declive) * 0.70 * smoothstep(20, 180, alt));
     cor = mistura(cor, COR_ROCHA_ALT, rocha);
     // Neve de geleira: azulada nas línguas, quase branca no topo.
     // (b - r <= 0.11 de propósito: acima de 0.12 o shader de terreno
     // confundiria neve com água e ligaria espuma/glint.)
-    const corNeve = [mix(0.84, 0.95, ruido), mix(0.90, 0.97, ruido), mix(0.95, 0.99, ruido)];
+    const corNeve = [mix(0.82, 0.95, ruido), mix(0.89, 0.97, ruido), mix(0.93, 0.99, ruido)];
     cor = mistura(cor, corNeve, neve);
     return [cor[0], cor[1], cor[2], rocha, neve];
 }

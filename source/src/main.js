@@ -719,8 +719,8 @@ function initGL(note) {
     f *= smoothstep(120.0, 420.0, dist);
     f = min(f, 0.92);
     float sol = pow(max(dot(dir, uSolDir), 0.0), 6.0);
-    vec3 cor = mix(vec3(0.70,0.83,0.92), vec3(1.00,0.85,0.62), sol * 0.75);
-    cor = mix(cor, vec3(0.60,0.74,0.92), smoothstep(18.0, 55.0, wpos.y) * 0.45);
+    vec3 cor = mix(vec3(0.73,0.86,0.90), vec3(1.00,0.85,0.62), sol * 0.75); // horizonte quente-umido
+    cor = mix(cor, vec3(0.62,0.76,0.90), smoothstep(18.0, 55.0, wpos.y) * 0.45);
     return mix(col, cor, f);
   }`;
   const GLSL_GRADE = `
@@ -884,7 +884,7 @@ function initGL(note) {
   ${GLSL_GRADE}
   void main(){
     float t=clamp(uv.y*0.5+0.5,0.0,1.0);
-    vec3 col=mix(vec3(0.70,0.83,0.92),vec3(0.13,0.40,0.82),pow(t,0.9));
+    vec3 col=mix(vec3(0.73,0.86,0.90),vec3(0.16,0.42,0.80),pow(t,0.9)); // horizonte = nevoa
     float sun=pow(max(0.0,1.0-length(uv-vec2(-0.55,0.55))*1.4),6.0);
     col+=vec3(1.0,0.85,0.55)*sun*0.6;
     if(uGrade>0.5) col=grade(col);
@@ -907,22 +907,9 @@ function initGL(note) {
     const wx = (x / G - 0.5) * 1000, wz = (z / G - 0.5) * 1000;
     const [alt, moist, river] = at(x, z);
     verts.push(wx, Math.max(alt, -40) * ALT_TO_Y, wz);
-    let c, altCor = null;
-    if (alt < 0) { const d = Math.min(1, -alt / 800); c = [0.10 - 0.02 * d, 0.50 - 0.18 * d, 0.58 - 0.03 * d];
-      if (alt > -45) { const f = 1 + alt / 45; c = c.map((v, i) => v * (1 - f * 0.45) + [0.82, 0.92, 0.95][i] * f * 0.45); } }
-    else if (alt < 28) c = [0.96, 0.80, 0.52]; // praia de diorama
-    else { const k = Math.min(1, Math.max(0, (moist - 0.25) / 0.5));
-      // Paleta f3: seca oliva -> umida verde rico (antes lima->teal fluorescente
-      // pos-grade); rio azul vivo com verde contido p/ nao girar p/ ciano.
-      c = [0.44 - 0.28 * k, 0.55 - 0.05 * k, 0.22];
-      if (river > 0.18) { const r = Math.min(1, (river - 0.18) / 0.4); c = c.map((v, i) => v * (1 - r) + [0.12, 0.36, 0.72][i] * r); } }
-    // Impostor pintado: mata assada na cor do vertice onde a arvore nasce
-    // (alt 28..1900, umidade>0.32). De longe a fracao de arvores cai e quem
-    // segura a leitura de floresta e esta cor, nao geometria.
-    if (alt >= 28 && alt <= 1900 && moist > 0.32 && river <= 0.18) {
-      const fm = 0.38 * smoothstep(0.32, 0.75, moist);
-      c = c.map((v, i) => v * (1 - fm) + [0.10, 0.34, 0.13][i] * fm);
-    }
+    // Cor base unica (biomas/talhoes/mata assada em world.js); aqui so o
+    // shade assado por vertice diferencia o mesh global do patch.
+    let c = corTerrenoBase(alt, moist, river, wx, wz), altCor = null;
     // Neve/rocha de altitude: mistura suave (world.js), sem corte binário.
     if (alt > 0) { altCor = corAltitude(c, alt, wx, wz); c = altCor.slice(0, 3); }
     const hx = at(Math.min(G, x + 1), z)[0] - at(Math.max(0, x - 1), z)[0];
@@ -974,14 +961,9 @@ function initGL(note) {
       const s2 = sampleTMap(wx, wz);
       const alt = s2.alt + (Math.sin(wx * 1.7) * Math.cos(wz * 1.3)) * 18 * Math.min(1, Math.max(0, s2.alt) / 800);
       patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.06; patchVerts[n + 2] = wz;
-      const kk = Math.min(1, Math.max(0, (s2.moist - 0.25) / 0.5));
-      let c = alt < 0 ? [0.09, 0.38, 0.58]
-         : alt < 28 ? [0.96, 0.80, 0.52] : s2.river > 0.18 ? [0.12, 0.36, 0.72]
-         : [0.44 - 0.28 * kk, 0.55 - 0.05 * kk, 0.22];
-      if (alt >= 28 && alt <= 1900 && s2.moist > 0.32 && s2.river <= 0.18) {
-        const fm = 0.38 * smoothstep(0.32, 0.75, s2.moist);
-        c = c.map((v, i) => v * (1 - fm) + [0.10, 0.34, 0.13][i] * fm);
-      }
+      // MESMA cor base do mesh global (s2.alt, sem micro-relevo): sem
+      // shade assado, mas bioma/rio/agua/mata/talhao identicos.
+      let c = corTerrenoBase(s2.alt, s2.moist, s2.river, wx, wz);
       // Mesma mistura suave do mesh global (s2.alt, sem o micro-relevo):
       // sem ela o patch redesenhava o corte binário por cima do Kura.
       if (s2.alt > 0) c = corAltitude(c, s2.alt, wx, wz).slice(0, 3);
@@ -1027,14 +1009,25 @@ function initGL(note) {
     if (alt < 20 || alt > 1900 || moist < 0.32 || rnd() > moist) continue;
     const wx = (gx / 512 - 0.5) * 1000, wz = (gz / 512 - 0.5) * 1000;
     let size, col, species;
-    if (alt < 120 && moist > 0.55) { species = 1; size = 2.2 + rnd(); col = [0.09, 0.46, 0.27]; }
-    else if (alt > 1300) { species = 2; size = 1.6 + rnd() * 0.8; col = [0.08, 0.32, 0.22]; }
-    else if (moist < 0.48) { species = 3; size = 0.7 + rnd() * 0.5; col = [0.40, 0.50, 0.16]; }
-    else { species = 0; size = 1.3 + rnd() * 1.2; col = [0.14 + rnd() * 0.06, 0.46 + rnd() * 0.12, 0.14]; }
+    if (alt < 120 && moist > 0.55) { species = 1; size = 2.2 + rnd(); col = [0.07, 0.40, 0.22]; }
+    else if (alt > 1300) { species = 2; size = 1.6 + rnd() * 0.8; col = [0.06, 0.28, 0.18]; }
+    else if (moist < 0.48) { species = 3; size = 0.7 + rnd() * 0.5; col = [0.42, 0.48, 0.15]; }
+    else { species = 0; size = 1.3 + rnd() * 1.2; col = [0.10 + rnd() * 0.05, 0.40 + rnd() * 0.10, 0.12]; }
     if (species > 0) size = -(species * 10 + size);
     inst.set([wx, alt * ALT_TO_Y, wz, size], placed * 4);
     icol.set(col, placed * 3);
     placed++;
+  }
+  // Dentro do Distrito da Fibra a arvore vira arbusto/muda (0,3x): pos-passe
+  // deterministico sobre o plantio pronto — zero consumo de RNG extra e
+  // zero reordenacao, entao nuvens/passaros/pluma/casas nao deslocam.
+  for (let i = 0; i < placed; i++) {
+    const wx = inst[i * 4], wz = inst[i * 4 + 2], s = sampleTMap(wx, wz);
+    if (mascaraFibra(s.alt, s.moist, wx, wz) > 0.45) {
+      const w = inst[i * 4 + 3], sp = w < 0 ? Math.floor(-w / 10) : 0;
+      const sz = (Math.abs(w) - sp * 10) * 0.3;
+      inst[i * 4 + 3] = sp > 0 ? -(sp * 10 + sz) : sz;
+    }
   }
   // Celulas espaciais 8x8 (125 km): instancias ordenadas por celula p/ o
   // frame desenhar so a fracao LOD de cada celula (offset no atributo,
@@ -1079,7 +1072,7 @@ function initGL(note) {
   const kura = REF_SITES[0];
   for (let i = 0; i < 90; i++) {
     plumeInst.set([kura.wx + (rnd() - 0.5) * 8 + i * 0.35, 58 + i * 0.45, kura.wz + (rnd() - 0.5) * 8, 1.6 + i * 0.10], i * 4);
-    plumeCol.set([0.78, 0.80, 0.84], i * 3);
+    plumeCol.set([0.86, 0.87, 0.88], i * 3); // vapor branco suave
   }
   const plumeInstBuf = buffer(plumeInst), plumeColBuf = buffer(plumeCol);
 
@@ -1155,6 +1148,7 @@ function initGL(note) {
       const ang=rnd()*Math.PI*2, r=raio*Math.sqrt(rnd());
       const wx=cx+Math.cos(ang)*r, wz=cz+Math.sin(ang)*r, t=sampleTMap(wx,wz);
       if (t.alt<8 || t.alt>650 || t.river>0.25) continue;
+      if (mascaraFibra(t.alt, t.moist, wx, wz) > 0.5) continue; // casa nao nasce em talhao (ultimo uso do RNG: nada desloca depois)
       const declive=Math.max(Math.abs(groundHeight(wx+3,wz)-groundHeight(wx-3,wz)),
                              Math.abs(groundHeight(wx,wz+3)-groundHeight(wx,wz-3)));
       if (declive>declMax) continue;
@@ -1299,7 +1293,7 @@ function initGL(note) {
     if (usePost) gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.enable(gl.DEPTH_TEST);
     const gGrade = usePost ? 0 : 1; // grade uma vez so: cena (Baixo) ou pos
-    gl.clearColor(0.70, 0.83, 0.92, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.clearColor(0.73, 0.86, 0.90, 1); // = horizonte da nevoa/ceu gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(skyProg);
     gl.uniform1f(skyU.grade, gGrade);
