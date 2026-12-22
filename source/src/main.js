@@ -36,6 +36,20 @@ function initGL(note) {
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
   const terrainProg = prog(vs, fs);
+  const skyProg = prog(`#version 300 es
+  layout(location=0) in vec2 p; out vec2 uv;
+  void main(){ uv=p; gl_Position=vec4(p,0.999,1.0); }`,
+  `#version 300 es
+  precision highp float; in vec2 uv; out vec4 o;
+  void main(){
+    float t=clamp(uv.y*0.5+0.5,0.0,1.0);
+    vec3 col=mix(vec3(0.82,0.90,0.97),vec3(0.25,0.52,0.85),pow(t,0.75));
+    float sun=pow(max(0.0,1.0-length(uv-vec2(-0.55,0.55))*1.4),6.0);
+    col+=vec3(1.0,0.85,0.55)*sun*0.85;
+    o=vec4(col,1.0);
+  }`);
+  const skyBuf = (() => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW); return b; })();
   const treeProg = prog(tvs, fs);
   const G = matchMedia('(pointer: coarse)').matches ? 256 : 384, verts = [], cols = [], idx = [];
   const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
@@ -145,6 +159,11 @@ function initGL(note) {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.enable(gl.DEPTH_TEST);
     gl.clearColor(0.55, 0.72, 0.88, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(skyProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.enable(gl.DEPTH_TEST);
     const m = mat4(canvas.width / canvas.height);
     gl.useProgram(terrainProg);
     gl.uniformMatrix4fv(gl.getUniformLocation(terrainProg, 'mvp'), false, m);
