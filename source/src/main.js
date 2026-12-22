@@ -877,27 +877,95 @@ function initGL(note) {
     vec2 uv = origem + uAtlasTexel * 0.5 + fract(uvLocal * repeticoes) * escala;
     return textureGrad(uAtlas, uv, dFdx(uvLocal) * escala, dFdy(uvLocal) * escala).rgb;
   }`;
+  // Água estilo Far Cry (item 1/5 da fila de 22/12/2026): lógica Gerstner/
+  // glitter/espuma das skills MengTo adaptada ao WebGL2 próprio — sem
+  // Three.js, sem asset, sem draw call novo (mesmo programa do terreno:
+  // oceano, mesh global e patch). Vertex: 2 swells longos de Gerstner
+  // (lambda 31/17 km, únicos que a grade do Baixo — célula ~3,9 km global,
+  // patch pior de longe — amostra sem facetar). Fragmento: derivada
+  // analítica de 3-4 ondas p/ normal, glitter especular do sol, fresnel
+  // de céu, espuma em renda na margem/quebra. Substitui o trio de noise
+  // antigo (glint+foam+flow = 3 noises/pixel de água) por 1 noise + 1 tap
+  // da textura de detalhe já existente: custo por pixel contido no Baixo,
+  // que ainda pula a 4ª onda (vento<=0,5). Direção: alísios de SE sopram
+  // p/ NW = (-0,707,-0,707), a mesma do balanço das árvores; na costa SE
+  // de Kuralis a onda entra na praia (surf), não sai dela.
   const vs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
-  uniform mat4 mvp; out vec3 vcol; out vec3 vpos;
-  void main(){ vcol=col; vpos=pos; vec4 p=mvp*vec4(pos,1.0); gl_Position=p; }`;
+  uniform mat4 mvp; uniform float time; uniform float vento;
+  out vec3 vcol; out vec3 vpos;
+  vec3 ondaGerstner(vec2 xz, vec2 dir, float k, float amp, float vel, float q){
+    float fase=k*dot(dir,xz)-vel*time;
+    return vec3(q*amp*dir.x*cos(fase), amp*sin(fase), q*amp*dir.y*cos(fase));
+  }
+  void main(){
+    vcol=col; vec3 p=pos;
+    bool agua=col.b>col.r+0.12 && col.b>col.g;
+    // Só mar dentro do mapa: rio (y>=0,34) e quad do oceano (+-4000, sem
+    // vértice p/ deslocar) ficam parados; o fragmento dá normal/glitter
+    // p/ todos. Areia não é água: a linha d'água respira contra a praia.
+    if(agua && pos.y<0.10 && abs(pos.x)<520.0 && abs(pos.z)<520.0){
+      float amp=mix(0.6,1.1,vento); // QUAL.vento: Baixo mar calmo, Alto mar vivo
+      p+=ondaGerstner(pos.xz,vec2(-0.7071,-0.7071),0.20,0.050*amp,0.55,0.38);
+      p+=ondaGerstner(pos.xz,vec2(-0.94,-0.34),0.37,0.022*amp,0.78,0.30);
+    }
+    vpos=p; gl_Position=mvp*vec4(p,1.0);
+  }`;
   const fs = `#version 300 es
-  precision highp float; in vec3 vcol; in vec3 vpos; uniform sampler2D detail; uniform float time; uniform float uGrade; out vec4 o;
+  precision highp float; in vec3 vcol; in vec3 vpos; uniform sampler2D detail; uniform float time; uniform float vento; uniform float uGrade; out vec4 o;
   ${GLSL_NEVOA}${GLSL_GRADE}
   float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+  // Derivada analítica da onda de Gerstner: devolve (dY/dx, dY/dz, crista).
+  // O denominador 1-0,32*sin afia a crista e alarga o vale (assinatura
+  // Gerstner) sem custo de geometria; declive é exagerado de propósito
+  // nas ondas curtas — é ele que faz o glitter, não a altura real.
+  vec3 derivadaOnda(vec2 xz, vec2 dir, float k, float declive, float vel, float peso){
+    float fase=k*dot(dir,xz)-vel*time;
+    float s=sin(fase);
+    float agudo=1.0/(1.0-0.32*s);
+    return vec3(dir*declive*cos(fase)*agudo, peso*(0.5+0.5*s)*agudo);
+  }
   void main(){
     vec2 sp=gl_FragCoord.xy;
     float det=texture(detail,vpos.xz*0.004).r*0.45+texture(detail,vpos.xz*0.03).g*0.35+texture(detail,vpos.xz*0.22).b*0.2;
     vec3 col=vcol*(0.92+0.16*det);
     if(vcol.b>vcol.r+0.12 && vcol.b>vcol.g){
-      float glint=pow(noise(vpos.xz*2.2+vec2(time*0.7,time*0.4)),6.0);
-      float foam=smoothstep(0.75,0.95,noise(vpos.xz*1.4+vec2(time*0.9,0.0)));
-      col=mix(col,vec3(0.95,0.98,1.0),foam*0.35);
-      col+=vec3(0.30,0.38,0.48)*glint;
-      float flow=sin((vpos.x-vpos.z)*1.4-time*3.0+noise(vpos.xz*0.8)*4.0);
-      col+=vec3(0.06,0.10,0.16)*smoothstep(0.55,0.95,flow);
+      float mar=1.0-smoothstep(0.08,0.22,vpos.y); // 1=mar, 0=rio (rio nasce alt>=28)
+      // Profundidade pela cor do bioma (world.js): canal verde alto =
+      // turquesa raso de Kuralis, baixo = azul profundo; foz barrenta e
+      // baía teal de Mandlav caem no meio sozinhos, sem máscara nova.
+      float raso=clamp((vcol.g-0.32)/0.20,0.0,1.0);
+      vec3 V=uCamPos-vpos; float dCam=length(V); V/=max(dCam,0.001);
+      float chopFade=clamp(170.0/max(dCam,1.0),0.15,1.0); // longe: sem shimmer
+      float forca=mix(0.6,1.1,vento)*mix(0.30,1.0,mar); // rio: ondulação mansa
+      vec3 onda=derivadaOnda(vpos.xz,vec2(-0.7071,-0.7071),0.20,0.10,0.55,0.34)
+              + derivadaOnda(vpos.xz,vec2(-0.94,-0.34),0.55,0.13,0.95,0.28)
+              + derivadaOnda(vpos.xz,vec2(-0.34,-0.94),1.35,0.15*chopFade,1.55,0.22);
+      if(vento>0.5) onda+=derivadaOnda(vpos.xz,vec2(-0.83,-0.55),3.10,0.12*chopFade,2.40,0.16);
+      vec2 slope=onda.xy*forca;
+      float crista=clamp(onda.z,0.0,1.15);
+      vec3 N=normalize(vec3(-slope.x,1.0,-slope.y));
+      col*=0.97+0.20*(max(dot(N,uSolDir),0.0)-0.815); // face p/ o sol acende
+      // Fresnel: de cima vê o turquesa do fundo, rasante espelha o céu.
+      float fres=0.03+0.97*pow(1.0-max(dot(N,V),0.0),5.0);
+      vec3 ceu=mix(vec3(0.73,0.86,0.90),vec3(0.20,0.45,0.78),clamp(N.y*0.5,0.0,1.0));
+      col=mix(col,ceu,clamp(fres*0.65,0.0,0.65)*mar);
+      // Glitter: especular fechado (faísca) + véu largo (caminho do sol).
+      float ndh=max(dot(N,normalize(V+uSolDir)),0.0);
+      col+=vec3(1.0,0.88,0.66)*(pow(ndh,260.0)*1.6+pow(ndh,36.0)*0.16)*mix(0.35,1.0,mar);
+      // Espuma em renda: banda que viaja p/ a margem no espaço do raso
+      // (contorno paralelo à costa em qualquer porto, sem SDF), quebra
+      // na crista do Gerstner, tudo recortado pela renda de noise+detalhe.
+      float renda=noise(vpos.xz*0.85+vec2(time*0.22))*0.65
+                 +texture(detail,vpos.xz*0.045+vec2(time*0.006)).b*0.35;
+      float banda=0.5+0.5*sin(time*0.85-raso*16.0+renda*5.0);
+      float margem=smoothstep(0.68,0.96,raso)*smoothstep(0.35,0.85,banda);
+      float quebra=smoothstep(0.78,1.05,crista)*(0.25+0.75*raso);
+      float espuma=clamp(margem*0.95+quebra*0.75,0.0,1.0)
+                  *smoothstep(0.38,0.72,renda)*mar*mix(0.55,1.0,chopFade);
+      col=mix(col,vec3(0.94,0.98,1.0),espuma*0.82);
     }
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
@@ -976,7 +1044,7 @@ function initGL(note) {
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
   const terrainProg = prog(vs, fs);
-  const terrainU = { mvp: gl.getUniformLocation(terrainProg, 'mvp'), detail: gl.getUniformLocation(terrainProg, 'detail'), time: gl.getUniformLocation(terrainProg, 'time'),
+  const terrainU = { mvp: gl.getUniformLocation(terrainProg, 'mvp'), detail: gl.getUniformLocation(terrainProg, 'detail'), time: gl.getUniformLocation(terrainProg, 'time'), vento: gl.getUniformLocation(terrainProg, 'vento'),
     camPos: gl.getUniformLocation(terrainProg, 'uCamPos'), solDir: gl.getUniformLocation(terrainProg, 'uSolDir'), grade: gl.getUniformLocation(terrainProg, 'uGrade'), nevoaFaixa: gl.getUniformLocation(terrainProg, 'uNevoaFaixa') };
   const atlasTex = criarAtlasTexturas(gl, S.qualidade);
   const atlasTexel = 1 / tamanhoAtlasTexturas(S.qualidade);
@@ -1108,7 +1176,13 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.bufferData(gl.ARRAY_BUFFER, patchVerts, gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.bufferData(gl.ARRAY_BUFFER, patchCols, gl.DYNAMIC_DRAW);
   }
-  const oceanVerts = new Float32Array([-4000, -0.25, -4000, 4000, -0.25, -4000, -4000, -0.25, 4000, 4000, -0.25, 4000]);
+  // Quad do oceano abaixo do fundo clampado do mesh (-40 m = -0,48 Y):
+  // antes a -0,25 ele escondia tudo abaixo de ~-21 m e o gradiente
+  // turquesa raso -> azul profundo do bioma era cortado no meio. A cor
+  // profunda de corTerrenoBase converge p/ a cor deste quad, então a
+  // borda do mapa (500 km, enevoada) e os vales do swell que mergulham
+  // sob o plano não mostram costura.
+  const oceanVerts = new Float32Array([-4000, -0.50, -4000, 4000, -0.50, -4000, -4000, -0.50, 4000, 4000, -0.50, 4000]);
   const oceanCols = new Float32Array([0.08, 0.32, 0.55, 0.08, 0.32, 0.55, 0.08, 0.32, 0.55, 0.08, 0.32, 0.55]);
   const oceanVbo = buffer(oceanVerts), oceanCbo = buffer(oceanCols);
   const cone = [];
@@ -1501,6 +1575,7 @@ function initGL(note) {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, detailTex);
     gl.uniform1i(terrainU.detail, 1);
     gl.uniform1f(terrainU.time, now / 1000);
+    gl.uniform1f(terrainU.vento, QUAL[S.qualidade].vento); // vivo: queda automática acalma o mar sem reload
     gl.uniform3fv(terrainU.camPos, S.camPos); gl.uniform3fv(terrainU.solDir, SOL_DIR); gl.uniform1f(terrainU.grade, gGrade); gl.uniform2f(terrainU.nevoaFaixa, faixa[0], faixa[1]);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);

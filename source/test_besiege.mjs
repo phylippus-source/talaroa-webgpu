@@ -63,4 +63,18 @@ t('fibra: mascara na varzea, fora na vila, terra nunca azul-dominante',()=>{
   for(let wx=-480;wx<480;wx+=24)for(let wz=-480;wz<480;wz+=24)
     for(const alt of [40,300,900,1600]){const c=corTerrenoBase(alt,0.7,0,wx,wz);
       assert(c[2]-c[0]<=0.10,`terra confundivel com agua em ${wx},${wz},${alt}: ${c}`)}});
+t('agua Gerstner/glitter/espuma: mesmo programa, sem draw call novo',()=>{
+  // Vertex desloca so mar dentro do mapa (rio e quad +-4000 parados);
+  // fragmento deriva normal analitica, glitter do sol e espuma margem/quebra.
+  assert(src.includes('ondaGerstner(pos.xz,vec2(-0.7071,-0.7071),0.20'));
+  assert(src.includes('pos.y<0.10 && abs(pos.x)<520.0'));
+  assert(src.includes('vec3 derivadaOnda('));
+  assert(src.includes('pow(ndh,260.0)')); // glitter fechado
+  assert(src.includes('float margem=')&&src.includes('float quebra='));
+  assert(src.includes('float raso=clamp((vcol.g-0.32)/0.20')); // profundidade pela cor do bioma
+  assert(src.includes('if(vento>0.5) onda+=derivadaOnda')); // Baixo pula a 4a onda
+  assert(src.includes('gl.uniform1f(terrainU.vento, QUAL[S.qualidade].vento)'));
+  assert(src.includes('-4000, -0.50, -4000')); // oceano sob o fundo clampado
+  assert(!src.includes('foam*0.35'),'espuma de noise antiga de volta');
+  assert.equal((src.match(/gl\.draw/g)||[]).length,10,'draw call novo na agua')});
 console.log(pass+' testes Besiege verdes');

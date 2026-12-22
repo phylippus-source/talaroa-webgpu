@@ -525,3 +525,39 @@ visual é o olho do autor no Moto G52 (vista 2 + pinça pra baixo).
   o pitch); colisão com copa de árvore (câmera pode atravessar copa
   colada — prop sem cilindro de colisão); avatar/1ª pessoa de verdade
   é a meta 2, isto é câmera exploradora orbital que desce à rua.
+
+## Água Gerstner/glitter/espuma — item 1/5 da fila (22/12/2026)
+
+Mar estilo Far Cry na costa de Kuralis e nos portos, lógica das skills
+MengTo adaptada ao WebGL2 próprio (sem Three.js, sem asset externo, sem
+draw call novo: mesmo programa do terreno desenha oceano, mesh global e
+patch). Escala/relevo/clima do cânone intactos — `world.js` não foi
+tocado; a profundidade vem da cor de bioma que já existia.
+
+- **Vertex:** 2 swells longos de Gerstner (λ 31/17 km, amplitude total
+  ≤0,054 Y no Baixo) só no mar dentro do mapa — rio e quad do oceano
+  (±4000, sem vértice) parados; areia fixa, a linha d'água respira.
+  Direção dos alísios de SE p/ NW, a mesma do balanço das árvores: em
+  Kuralis a onda entra na praia.
+- **Fragmento:** derivada analítica de 3 ondas (4 no Médio/Alto) p/
+  normal com crista afiada, glitter especular do sol (fechado + véu),
+  fresnel de céu (de cima turquesa, rasante espelho), espuma em renda
+  na margem (banda viajando no espaço do raso = contorno paralelo à
+  costa em qualquer porto) e na quebra da crista. Rio fica manso, sem
+  espuma. Substitui o trio de noise antigo (3 noises/pixel de água)
+  por 1 noise + 1 tap da textura de detalhe: custo por pixel contido
+  no Baixo, chop some com a distância p/ não virar shimmer.
+- **Gradiente por canto:** turquesa raso → azul profundo lido do canal
+  verde da cor de bioma; foz barrenta espuma menos, baía de Mandlav
+  fica teal no meio. Quad do oceano desceu p/ −0,50 Y (sob o fundo
+  clampado −0,48): antes a −0,25 ele cortava o gradiente abaixo de
+  ~−21 m; a cor profunda converge p/ a cor do quad, sem costura.
+- **Vento manda:** amplitude/declive escalam com `QUAL.vento` vivo —
+  queda automática de qualidade acalma o mar sem reload.
+- Suíte: 102 testes verdes (+1 essencial em `test_besiege.mjs`); página
+  ~66,0 KB (gzip ~24,4 KB). Sem verificação visual renderizada: julgar
+  nas vistas 4 (praia/espuma), 1 (chegada/glitter), 6 (contra-luz,
+  caminho do sol) e 8 (geral, sem shimmer) no Moto G52. Risco conhecido:
+  costura móvel do swell na borda do patch de perto e espuma larga
+  demais no anel raso — números de ajuste são `raso`, `margem` e
+  amplitude no shader do terreno em `main.js`.
