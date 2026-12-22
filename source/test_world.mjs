@@ -89,14 +89,14 @@ test('generateWorld: minAlt < -200', () => {
   assert(min < -200, `minAlt ${min}`);
 });
 
-test('generateWorld: landRatio em [0.18,0.50]', () => {
+test('generateWorld: landRatio em [0.50,0.60]', () => {
   let count = 0;
   for (let i = 0; i < tMapData.length; i += 4) {
     if (tMapData[i] > 0) count++;
   }
   const ratio = count / (tMapData.length / 4);
   globalThis.metricsLandRatio = ratio;
-  assert(ratio >= 0.18 && ratio <= 0.50, `landRatio ${ratio}`);
+  assert(ratio >= 0.50 && ratio <= 0.60, `landRatio ${ratio}`);
 });
 
 let riverCount = 0;

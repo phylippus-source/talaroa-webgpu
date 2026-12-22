@@ -12,7 +12,22 @@ fn sampleAt(wx: f32, wz: f32) -> vec4<f32> {
   let gz = clamp(i32((wz / 1000.0 + 0.5) * 512.0), 0, 511);
   return textureLoad(tMap, vec2<i32>(gx, gz), 0);
 }
-fn heightAt(wx: f32, wz: f32) -> f32 { return max(sampleAt(wx, wz).r, 0.0) * 0.012; }
+fn hash(p: vec2<f32>) -> f32 { return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453); }
+fn vnoise(p: vec2<f32>) -> f32 {
+  let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2<f32>(1.0, 0.0)), u.x), mix(hash(i + vec2<f32>(0.0, 1.0)), hash(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+}
+fn fbm(p: vec2<f32>) -> f32 {
+  var v = 0.0; var a = 0.5; var q = p;
+  for (var i = 0; i < 5; i++) { v += a * vnoise(q); q *= 2.03; a *= 0.5; }
+  return v;
+}
+fn heightAt(wx: f32, wz: f32) -> f32 {
+  let base = sampleAt(wx, wz).r;
+  if (base <= 0.0) { return 0.0; }
+  let detail = (fbm(vec2<f32>(wx, wz) * 0.055) - 0.5) * 260.0 + (fbm(vec2<f32>(wx, wz) * 0.22) - 0.5) * 70.0;
+  return max(base + detail * clamp(base / 500.0, 0.15, 1.0), 0.0) * 0.012;
+}
 @fragment fn fs(in: VSOut) -> @location(0) vec4<f32> {
   let cp = cos(u.pitch); let sp = sin(u.pitch);
   let cy = cos(u.yaw); let sy = sin(u.yaw);
@@ -51,7 +66,11 @@ fn heightAt(wx: f32, wz: f32) -> f32 { return max(sampleAt(wx, wz).r, 0.0) * 0.0
       let d = clamp(-s.r / 800.0, 0.0, 1.0);
       base = mix(vec3<f32>(0.10, 0.45, 0.55), vec3<f32>(0.01, 0.10, 0.28), d);
     } else {
-      base = mix(vec3<f32>(0.76, 0.66, 0.42), vec3<f32>(0.10, 0.42, 0.18), clamp(s.g, 0.0, 1.0));
+      let veg = fbm(p.xz * 0.35);
+      base = mix(vec3<f32>(0.78, 0.68, 0.40), vec3<f32>(0.36, 0.52, 0.20), clamp(s.g * 1.4, 0.0, 1.0));
+      base = mix(base, vec3<f32>(0.05, 0.32, 0.14), clamp((s.g - 0.55) * 2.2, 0.0, 1.0));
+      base = mix(base, vec3<f32>(0.62, 0.58, 0.34), clamp((alt - 900.0) / 900.0, 0.0, 0.7));
+      base *= 0.88 + 0.24 * veg;
       base = mix(base, vec3<f32>(0.45, 0.38, 0.30), clamp((alt - 1800.0) / 1400.0, 0.0, 1.0));
       base = mix(base, vec3<f32>(0.95, 0.97, 1.0), clamp((alt - 3400.0) / 700.0, 0.0, 1.0));
       base = mix(base, vec3<f32>(0.15, 0.45, 0.75), clamp(s.b, 0.0, 0.85));

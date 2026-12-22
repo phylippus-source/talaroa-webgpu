@@ -28,7 +28,7 @@ function generateWorld(cfg = GEO) {
             d += bay(u, v, -390, 20, 90, 75, 0.28) + bay(u, v, 125, -215, 85, 60, 0.24) + bay(u, v, 480, -5, 80, 70, 0.26) - bay(u, v, 190, 255, 90, 45, 0.28);
 
             S = smoothstep(1.30, 0.90, d);
-            alt = -850 + 1000 * S;
+            alt = -735 + 1000 * S;
 
             if (alt > 0) {
                 alt += (fbm2(u * 0.02, v * 0.02, 5, cfg.seed + 3) - 0.5) * 500;
