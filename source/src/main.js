@@ -18,7 +18,7 @@ function initGL(note) {
   uniform mat4 mvp; out vec3 vcol; out float vdist; out vec3 vpos;
   void main(){ vcol=col; vpos=pos; vec4 p=mvp*vec4(pos,1.0); vdist=p.w; gl_Position=p; }`;
   const fs = `#version 300 es
-  precision highp float; in vec3 vcol; in float vdist; in vec3 vpos; uniform sampler2D detail; out vec4 o;
+  precision highp float; in vec3 vcol; in float vdist; in vec3 vpos; uniform sampler2D detail; uniform float time; out vec4 o;
   float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -27,7 +27,9 @@ function initGL(note) {
     float det=texture(detail,vpos.xz*0.004).r*0.45+texture(detail,vpos.xz*0.03).g*0.35+texture(detail,vpos.xz*0.22).b*0.2;
     vec3 col=vcol*(0.82+0.36*det);
     if(vcol.b>vcol.r+0.12 && vcol.b>vcol.g){
-      float glint=pow(noise(vpos.xz*2.2+vec2(gl_FragCoord.x*0.0)),6.0);
+      float glint=pow(noise(vpos.xz*2.2+vec2(time*0.7,time*0.4)),6.0);
+      float foam=smoothstep(0.75,0.95,noise(vpos.xz*1.4+vec2(time*0.9,0.0)));
+      col=mix(col,vec3(0.95,0.98,1.0),foam*0.35);
       col+=vec3(0.35,0.45,0.5)*glint;
     }
     float fog=1.0-exp(-vdist*0.00035);
@@ -307,6 +309,7 @@ function initGL(note) {
     gl.uniformMatrix4fv(gl.getUniformLocation(terrainProg, 'mvp'), false, m);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, detailTex);
     gl.uniform1i(gl.getUniformLocation(terrainProg, 'detail'), 1);
+    gl.uniform1f(gl.getUniformLocation(terrainProg, 'time'), now / 1000);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
