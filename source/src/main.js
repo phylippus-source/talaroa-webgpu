@@ -1,6 +1,6 @@
-const canvas = document.getElementById('c');
+const canvas = document.getElementById('canvas');
 const hud = document.getElementById('hud');
-const errBox = document.getElementById('err');
+const errBox = document.getElementById('error');
 let centerX = 0, centerZ = 0, scaleKm = 430;
 let dragging = false, lastX = 0, lastY = 0;
 
