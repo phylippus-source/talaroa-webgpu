@@ -11,10 +11,10 @@ function showError(msg) {
 function draw2D(world, note) {
   hud.textContent = note;
   const ctx = canvas.getContext('2d');
-  const N = world.cfg.N;
+  const N = 512;
   const img = ctx.createImageData(N, N);
   for (let i = 0; i < N * N; i++) {
-    const alt = world.tMap[i * 4], moist = world.tMap[i * 4 + 1], river = world.tMap[i * 4 + 2];
+    const alt = tMapData[i * 4], moist = tMapData[i * 4 + 1], river = tMapData[i * 4 + 2];
     let r, g, b;
     if (alt < 0) { const d = Math.min(1, -alt / 800); r = 20 + 30 * (1 - d); g = 70 + 60 * (1 - d); b = 130 + 60 * (1 - d); }
     else if (alt > 3400) { r = 240; g = 245; b = 250; }
@@ -47,9 +47,9 @@ async function init() {
   const ctx = canvas.getContext('webgpu');
   const format = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: 'opaque' });
-  const N = world.cfg.N;
+  const N = 512;
   const tex = device.createTexture({ size: [N, N], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-  device.queue.writeTexture({ texture: tex }, world.tMapF16, { bytesPerRow: N * 8, rowsPerImage: N }, [N, N]);
+  device.queue.writeTexture({ texture: tex }, tMapF16, { bytesPerRow: N * 8, rowsPerImage: N }, [N, N]);
   const uniform = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const module = device.createShaderModule({ code: shaders.W_MAIN });
   const info = await module.getCompilationInfo();
