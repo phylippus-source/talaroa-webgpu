@@ -276,7 +276,7 @@ function initGL(note) {
     lastX = e.clientX; lastY = e.clientY;
   };
   canvas.onwheel = e => { e.preventDefault(); distTarget = clamp(distTarget * Math.exp(e.deltaY * 0.001), 170, 1400); };
-  window.__cameraDist = v => { distTarget = v; };
+  window.__cameraDist = v => { distTarget = v; }; window.__getDist = () => distTarget;
   const keys = {};
   const keyName = e => e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
   addEventListener('keydown', e => { keys[keyName(e)] = true; if (['arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())) e.preventDefault(); });
@@ -487,21 +487,23 @@ if (joyEl) {
   joyEl.addEventListener('pointerdown', e => { e.preventDefault(); joyEl.setPointerCapture(e.pointerId); setJoy(e); }, { passive: false });
   joyEl.addEventListener('pointermove', e => { e.preventDefault(); setJoy(e); }, { passive: false });
   joyEl.addEventListener('pointerup', () => window.__joy = null);
+  joyEl.addEventListener('pointercancel', () => window.__joy = null);
   const upEl = document.getElementById('up'), downEl = document.getElementById('down');
   if (upEl) { upEl.addEventListener('pointerdown', e => { e.preventDefault(); window.__joyUp = true; }, { passive: false });
     upEl.addEventListener('pointerup', () => window.__joyUp = false); }
   if (downEl) { downEl.addEventListener('pointerdown', e => { e.preventDefault(); window.__joyDown = true; }, { passive: false });
     downEl.addEventListener('pointerup', () => window.__joyDown = false); }
 }
-let pinchDist = 0;
+let pinchStart = 0, pinchCamStart = 0;
 canvas.addEventListener('touchmove', e => {
   if (e.touches.length === 2) {
     e.preventDefault();
     const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-    if (pinchDist && window.__cameraDist) window.__cameraDist(clamp(950 * pinchDist / d, 60, 1600));
-    pinchDist = d;
+    if (!pinchStart) { pinchStart = d; pinchCamStart = window.__getDist ? window.__getDist() : 950; }
+    else if (window.__cameraDist) window.__cameraDist(clamp(pinchCamStart * pinchStart / d, 170, 1400));
   }
 }, { passive: false });
-canvas.addEventListener('touchend', () => pinchDist = 0);
+canvas.addEventListener('touchend', () => pinchStart = 0);
+canvas.addEventListener('touchcancel', () => pinchStart = 0);
 
 init().catch(e => showError(e.message || String(e)));
