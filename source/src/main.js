@@ -261,11 +261,120 @@ function initGL(note) {
   requestAnimationFrame(frame);
 }
 
+
+async function initGPU() {
+  if (!navigator.gpu) return false;
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) return false;
+  const device = await adapter.requestDevice();
+  const ctx = canvas.getContext('webgpu');
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({ device, format, alphaMode: 'opaque' });
+  const G = 256, verts = [], idx = [];
+  for (let z = 0; z <= G; z++) for (let x = 0; x <= G; x++) {
+    const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512));
+    const i = (gz * 512 + gx) * 4, alt = tMapData[i], moist = tMapData[i + 1], river = tMapData[i + 2];
+    let c = alt < 0 ? [0.05, 0.30, 0.52] : alt > 3400 ? [0.95, 0.97, 1] : alt > 2200 ? [0.32, 0.28, 0.24]
+      : [0.16 + 0.25 * (1 - moist), 0.38 + 0.18 * moist, 0.16];
+    if (river > 0.3 && alt >= 0) c = [0.12, 0.42, 0.72];
+    verts.push((x / G - 0.5) * 1000, Math.max(alt, -60) * 0.012, (z / G - 0.5) * 1000, c[0], c[1], c[2]);
+  }
+  for (let z = 0; z < G; z++) for (let x = 0; x < G; x++) {
+    const a = z * (G + 1) + x, b = a + 1, c2 = a + G + 1, d = c2 + 1;
+    idx.push(a, c2, b, b, c2, d);
+  }
+  const vb = device.createBuffer({ size: verts.length * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(vb, 0, new Float32Array(verts));
+  const ib = device.createBuffer({ size: idx.length * 4, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(ib, 0, new Uint32Array(idx));
+  const ub = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const module = device.createShaderModule({ code: `
+    struct U { mvp: mat4x4<f32> };
+    @group(0) @binding(0) var<uniform> u: U;
+    struct O { @builtin(position) p: vec4<f32>, @location(0) c: vec3<f32> };
+    @vertex fn vs(@location(0) pos: vec3<f32>, @location(1) col: vec3<f32>) -> O {
+      var o: O; o.p = u.mvp * vec4<f32>(pos, 1.0); o.c = col; return o;
+    }
+    @fragment fn fs(in: O) -> @location(0) vec4<f32> { return vec4<f32>(in.c, 1.0); }` });
+  const info = await module.getCompilationInfo();
+  const errs = info.messages.filter(m => m.type === 'error');
+  if (errs.length) throw new Error('WGSL: ' + errs.map(m => m.message).join(' | '));
+  const pipe = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module, entryPoint: 'vs', buffers: [{ arrayStride: 24, attributes: [
+      { shaderLocation: 0, offset: 0, format: 'float32x3' },
+      { shaderLocation: 1, offset: 12, format: 'float32x3' }] }] },
+    fragment: { module, entryPoint: 'fs', targets: [{ format }] },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' }
+  });
+  const bind = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ub } }] });
+  let depthTex = null, yaw = 0.78, pitch = 0.85, dist = 950;
+  canvas.onpointermove = e => { if (!dragging) return;
+    yaw -= (e.clientX - lastX) * 0.005; pitch = clamp(pitch + (e.clientY - lastY) * 0.005, 0.15, 1.45);
+    lastX = e.clientX; lastY = e.clientY; };
+  canvas.onwheel = e => { e.preventDefault(); dist = clamp(dist * Math.exp(e.deltaY * 0.001), 60, 1600); };
+  window.__cameraDist = v => { dist = v; };
+  const keys = {};
+  addEventListener('keydown', e => keys[e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase()] = true);
+  addEventListener('keyup', e => keys[e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase()] = false);
+  let lastT = 0;
+  function frame(now) {
+    const dt = Math.min(0.05, (now - lastT) / 1000 || 0); lastT = now;
+    const speed = (keys['shift'] ? 260 : 85) * dt;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    if (keys['w']) { centerX += fx * speed; centerZ += fz * speed; }
+    if (keys['s']) { centerX -= fx * speed; centerZ -= fz * speed; }
+    if (keys['a']) { centerX -= rx * speed; centerZ -= rz * speed; }
+    if (keys['d']) { centerX += rx * speed; centerZ += rz * speed; }
+    if (keys['e']) dist = clamp(dist - speed * 1.6, 60, 1600);
+    if (keys['q']) dist = clamp(dist + speed * 1.6, 60, 1600);
+    centerX = clamp(centerX, -520, 520); centerZ = clamp(centerZ, -520, 520);
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const w = Math.floor(innerWidth * dpr), h = Math.floor(innerHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; depthTex = null; }
+    if (!depthTex) depthTex = device.createTexture({ size: [w, h], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const cam = [centerX + dist * cp * Math.sin(yaw), dist * sp, centerZ + dist * cp * Math.cos(yaw)];
+    let fwd = [centerX - cam[0], -cam[1], centerZ - cam[2]];
+    const fl = Math.hypot(...fwd); fwd = fwd.map(v => v / fl);
+    let right = [-fwd[2], 0, fwd[0]];
+    const rl = Math.hypot(...right) || 1; right = right.map(v => v / rl);
+    const up = [right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]];
+    const view = [right[0], up[0], -fwd[0], 0, right[1], up[1], -fwd[1], 0, right[2], up[2], -fwd[2], 0,
+      -(right[0] * cam[0] + right[1] * cam[1] + right[2] * cam[2]),
+      -(up[0] * cam[0] + up[1] * cam[1] + up[2] * cam[2]),
+      fwd[0] * cam[0] + fwd[1] * cam[1] + fwd[2] * cam[2], 1];
+    const f = 1 / Math.tan(0.42), near = 1, far = 6000;
+    const proj = [f / (w / h), 0, 0, 0, 0, f, 0, 0, 0, 0, far / (near - far), -1, 0, 0, far * near / (near - far), 0];
+    const out = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+      let sm = 0; for (let k = 0; k < 4; k++) sm += proj[k * 4 + r] * view[c * 4 + k];
+      out[c * 4 + r] = sm;
+    }
+    device.queue.writeBuffer(ub, 0, out);
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginRenderPass({
+      colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear',
+        clearValue: { r: 0.35, g: 0.58, b: 0.86, a: 1 }, storeOp: 'store' }],
+      depthStencilAttachment: { view: depthTex.createView(), depthLoadOp: 'clear', depthClearValue: 1, depthStoreOp: 'store' }
+    });
+    pass.setPipeline(pipe); pass.setBindGroup(0, bind);
+    pass.setVertexBuffer(0, vb); pass.setIndexBuffer(ib, 'uint32');
+    pass.drawIndexed(idx.length); pass.end();
+    device.queue.submit([enc.finish()]);
+    requestAnimationFrame(frame);
+  }
+  hud.textContent = 'Talaroa WebGPU — arrastar olha · WASD voa · E/Q sobe/desce · Shift rápido · M som';
+  requestAnimationFrame(frame);
+  return true;
+}
+
 async function init() {
   hud.textContent = 'Gerando a ilha…';
   await new Promise(r => setTimeout(r, 30));
   generateWorld();
-  initGL('Talaroa 3D');
+  if (!(await initGPU().catch(() => false))) initGL('Talaroa 3D');
 }
 
 canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
