@@ -8,6 +8,58 @@ const errBox = document.getElementById('error');
 // ready=false até o initGL montar a cena: comando externo de distancia
 // (pinça, teclas 0/1-8) antes disso é ignorado, como era sem __cameraDist.
 
+// Vistas de referência TEMPORÁRIAS (22/12/2026): foco na fatia vertical
+// Kuralis + várzea — 6 vistas da fatia (teclas 1-6) + Monte Kura (7) e
+// vista geral (8, também tecla 0) pra curiosidade. REF_SITES (cânone, em
+// world.js) fica intacto: pluma e casas leem dele. Centros derivados de
+// REF_SITES, sem copiar coordenada canônica. Reverter = apagar este bloco
+// e restaurar teclado/botões/ativo p/ REF_SITES (originais no ORGANIZACAO.md).
+// Sem rio/foz perto de Kuralis (river=0 num raio de 50 km da vila): a
+// vista 4 é praia/costa, substituta honesta. Nomes são rótulos temporários
+// de referência, não topônimos canonizados.
+// VISTAS_FOCO_INICIO
+const VISTAS_FOCO = [
+  { grupo:'kuralis', name:'Chegada do mar', role:'costa, vila e serra da fatia',
+    wx: REF_SITES[4].wx + 10, wz: REF_SITES[4].wz + 14, dist:640, yaw:0.78, pitch:0.46,
+    icone:'M2 16c3-3 5 3 8 0s5 3 8 0l4 0M2 21c3-3 5 3 8 0s5 3 8 0l4 0M17 3a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7' },
+  { grupo:'kuralis', name:'Vila de Kuralis', role:'casas e mata de perto',
+    wx: REF_SITES[4].wx + 10, wz: REF_SITES[4].wz + 14, dist:170, yaw:-0.78, pitch:0.32,
+    icone:'M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6' },
+  { grupo:'kuralis', name:'Várzea alta', role:'pé da serra, luz de frente',
+    wx: REF_SITES[4].wx - 11, wz: REF_SITES[4].wz - 10, dist:420, yaw:-2.36, pitch:0.55,
+    icone:'M2 20l7-12 4 6 3-4 6 10z' },
+  { grupo:'kuralis', name:'Praia de Kuralis', role:'ao longo da costa',
+    wx: REF_SITES[4].wx + 39, wz: REF_SITES[4].wz + 79, dist:260, yaw:2.36, pitch:0.34,
+    icone:'M12 3a8 8 0 0 1 8 8H4a8 8 0 0 1 8-8M12 11v7a3 3 0 0 0 6 0' },
+  { grupo:'kuralis', name:'Sobrevoo da várzea', role:'rasante ao longo da costa',
+    wx: REF_SITES[4].wx + 17, wz: REF_SITES[4].wz + 9, dist:560, yaw:-0.78, pitch:0.28,
+    icone:'M3 15c4-5 8-5 9-1 1-4 5-4 9 1-4-1-7 0-9 3-2-3-5-4-9-3z' },
+  { grupo:'kuralis', name:'Contra a luz', role:'vila com a serra ao fundo',
+    wx: REF_SITES[4].wx + 10, wz: REF_SITES[4].wz + 14, dist:230, yaw:0.78, pitch:0.18,
+    icone:'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10M12 2v3M12 19v3M2 12h3M19 12h3M4 4l2 2M18 18l2 2M20 4l-2 2M6 18l-2 2' },
+  { grupo:'ilha', name:'Monte Kura', role:'vulcão e geleiras',
+    wx: REF_SITES[0].wx, wz: REF_SITES[0].wz, dist:420, yaw:0.78, pitch:0.42,
+    icone:'M3 20l6-11h6l6 11zM10 9l2 3 2-3M11 5c-1-1 1-2 0-3M15 5c-1-1 1-2 0-3' },
+  { grupo:'ilha', name:'Vista geral', role:'a ilha inteira',
+    wx: 0, wz: 0, dist:950, yaw:0.78, pitch:0.85,
+    icone:'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18' }
+];
+// Qual vista acende no HUD: centros de Kuralis se repetem/aproximam, então
+// raio sozinho acenderia várias. A última acionada vence se estiver perto;
+// senão a mais próxima a <15 km; longe de todas, nenhuma (-1).
+function indiceVistaAtiva(cx, cz, preferida) {
+  const perto = i => i >= 0 && i < VISTAS_FOCO.length &&
+    Math.hypot(cx - VISTAS_FOCO[i].wx, cz - VISTAS_FOCO[i].wz) < 15;
+  if (perto(preferida)) return preferida;
+  let melhor = -1, melhorD = 15;
+  VISTAS_FOCO.forEach((v, i) => {
+    const d = Math.hypot(cx - v.wx, cz - v.wz);
+    if (d < melhorD) { melhorD = d; melhor = i; }
+  });
+  return melhor;
+}
+// VISTAS_FOCO_FIM
+
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
   baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:45, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1500, sombraPassos:8, vento:0.3, casas:24 },
@@ -105,7 +157,7 @@ const S = {
   dragging: false, lastX: 0, lastY: 0, keys: {}, joy: null, joyUp: false, joyDown: false,
   pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null,
   audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
-  camPos: [0, 700, 0], qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qQuedas: 0
+  camPos: [0, 700, 0], vistaAtiva: 7, qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qQuedas: 0
 };
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
@@ -163,16 +215,26 @@ const rosaEl = hudEl('rosa'), pinoAltEl = hudEl('medidorPino'), pinoJoyEl = hudE
 let hudChave = '';
 function atualizarInstrumentos() {
   const jx = S.joy ? S.joy.x : 0, jy = S.joy ? S.joy.y : 0;
-  const chave = [S.yaw, S.dist, S.centerX, S.centerZ, jx, jy].map(v => v.toFixed(2)).join();
+  const chave = [S.yaw, S.pitch, S.dist, S.centerX, S.centerZ, jx, jy, S.vistaAtiva].map(v => v.toFixed(2)).join();
   if (chave === hudChave) return;
   hudChave = chave;
   if (rosaEl) rosaEl.setAttribute('transform', 'rotate(' + (S.yaw * 180 / Math.PI) + ')');
   if (pinoAltEl) pinoAltEl.style.bottom = (100 * Math.log(S.dist / 170) / Math.log(1400 / 170)) + '%';
   if (pinoJoyEl) pinoJoyEl.style.transform = 'translate(' + (jx * 32) + 'px,' + (jy * 32) + 'px)';
-  document.querySelectorAll('#sites button').forEach((b, i) => {
-    const alvo = i ? REF_SITES[i - 1] : { wx: 0, wz: 0 };
-    b.setAttribute('aria-pressed', Math.hypot(S.centerX - alvo.wx, S.centerZ - alvo.wz) < 15 ? 'true' : 'false');
-  });
+  const ativa = indiceVistaAtiva(S.centerX, S.centerZ, S.vistaAtiva);
+  document.querySelectorAll('#sites button').forEach((b, i) =>
+    b.setAttribute('aria-pressed', i === ativa ? 'true' : 'false'));
+}
+// Voa pra vista i de VISTAS_FOCO (tecla ou ícone). Centro/yaw/pitch saltam
+// (como o centro já saltava); dist suaviza pelo distTarget. Antes do
+// initGL (S.ready=false) a distância é ignorada, semântica atual das teclas.
+function irParaVista(i) {
+  const v = VISTAS_FOCO[i]; if (!v) return;
+  S.centerX = clamp(v.wx, -520, 520); S.centerZ = clamp(v.wz, -520, 520);
+  S.yaw = v.yaw; S.pitch = clamp(v.pitch, 0.15, 1.45);
+  if (S.ready) S.distTarget = clamp(v.dist, 170, 1400);
+  S.vistaAtiva = i;
+  hudMsg.textContent = v.name + ' — ' + v.role;
 }
 function pintarBotoesQualidade() {
   document.querySelectorAll('#qualidade button').forEach(b =>
@@ -1393,11 +1455,9 @@ const endCanvasPointer = e => {
 canvas.addEventListener('pointerup', endCanvasPointer);
 canvas.addEventListener('pointercancel', endCanvasPointer);
 addEventListener('keydown', e => {
-  if (e.key === '0') { S.centerX = 0; S.centerZ = 0; if (S.ready) S.distTarget = 950; hudMsg.textContent = 'Vista geral'; }
-  else if (e.key >= '1' && e.key <= '8') {
-    const site = REF_SITES[Number(e.key) - 1];
-    if (site) { S.centerX = site.wx; S.centerZ = site.wz; if (S.ready) S.distTarget = 240; hudMsg.textContent = site.name + ' — ' + site.role; }
-  } else if (e.key.toLowerCase() === 'm' && !S.audioOn) { S.audioOn = true;
+  if (e.key === '0') irParaVista(7); // 0 = alias da vista geral (tecla 8)
+  else if (e.key >= '1' && e.key <= '8') irParaVista(Number(e.key) - 1);
+  else if (e.key.toLowerCase() === 'm' && !S.audioOn) { S.audioOn = true;
     const AC = new (window.AudioContext || window.webkitAudioContext)();
     const len = AC.sampleRate * 3, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
     let last = 0;
@@ -1416,26 +1476,16 @@ addEventListener('keydown', e => {
 
 const sitesEl = document.getElementById('sites');
 if (sitesEl) {
-  const go = key => dispatchEvent(new KeyboardEvent('keydown', { key }));
-  // ícones na ordem: visão geral + os 8 REF_SITES
-  const ICONES = [
-    'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', // globo
-    'M3 20l6-11h6l6 11zM10 9l2 3 2-3M11 5c-1-1 1-2 0-3M15 5c-1-1 1-2 0-3', // vulcão
-    'M3 5h6l3 7-2 8M21 5h-6l-2 5 3 4-1 6', // fenda
-    'M2 19h20M4 19l3-9h10l3 9', // planalto
-    'M12 5a2 2 0 1 0 0-.1M12 7v14M8 11h8M4 14c1 9 15 9 16 0', // âncora
-    'M12 21V9M12 13C7 13 5 10 5 6c4 0 7 3 7 7M12 11c0-4 3-7 7-7 0 4-2 7-7 7', // várzea
-    'M12 21v-9M3 12c2-8 16-8 18 0zM4 21h16', // savana
-    'M2 15c3-3 5 3 8 0s5 3 8 0l4 0M2 20c3-3 5 3 8 0s5 3 8 0l4 0M17 7a3 3 0 1 0 0-.1', // enseada
-    'M12 2v8M12 10l-8 11M12 10v11M12 10l8 11' // delta
-  ];
-  ICONES.forEach((d, i) => {
+  // Ícones das vistas temporárias (1-6 Kuralis, 7 Monte Kura, 8 geral),
+  // com número visível: no toque não há hover p/ ler o title.
+  VISTAS_FOCO.forEach((v, i) => {
     const b = document.createElement('button'); b.className = 'placa';
-    b.title = i ? i + ' · ' + REF_SITES[i - 1].name : '0 · Vista geral';
+    b.title = (i + 1) + ' · ' + v.name + (i === 7 ? ' (0)' : '');
     b.setAttribute('aria-label', b.title);
-    b.setAttribute('aria-pressed', i ? 'false' : 'true');
-    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
-    b.addEventListener('click', () => go(String(i))); // click: arrastar a lista não dispara voo
+    b.setAttribute('aria-pressed', i === 7 ? 'true' : 'false');
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + v.icone + '"/></svg>' +
+      '<span class="num" aria-hidden="true">' + (i + 1) + '</span>';
+    b.addEventListener('click', () => irParaVista(i)); // click: arrastar a lista não dispara voo
     sitesEl.appendChild(b);
   });
 }

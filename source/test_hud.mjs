@@ -19,9 +19,10 @@ ok('template: sítios visíveis no PC (pointer:fine só esconde joystick/setas)'
   /@media \(pointer:fine\) \{ #joystick,#up,#down \{ display:none/.test(tpl));
 ok('main: atualizarInstrumentos definida e chamada no frame',
   main.includes('function atualizarInstrumentos()') && main.includes('atualizarInstrumentos();'));
-ok('main: 9 ícones de sítio com aria-label e click (não pointerdown)',
-  (main.match(/\/\/ (globo|vulcão|fenda|planalto|âncora|várzea|savana|enseada|delta)/g) || []).length === 9 &&
-  main.includes("addEventListener('click', () => go(String(i)))"));
+ok('main: 8 vistas temporárias com ícone, número visível, aria-label e click (não pointerdown)',
+  main.includes('VISTAS_FOCO.forEach') && main.includes('class="num"') &&
+  main.includes("addEventListener('click', () => irParaVista(i))") &&
+  tpl.includes('#sites .num'));
 ok('main: H alterna classe sem-hud (não display inline)',
   main.includes("classList.toggle('sem-hud')"));
 ok('main: correções auditoria 2 intactas (saldo, URL, aba oculta, 2º degrau)',

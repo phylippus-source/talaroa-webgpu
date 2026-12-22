@@ -23,7 +23,8 @@
     #qualidade button { min-width:58px; height:44px; padding:0 8px; border:none; border-radius:20px; background:transparent; color:var(--pergaminho); font:13px Georgia,serif; touch-action:none; cursor:pointer; }
     #qualidade button[aria-pressed="true"] { background:var(--latao); color:#1b2a33; font-weight:bold; }
     #sites { position:absolute; z-index:10; right:calc(14px + env(safe-area-inset-right)); top:calc(72px + env(safe-area-inset-top)); max-height:calc(100dvh - 190px); display:grid; grid-auto-flow:row; gap:8px; overflow-y:auto; padding:5px; scrollbar-width:none; }
-    #sites button { width:44px; height:44px; padding:10px; box-sizing:border-box; border-radius:50%; color:var(--latao); touch-action:pan-y; cursor:pointer; }
+    #sites button { width:44px; height:44px; padding:10px; box-sizing:border-box; border-radius:50%; color:var(--latao); touch-action:pan-y; cursor:pointer; position:relative; }
+    #sites .num { position:absolute; right:1px; bottom:0; font:bold 10px monospace; color:var(--latao); pointer-events:none; }
     #sites button[aria-pressed="true"] { background:var(--latao); color:#1b2a33; }
     svg { display:block; width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
     #bussola { position:absolute; z-index:9; right:calc(16px + env(safe-area-inset-right)); bottom:calc(16px + env(safe-area-inset-bottom)); width:76px; height:76px; border-radius:50%; pointer-events:none; }
@@ -46,7 +47,7 @@
 <body>
     <canvas id="canvas"></canvas>
     <div id="hud" class="placa"><b>TALAROA</b><span id="hudText"></span> <span id="fps">· — FPS</span><span id="qAviso" aria-live="polite"></span>
-        <div id="teclas">Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voar · <kbd>E</kbd><kbd>Q</kbd> altura · <kbd>Shift</kbd> rápido · <kbd>M</kbd> som · <kbd>H</kbd> ocultar</div></div>
+        <div id="teclas">Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voar · <kbd>E</kbd><kbd>Q</kbd> altura · <kbd>Shift</kbd> rápido · <kbd>1</kbd>–<kbd>8</kbd> vistas · <kbd>0</kbd> geral · <kbd>M</kbd> som · <kbd>H</kbd> ocultar</div></div>
     <div id="qualidade" class="placa" role="group" aria-label="Qualidade gráfica"></div>
     <div id="sites"></div>
     <div id="bussola" class="placa" aria-hidden="true"><svg viewBox="-40 -40 80 80"><circle r="31" stroke="#8a6a32"/><g id="rosa"><path d="M0-22 6 0H-6Z" fill="#c8503c" stroke="none"/><path d="M0 22 6 0H-6Z" fill="#f3e6c4" stroke="none"/><text y="-25" text-anchor="middle">N</text></g><circle r="3" fill="#d9b36a"/></svg></div>

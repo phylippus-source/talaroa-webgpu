@@ -52,6 +52,7 @@ talaroa-webgpu/
 │   ├── test_besiege.mjs    ← paleta/texturas (7 testes)
 │   ├── test_hud.mjs        ← HUD atlas (10 testes)
 │   ├── test_lod.mjs        ← LOD/impostores (8 testes)
+│   ├── test_vistas.mjs     ← vistas temporárias de foco (10 testes)
 │   ├── package.json / package-lock.json
 │   └── node_modules/   ← só esbuild (não versionar)
 ├── .gitignore
@@ -67,7 +68,7 @@ preserva esses dois caminhos.
 - **Um arquivo publicado, zero asset externo.** O jogo inteiro é o
   `index.html` gerado (~54 KB); textura, som e mundo nascem de código.
 - **Fonte separada do build.** Edita-se `source/`, o build gera a raiz.
-- **Testes por assunto**, 75 no total, rodando sobre o código real.
+- **Testes por assunto**, 85 no total, rodando sobre o código real.
 - **Atlas isolado** em pasta própria, sem misturar com o jogo.
 
 ## O que precisa de intervenção
@@ -350,3 +351,34 @@ testes; suíte total 75).
 Risco visual conhecido (só o olho no Moto G52 prova): vista geral com copa
 em disco e floresta mais rala pode ler como "ilha careca" se a mata assada
 não segurar; pluma mais rala de longe no Baixo.
+
+
+## Vistas temporárias de foco — Kuralis + várzea (22/12/2026)
+
+A pedido do autor, foco temporário na fatia vertical Kuralis + várzea
+(realismo, câmera, iluminação, névoa, rebatimento assado — luz simulada uma
+vez e decorada — antes de espalhar o acabamento pela ilha). As teclas/ícones
+1–8 deixam de ser os 8 sítios e viram `VISTAS_FOCO` em `source/src/main.js`
+(bloco entre sentinelas, provado por `source/test_vistas.mjs`, 10 testes;
+suíte total 85). `REF_SITES` em `world.js` fica **intacto** (pluma e casas
+leem dele); centros das vistas são derivados dele. Ícones ganharam número
+visível (no toque não há hover). Tecla 0 segue vista geral (alias da 8).
+
+| Tecla | Vista | dist/yaw/pitch | Pra julgar |
+|---|---|---|---|
+| 1 | Chegada do mar | 640 / 0,78 / 0,46 | fatia inteira: costa, vila, serra; névoa e LOD em transição |
+| 2 | Vila de Kuralis | 170 / −0,78 / 0,32 | casas e mata de perto (close de diorama, não rua: dist mín. 170) |
+| 3 | Várzea alta | 420 / −2,36 / 0,55 | pé da serra, luz de frente, camadas até o mar |
+| 4 | Praia de Kuralis | 260 / 2,36 / 0,34 | costa e espuma — sem rio/foz perto de Kuralis, substituta honesta |
+| 5 | Sobrevoo da várzea | 560 / −0,78 / 0,28 | rasante longitudinal, gradiente de LOD e névoa de fundo |
+| 6 | Contra a luz | 230 / 0,78 / 0,18 | encostas em sombra, sombra azulada, piso de rebatimento |
+| 7 | Monte Kura | 420 / 0,78 / 0,42 | resto da ilha: neve/rocha, pluma |
+| 8 (0) | Vista geral | 950 / 0,78 / 0,85 | resto da ilha: a ilha inteira |
+
+Nomes das vistas 1–6 são rótulos temporários de referência, **não**
+topônimos canonizados. **Reversão:** apagar o bloco `VISTAS_FOCO` e
+restaurar teclado/botões/ativo para `REF_SITES` — vistas originais:
+1 Monte Kura, 2 Fenda de Mavakura, 3 Planalto Centralis, 4 Baías de
+Mandlav, 5 Várzea de Kuralis, 6 Savana de Suralis, 7 Enseada do Poente,
+8 Barra do Talavai (todas dist 240, yaw/pitch inalterados), 0 vista geral,
+ícones globo + 8 sítios sem número.
