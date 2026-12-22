@@ -39,8 +39,13 @@ function initGL(note) {
   layout(location=0) in vec3 pos; layout(location=1) in vec4 inst; layout(location=2) in vec3 icol;
   uniform mat4 mvp; uniform float time; out vec3 vcol; out float vdist;
   void main(){
-    vec3 p=pos*inst.w;
-    p.x+=sin(time*1.3+inst.x*0.05)*pos.y*0.12*inst.w;
+    float species=inst.w<0.0?floor(-inst.w/10.0):0.0;
+    float size=abs(inst.w)-species*10.0;
+    vec3 p=pos*size;
+    if(species>0.5 && species<1.5){ p.xz*=0.45; p.y*=1.9; }
+    else if(species>1.5 && species<2.5){ p.xz*=0.7; p.y*=1.35; }
+    else if(species>2.5){ p.xz*=1.5; p.y*=0.55; }
+    p.x+=sin(time*1.3+inst.x*0.05)*pos.y*0.12*size;
     p+=inst.xyz;
     vcol=icol; vec4 q=mvp*vec4(p,1.0); vdist=q.w; gl_Position=q;
   }`;
@@ -158,11 +163,12 @@ function initGL(note) {
     const alt = tMapData[i], moist = tMapData[i + 1];
     if (alt < 20 || alt > 1900 || moist < 0.32 || rnd() > moist) continue;
     const wx = (gx / 512 - 0.5) * 1000, wz = (gz / 512 - 0.5) * 1000;
-    let size, col;
-    if (alt < 120 && moist > 0.55) { size = 2.2 + rnd(); col = [0.10, 0.48, 0.22]; }
-    else if (alt > 1300) { size = 1.6 + rnd() * 0.8; col = [0.05, 0.26, 0.18]; }
-    else if (moist < 0.48) { size = 0.7 + rnd() * 0.5; col = [0.32, 0.42, 0.14]; }
-    else { size = 1.3 + rnd() * 1.2; col = [0.04 + rnd() * 0.06, 0.34 + rnd() * 0.18, 0.12]; }
+    let size, col, species;
+    if (alt < 120 && moist > 0.55) { species = 1; size = 2.2 + rnd(); col = [0.10, 0.48, 0.22]; }
+    else if (alt > 1300) { species = 2; size = 1.6 + rnd() * 0.8; col = [0.05, 0.26, 0.18]; }
+    else if (moist < 0.48) { species = 3; size = 0.7 + rnd() * 0.5; col = [0.32, 0.42, 0.14]; }
+    else { species = 0; size = 1.3 + rnd() * 1.2; col = [0.04 + rnd() * 0.06, 0.34 + rnd() * 0.18, 0.12]; }
+    if (species > 0) size = -(species * 10 + size);
     inst.set([wx, alt * 0.012, wz, size], placed * 4);
     icol.set(col, placed * 3);
     placed++;
