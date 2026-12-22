@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Talaroa WebGPU</title>
+    <style>
+        body, html { margin: 0; padding: 0; overflow: hidden; }
+        #canvas { display: block; }
+        #hud { position: absolute; top: 10px; left: 10px; color: white; font-family: monospace; }
+        #hud.hidden { display: none; }
+        #joystick { position: absolute; bottom: 10px; left: 10px; width: 100px; height: 100px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
+        #up { position: absolute; bottom: 120px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
+        #down { position: absolute; bottom: 10px; left: 50px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="hud" class="hidden">
+        FPS: <span id="fps">0</span> / MS: <span id="ms">0</span><br>
+        Altitude: <span id="altitude">0</span> m<br>
+        Coordinates: <span id="coords">0, 0</span> km
+    </div>
+    <div id="joystick"></div>
+    <div id="up"></div>
+    <div id="down"></div>
+    <script type="module" src="src/main.js"></script>
+</body>
+</html>
