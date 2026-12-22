@@ -15,7 +15,7 @@ function hash2(ix, iy, seed = 0) {
   const s = seed | 1;
   ix = Math.imul(ix, 0x7F5A7329);
   iy = Math.imul(iy, 0x3BC6F1A3);
-  return ((Math.imul(ix ^ iy, 0x3F97094A) ^ s) / 4294967296);
+  return ((Math.imul(ix ^ iy, 0x3F97094A) ^ s) >>> 0) / 4294967296;
 }
 
 function noise2(x, y, seed = 0) {
@@ -55,33 +55,26 @@ function warp2(x, y, amp, freq, seed = 0) {
 }
 
 function f32ToF16(v) {
-  if (Number.isNaN(v) || !Number.isFinite(v)) return v < 0 ? 0 : 65535;
-  let x = Math.max(-65504, Math.min(65504, v));
-  const buf = new Float32Array(1), out = new Uint32Array(buf.buffer);
-  buf[0] = x;
-  const e = (out[0] >>> 23) & 255, m = out[0] & 0x7FFFFF;
-  if (e === 0) {
-    if (m === 0) return x === 0 ? 0 : 1;
-    x = (m / 8388608) * Math.pow(2, -126);
-  } else if (e === 255) {
-    return m === 0 ? (x < 0 ? 0 : 65535) : 65534;
-  } else {
-    x = (m / 8388608) * Math.pow(2, e - 127);
+  if (v !== v) return 0x7E00;
+  const f = new Float32Array(1), u = new Uint32Array(f.buffer);
+  f[0] = v;
+  const x = u[0], sign = (x >>> 16) & 0x8000, ex = (x >>> 23) & 0xFF;
+  let m = x & 0x7FFFFF, e = ex - 127 + 15;
+  if (ex === 255) return sign | 0x7C00 | (m ? 0x200 : 0);
+  if (e >= 31) return sign | 0x7C00;
+  if (e <= 0) {
+    if (e < -10) return sign;
+    m = (m | 0x800000) >> (1 - e);
+    return sign | ((m + 0x1000) >> 13);
   }
-  const s = x < 0 ? -1 : 1, exp = Math.floor(Math.log(Math.abs(x)) / Math.LN2);
-  if (exp < -10) return 0;
-  if (exp > 15) return s === 1 ? 65535 : 65534;
-  const e16 = exp + 10, frac = x * Math.pow(2, -e16);
-  return (s === -1 ? 0x8000 : 0) | Math.round(frac * 65535);
+  return sign | (e << 10) | ((m + 0x1000) >> 13);
 }
 
 function f16ToF32(h) {
-  const buf = new Float32Array(1), out = new Uint32Array(buf.buffer);
-  out[0] = h | 0;
-  const sign = h & 0x8000, exp = (h >>> 10) & 0x1F, frac = h & 0x3FF;
-  if (exp === 0) return frac ? (sign ? -0.0000582242546437491 : 0.0000582242546437491) * (frac / 1024) : (sign ? -0 : 0);
-  if (exp === 31) return frac ? NaN : (sign ? -Infinity : Infinity);
-  return (sign ? -1 : 1) * (1 + frac / 1024) * Math.pow(2, exp - 15);
+  const s = (h & 0x8000) ? -1 : 1, e = (h >>> 10) & 0x1F, m = h & 0x3FF;
+  if (e === 0) return s * m * Math.pow(2, -24);
+  if (e === 31) return m ? NaN : s * Infinity;
+  return s * (1 + m / 1024) * Math.pow(2, e - 15);
 }
 
 function vec3Norm(x, y, z) {
@@ -113,21 +106,26 @@ function mat4Mul(out, a, b) {
 }
 
 function mat4LookAt(out, ex, ey, ez, tx, ty, tz, ux = 0, uy = 1, uz = 0) {
-  const zx = [ex[0] - tx[0], ey[0] - ty[0], ez[0] - tz[0]];
-  const z = vec3Norm(zx[0], zx[1], zx[2]);
-  const xy = [ux[0] - tx[0], uy[0] - ty[0], uz[0] - tz[0]];
-  const x = vec3Norm(xy[0], xy[1], xy[2]);
-  const y = [zx[1] * x[2] - zx[2] * x[1], zx[2] * x[0] - zx[0] * x[2], zx[0] * x[1] - zx[1] * x[0]];
-  out[0] = x[0], out[1] = y[0], out[2] = z[0], out[3] = 0;
-  out[4] = x[1], out[5] = y[1], out[6] = z[1], out[7] = 0;
-  out[8] = x[2], out[9] = y[2], out[10] = z[2], out[11] = 0;
-  out[12] = -x[0] * tx[0] - y[0] * ty[0] - z[0] * tz[0], out[13] = -x[1] * tx[0] - y[1] * ty[0] - z[1] * tz[0], out[14] = -x[2] * tx[0] - y[2] * ty[0] - z[2] * tz[0], out[15] = 1;
+  let zx = ex - tx, zy = ey - ty, zz = ez - tz, l = Math.hypot(zx, zy, zz) || 1;
+  zx /= l; zy /= l; zz /= l;
+  let xx = uy * zz - uz * zy, xy = uz * zx - ux * zz, xz = ux * zy - uy * zx;
+  l = Math.hypot(xx, xy, xz) || 1;
+  xx /= l; xy /= l; xz /= l;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+  out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+  out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+  out[12] = -(xx * ex + xy * ey + xz * ez);
+  out[13] = -(yx * ex + yy * ey + yz * ez);
+  out[14] = -(zx * ex + zy * ey + zz * ez);
+  out[15] = 1;
+  return out;
 }
 
 function mat4ProjRevZ(out, fovYRad, aspect, near) {
-  const tanHalfFov = Math.tan(fovYRad / 2);
-  out[0] = 1 / (aspect * tanHalfFov), out[1] = 0, out[2] = 0, out[3] = 0;
-  out[4] = 0, out[5] = 1 / tanHalfFov, out[6] = 0, out[7] = 0;
-  out[8] = 0, out[9] = 0, out[10] = near, out[11] = -1;
-  out[12] = 0, out[13] = 0, out[14] = near, out[15] = 1;
+  const t = Math.tan(fovYRad / 2);
+  out.fill(0);
+  out[0] = 1 / (aspect * t); out[5] = 1 / t;
+  out[10] = 0; out[11] = -1; out[14] = near;
+  return out;
 }
