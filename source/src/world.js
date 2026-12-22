@@ -92,6 +92,14 @@ function generateWorld(cfg = GEO) {
             let sig = 2.5 + 6 * smoothstep(0, 520, u);
             let edge = smoothstep(-260, -240, u) * smoothstep(530, 500, u);
             let river = Math.exp(-(((v - vRift) / sig) ** 2)) * edge;
+            for (let t = 0; t < 7; t++) {
+                let u0 = -220 + t * 105;
+                let side = t % 2 === 0 ? 1 : -1;
+                let vTrib = vRift + side * Math.max(0, (u0 + 60 - u)) * 0.9 + 14 * Math.sin(u * 0.03 + t * 2.1);
+                let along = smoothstep(u0 - 190, u0 - 120, u) * smoothstep(u0 + 90, u0 + 30, u);
+                river = Math.max(river, Math.exp(-(((v - vTrib) / 2.2) ** 2)) * along * 0.85);
+            }
+            if (alt < 0) river = 0;
             tMapData[i + 2] = river;
 
             let cell = WORLD_KM / TMAP;
