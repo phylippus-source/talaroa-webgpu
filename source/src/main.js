@@ -1,98 +1,102 @@
-const canvas = document.getElementById('canvas');
+const canvas = document.getElementById('c');
 const hud = document.getElementById('hud');
-let centerX = 0, centerZ = 0, scaleKm = 900, yaw = 0.78, pitch = 1.32;
-function resize() {
-  const dpr = Math.min(devicePixelRatio || 1, LV > 1 ? 1.5 : 2);
-  canvas.width = Math.floor(innerWidth * dpr);
-  canvas.height = Math.floor(innerHeight * dpr);
-  canvas.style.width = innerWidth + 'px';
-  canvas.style.height = innerHeight + 'px';
-}
-addEventListener('resize', resize); resize();
+const errBox = document.getElementById('err');
+let centerX = 0, centerZ = 0, scaleKm = 430;
 let dragging = false, lastX = 0, lastY = 0;
-canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointermove', e => {
-  if (!dragging) return;
-  yaw -= (e.clientX - lastX) * 0.005;
-  pitch = clamp(pitch + (e.clientY - lastY) * 0.005, 0.12, 1.45);
-  lastX = e.clientX; lastY = e.clientY;
-});
-canvas.addEventListener('pointerup', () => dragging = false);
-addEventListener('wheel', e => { scaleKm = clamp(scaleKm * Math.exp(e.deltaY * 0.001), 60, 1600); }, { passive: true });
-addEventListener('keydown', e => {
-  if (e.key === '0') { centerX = 0; centerZ = 0; scaleKm = 900; yaw = 0.78; pitch = 1.32; }
-  const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= 8 && REF_SITES[n - 1]) { centerX = REF_SITES[n - 1].wx; centerZ = REF_SITES[n - 1].wz; scaleKm = 220; }
-  if (e.key === 'h' || e.key === 'H') hud.classList.toggle('hidden');
-});
-function fallback2d() {
-  generateWorld();
-  const c2 = canvas.getContext('2d');
-  const img = c2.createImageData(512, 512);
-  for (let i = 0; i < 512 * 512; i++) {
-    const alt = tMapData[i * 4], moist = tMapData[i * 4 + 1], river = tMapData[i * 4 + 2];
+
+function showError(msg) {
+  errBox.style.display = 'block';
+  errBox.textContent = 'Erro: ' + msg;
+}
+function draw2D(world, note) {
+  hud.textContent = note;
+  const ctx = canvas.getContext('2d');
+  const N = world.cfg.N;
+  const img = ctx.createImageData(N, N);
+  for (let i = 0; i < N * N; i++) {
+    const alt = world.tMap[i * 4], moist = world.tMap[i * 4 + 1], river = world.tMap[i * 4 + 2];
     let r, g, b;
-    if (alt < 0) { const d = Math.min(1, -alt / 800); r = 25 - 20 * d; g = 115 - 80 * d; b = 140 - 60 * d; }
-    else { r = 195 - 150 * moist; g = 170 - 60 * moist; b = 105 - 60 * moist; if (alt > 3400) { r = g = b = 245; } }
-    if (river > 0.5 && alt > 0) { r = 40; g = 115; b = 190; }
+    if (alt < 0) { const d = Math.min(1, -alt / 800); r = 20 + 30 * (1 - d); g = 70 + 60 * (1 - d); b = 130 + 60 * (1 - d); }
+    else if (alt > 3400) { r = 240; g = 245; b = 250; }
+    else if (river > 0.4) { r = 40; g = 110; b = 190; }
+    else { r = 200 - 150 * moist; g = 170 - 60 * moist; b = 100 - 60 * moist; }
     img.data[i * 4] = r; img.data[i * 4 + 1] = g; img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = 255;
   }
-  const off = document.createElement('canvas'); off.width = off.height = 512;
+  const off = document.createElement('canvas'); off.width = N; off.height = N;
   off.getContext('2d').putImageData(img, 0, 0);
-  const draw = () => { c2.imageSmoothingEnabled = true; c2.fillStyle = '#06283d'; c2.fillRect(0, 0, canvas.width, canvas.height);
-    const s = Math.min(canvas.width, canvas.height) / 512 * (520 / scaleKm);
-    c2.drawImage(off, canvas.width / 2 - (256 + centerX / 1000 * 512) * s, canvas.height / 2 - (256 + centerZ / 1000 * 512) * s, 512 * s, 512 * s); };
-  draw(); setInterval(draw, 250);
-  hud.classList.remove('hidden'); hud.textContent = 'WebGPU indisponível — mapa 2D de reserva';
+  const draw = () => {
+    canvas.width = innerWidth; canvas.height = innerHeight;
+    const k = Math.max(canvas.width, canvas.height) / N * (430 / scaleKm);
+    ctx.imageSmoothingEnabled = true;
+    ctx.fillStyle = '#0a2a4a'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(off, canvas.width / 2 - (N / 2 + centerX / 1000 * N) * k, canvas.height / 2 - (N / 2 + centerZ / 1000 * N) * k, N * k, N * k);
+  };
+  draw(); addEventListener('resize', draw);
+  return draw;
 }
+
 async function init() {
-  hud.classList.remove('hidden'); hud.textContent = 'Gerando a ilha…';
+  hud.textContent = 'Gerando a ilha…';
   await new Promise(r => setTimeout(r, 30));
-  if (!navigator.gpu) { fallback2d(); return; }
+  const world = generateWorld();
+  if (!navigator.gpu) { draw2D(world, 'WebGPU indisponível — mapa 2D de reserva'); return; }
   const adapter = await navigator.gpu.requestAdapter();
-  if (!adapter) { fallback2d(); return; }
+  if (!adapter) { draw2D(world, 'Sem adaptador WebGPU — mapa 2D de reserva'); return; }
   const device = await adapter.requestDevice();
+  device.lost.then(info => showError('dispositivo perdido: ' + info.message));
   const ctx = canvas.getContext('webgpu');
   const format = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: 'opaque' });
-  generateWorld();
-  const tex = device.createTexture({ size: [512, 512], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-  device.queue.writeTexture({ texture: tex }, tMapF16, { bytesPerRow: 512 * 8, rowsPerImage: 512 }, [512, 512]);
-  const uni = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const N = world.cfg.N;
+  const tex = device.createTexture({ size: [N, N], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+  device.queue.writeTexture({ texture: tex }, world.tMapF16, { bytesPerRow: N * 8, rowsPerImage: N }, [N, N]);
+  const uniform = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const module = device.createShaderModule({ code: shaders.W_MAIN });
   const info = await module.getCompilationInfo();
   const errs = info.messages.filter(m => m.type === 'error');
-  if (errs.length) throw new Error('Shader: ' + errs.map(m => m.message).join(' | '));
+  if (errs.length) throw new Error('shader: ' + errs.map(m => m.message).join(' | '));
   const pipeline = device.createRenderPipeline({
     layout: 'auto',
     vertex: { module, entryPoint: 'vs' },
     fragment: { module, entryPoint: 'fs', targets: [{ format }] },
     primitive: { topology: 'triangle-list' }
   });
-  const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
-    { binding: 0, resource: { buffer: uni } },
-    { binding: 1, resource: tex.createView() }
-  ]});
+  const bind = device.createBindGroup({
+    layout: pipeline.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: tex.createView() }]
+  });
+  hud.textContent = 'Talaroa — arrastar move · roda aproxima · 1–8 sítios · 0 vista geral · H HUD';
   const data = new Float32Array(8);
-  let frames = 0, last = performance.now();
   function frame(now) {
-    data[0] = centerX; data[1] = centerZ; data[2] = scaleKm; data[3] = canvas.width / canvas.height; data[4] = yaw; data[5] = pitch; data[6] = now / 1000; data[7] = (matchMedia('(pointer: coarse)').matches || innerWidth < 760) ? 0.55 : 1.1;
-    device.queue.writeBuffer(uni, 0, data);
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const w = Math.floor(innerWidth * dpr), h = Math.floor(innerHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    data[0] = centerX; data[1] = centerZ; data[2] = scaleKm; data[3] = w / h; data[4] = now / 1000;
+    device.queue.writeBuffer(uniform, 0, data);
     const enc = device.createCommandEncoder();
-    const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', clearValue: { r: 0.02, g: 0.08, b: 0.16, a: 1 }, storeOp: 'store' }] });
+    const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', clearValue: { r: 0.02, g: 0.12, b: 0.32, a: 1 }, storeOp: 'store' }] });
     pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.draw(3); pass.end();
     device.queue.submit([enc.finish()]);
-    frames++;
-    if (now - last >= 1000) {
-      document.getElementById('fps').textContent = frames;
-      document.getElementById('ms').textContent = (1000 / Math.max(frames, 1)).toFixed(1);
-      document.getElementById('altitude').textContent = Math.round(scaleKm * 2);
-      document.getElementById('coords').textContent = Math.round(centerX) + ', ' + Math.round(centerZ);
-      frames = 0; last = now;
-    }
     requestAnimationFrame(frame);
   }
-  hud.classList.add('hidden');
   requestAnimationFrame(frame);
 }
-init().catch(e => { const el = document.getElementById('error'); el.style.display = 'block'; el.textContent = 'Falha ao iniciar: ' + e.message; });
+
+canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const k = 2 * scaleKm / innerHeight;
+  centerX -= (e.clientX - lastX) * k; centerZ -= (e.clientY - lastY) * k;
+  lastX = e.clientX; lastY = e.clientY;
+});
+canvas.addEventListener('pointerup', () => dragging = false);
+canvas.addEventListener('wheel', e => { e.preventDefault(); scaleKm = clamp(scaleKm * Math.exp(e.deltaY * 0.001), 25, 700); }, { passive: false });
+addEventListener('keydown', e => {
+  if (e.key === '0') { centerX = 0; centerZ = 0; scaleKm = 430; }
+  else if (e.key >= '1' && e.key <= '8') {
+    const site = REF_SITES[Number(e.key) - 1];
+    if (site) { centerX = site.wx; centerZ = site.wz; scaleKm = 90; hud.textContent = site.name; }
+  } else if (e.key.toLowerCase() === 'h') hud.style.display = hud.style.display === 'none' ? '' : 'none';
+});
+
+init().catch(e => showError(e.message || String(e)));
