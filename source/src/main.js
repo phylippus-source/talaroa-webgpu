@@ -8,11 +8,47 @@ const errBox = document.getElementById('error');
 // câmera/entrada. Tudo que outra frente precise ler ou comandar mora aqui.
 // ready=false até o initGL montar a cena: comando externo de distancia
 // (pinça, teclas 0/1-8) antes disso é ignorado, como era sem __cameraDist.
+
+// Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
+const QUAL = {
+  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:45, patch:32, patchDist:380, lodPiso:0.15, sombraPassos:8, vento:0.3, casas:24 },
+  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, sombraPassos:16, vento:0.7, casas:48 },
+  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, sombraPassos:24, vento:1.0, casas:80 }
+};
+const QORDEM = { baixo:0, medio:1, alto:2 };
+const QKEY = 'talaroa:qualidade:v1';
+function detectarQualidade() {
+  const toque = matchMedia('(pointer: coarse)').matches;
+  const mem = navigator.deviceMemory, cores = navigator.hardwareConcurrency || 0;
+  if (toque) return mem >= 8 ? 'medio' : 'baixo';
+  if ((mem >= 8 && cores >= 8) || (mem == null && cores >= 12)) return 'alto';
+  if ((cores >= 4 && (mem == null || mem >= 4)) || mem >= 8) return 'medio';
+  return 'baixo';
+}
+function lerQualidadeSalva() {
+  try { const v = JSON.parse(localStorage.getItem(QKEY)); return v && typeof v === 'object' ? v : {}; }
+  catch (_) { return {}; }
+}
+function salvarQualidade(patch) {
+  try { localStorage.setItem(QKEY, JSON.stringify({ ...lerQualidadeSalva(), ...patch })); } catch (_) {}
+}
+function qualidadeInicial() {
+  const url = new URLSearchParams(location.search).get('qualidade');
+  if (url in QORDEM) return url;
+  const salvo = lerQualidadeSalva();
+  const valido = v => v in QORDEM ? v : null;
+  let teto = valido(salvo.tetoAuto);
+  if (teto && Date.now() - (salvo.ts || 0) > 30 * 864e5) teto = null;
+  const base = valido(salvo.manual) || detectarQualidade();
+  return teto && QORDEM[teto] < QORDEM[base] ? teto : base;
+}
+
 const S = {
   centerX: 0, centerZ: 0, yaw: 0.78, pitch: 0.85, dist: 950, distTarget: 950, ready: false,
   dragging: false, lastX: 0, lastY: 0, keys: {}, joy: null, joyUp: false, joyDown: false,
   pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null,
-  audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0
+  audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
+  camPos: [0, 700, 0], qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qGracaAte: 0, qCooldownAte: 0, qAvisoAte: 0
 };
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
@@ -21,35 +57,562 @@ function updateFps(now) {
   S.fpsFrames++;
   const elapsed = now - S.fpsWindowStart;
   if (elapsed >= 333) {
-    if (elapsed < 2000) { // janela maior = aba oculta/pausa: descarta, não exibe FPS falso
-      S.fps = Math.round(S.fpsFrames * 1000 / elapsed);
-      if (fpsEl) fpsEl.textContent = '· ' + S.fps + ' FPS';
-    }
+    S.fps = Math.round(S.fpsFrames * 1000 / elapsed);
+    if (fpsEl) fpsEl.textContent = '· ' + S.fps + ' FPS · ' + QUAL[S.qualidade].rotulo;
+    if (elapsed < 2000) avaliarQueda(now); // janela longa = aba oculta: exibe, mas não julga
     S.fpsFrames = 0; S.fpsWindowStart = now;
   }
 }
 
+function aplicarQualidade(nivel, origem) {
+  S.qualidade = nivel; pintarBotoesQualidade();
+  if (origem === 'manual') { salvarQualidade({ manual: nivel, tetoAuto: null, ts: 0 }); location.reload(); }
+}
+function avaliarQueda(now) {
+  if (!S.qGracaAte) S.qGracaAte = now + 5000;
+  if (S.qualidade === 'baixo' || now < S.qGracaAte || now < S.qCooldownAte || document.hidden) return;
+  if (S.fps < 15) S.qPessimos++; else S.qPessimos = 0;
+  if (S.fps < 28) S.qRuins++;
+  else if (S.fps >= 32) S.qRuins = 0;
+  else S.qRuins = Math.max(0, S.qRuins - 1);
+  if (S.qRuins >= 9 || S.qPessimos >= 3) {
+    const novo = S.qualidade === 'alto' ? 'medio' : 'baixo';
+    aplicarQualidade(novo, 'auto');
+    salvarQualidade({ tetoAuto: novo, ts: Date.now() });
+    S.qRuins = S.qPessimos = 0; S.qCooldownAte = now + 10000;
+    const av = document.getElementById('qAviso');
+    if (av) { av.textContent = ' · qualidade reduzida para ' + QUAL[novo].rotulo + ' (FPS baixo)'; S.qAvisoAte = now + 6000; }
+  }
+}
+function pintarBotoesQualidade() {
+  document.querySelectorAll('#qualidade button').forEach(b =>
+    b.setAttribute('aria-pressed', b.dataset.nivel === S.qualidade ? 'true' : 'false'));
+}
 function showError(msg) {
   errBox.style.display = 'block';
   errBox.textContent = 'Erro: ' + msg;
 }
+// Atlas procedural estilo Besiege (autoral, canvas na carga, sem imagem externa):
+// madeira c/ veios | pedra c/ junta / palha | telha, tiles 256 (Baixo) ou 512.
+// Origens UV: madeira (0,0.5) pedra (0.5,0.5) palha (0,0) telha (0.5,0).
+const { criarAtlasTexturas, ATLAS_TEXTURAS_UV, tamanhoAtlasTexturas, gerarCanvasAtlasTexturas } = (() => {
+  'use strict';
+
+  // Origem (canto inferior esquerdo em UV, já com o flip do upload) e tamanho
+  // de cada quadrante. madeira/pedra ficam em cima no canvas => v de 0.5 a 1.
+  const ATLAS_TEXTURAS_UV = {
+    madeira: { origem: [0, 0.5], tamanho: [0.5, 0.5] },
+    pedra:   { origem: [0.5, 0.5], tamanho: [0.5, 0.5] },
+    palha:   { origem: [0, 0], tamanho: [0.5, 0.5] },
+    telha:   { origem: [0.5, 0], tamanho: [0.5, 0.5] }
+  };
+
+  // Aceita 'baixo'|'medio'|'alto' (com ou sem acento), o objeto QUAL[nivel]
+  // (usa .rotulo) ou o tamanho do tile (256/512). Desconhecido cai no Baixo:
+  // na dúvida, protege o Moto G52.
+  function tamanhoTileAtlas(nivel) {
+    if (typeof nivel === 'number') return nivel >= 512 ? 512 : 256;
+    const nome = String((nivel && nivel.rotulo) || nivel || 'baixo')
+      .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return (nome === 'medio' || nome === 'alto') ? 512 : 256;
+  }
+  function tamanhoAtlasTexturas(nivel) { return tamanhoTileAtlas(nivel) * 2; }
+
+  // RNG determinístico (mulberry32): mesmo desenho a cada carga, sem
+  // Math.random. Semente própria por tile p/ os padrões não se repetirem
+  // entre materiais.
+  function rngSemeado(semente) {
+    let a = semente >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const faixa = (rnd, min, max) => min + rnd() * (max - min);
+  const escolher = (rnd, lista) => lista[Math.floor(rnd() * lista.length) % lista.length];
+
+  // Desenha a forma também nas cópias deslocadas de ±T que encostam no tile
+  // (o recorte do quadrante, feito em gerarCanvasAtlasTexturas, apara o
+  // resto). É isto que torna cada tile repetível sem emenda: o que sai por
+  // uma borda entra pela oposta, pixel a pixel. `desenhar` pinta em
+  // coordenadas do tile (0..T); cx/cy/raio só decidem quais cópias existem.
+  function comWrap(ctx, T, cx, cy, raio, desenhar) {
+    for (let dy = -T; dy <= T; dy += T) {
+      if (cy + dy + raio < 0 || cy + dy - raio > T) continue;
+      for (let dx = -T; dx <= T; dx += T) {
+        if (cx + dx + raio < 0 || cx + dx - raio > T) continue;
+        ctx.save();
+        ctx.translate(dx, dy);
+        desenhar();
+        ctx.restore();
+      }
+    }
+  }
+
+  // Mancha pintada: elipse chapada translúcida, o "pincel" do visual.
+  function mancha(ctx, T, rnd, cores, alfaMin, alfaMax, raioMin, raioMax) {
+    const cx = rnd() * T, cy = rnd() * T;
+    const rx = faixa(rnd, raioMin, raioMax), ry = rx * faixa(rnd, 0.45, 0.9);
+    const rot = rnd() * Math.PI, cor = escolher(rnd, cores);
+    ctx.globalAlpha = faixa(rnd, alfaMin, alfaMax);
+    ctx.fillStyle = cor;
+    comWrap(ctx, T, cx, cy, Math.max(rx, ry), () => {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // Salpico fino (grão de pedra/telha): pontinhos que quebram o chapado.
+  function salpicos(ctx, T, s, rnd, quantidade, cores, alfa) {
+    for (let i = 0; i < quantidade; i++) {
+      const cx = rnd() * T, cy = rnd() * T, r = faixa(rnd, 0.8, 2.2) * s;
+      ctx.globalAlpha = faixa(rnd, alfa * 0.4, alfa);
+      ctx.fillStyle = escolher(rnd, cores);
+      comWrap(ctx, T, cx, cy, r, () => {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, r, r * 0.7, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Linha ondulada vertical de ponta a ponta. O seno tem número inteiro de
+  // ciclos no tile, então x(y=0) === x(y=T) com a mesma inclinação: emenda
+  // vertical invisível. Estende um pouco além das bordas p/ a ponta do traço
+  // não deixar marca; o recorte apara.
+  function linhaVerticalOndulada(ctx, T, xBase, amp, ciclos, fase) {
+    const passo = T / 32, margem = T / 16;
+    ctx.beginPath();
+    for (let y = -margem; y <= T + margem; y += passo) {
+      const x = xBase + amp * Math.sin((y / T) * Math.PI * 2 * ciclos + fase);
+      if (y === -margem) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  // Idem na horizontal (junta de palha, veio deitado se um dia precisar).
+  function linhaHorizontalOndulada(ctx, T, yBase, amp, ciclos, fase) {
+    const passo = T / 32, margem = T / 16;
+    ctx.beginPath();
+    for (let x = -margem; x <= T + margem; x += passo) {
+      const y = yBase + amp * Math.sin((x / T) * Math.PI * 2 * ciclos + fase);
+      if (x === -margem) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  function retanguloArredondado(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  // --- Madeira: 4 tábuas verticais, veios ondulados, nós concêntricos. -----
+  function pintarMadeira(ctx, T, rnd) {
+    const s = T / 256; // escala do traço: mesma composição em 256 e 512
+    ctx.fillStyle = '#8f6238';
+    ctx.fillRect(0, 0, T, T);
+    const tabuas = 4, larg = T / tabuas;
+    const tons = ['#96683c', '#8a5c34', '#9c6f40', '#916339'];
+    for (let i = 0; i < tabuas; i++) { // tom próprio por tábua (4 divide o tile)
+      ctx.fillStyle = tons[i % tons.length];
+      ctx.fillRect(i * larg, 0, larg, T);
+    }
+    for (let i = 0; i < 22; i++)
+      mancha(ctx, T, rnd, ['#7c5029', '#a57647', '#6f4623'], 0.08, 0.16, 18 * s, 52 * s);
+    // Veios: linhas verticais onduladas dentro de cada tábua.
+    for (let i = 0; i < tabuas; i++) {
+      for (let j = 0; j < 15; j++) {
+        const x = i * larg + faixa(rnd, 0.06, 0.94) * larg;
+        const escuro = rnd() < 0.72;
+        ctx.strokeStyle = escuro ? '#6b4423' : '#b98a56';
+        ctx.globalAlpha = faixa(rnd, 0.18, 0.42);
+        ctx.lineWidth = faixa(rnd, 0.9, 2.4) * s;
+        const amp = faixa(rnd, 1.5, 4.5) * s, ciclos = 1 + Math.floor(rnd() * 3);
+        const fase = rnd() * Math.PI * 2;
+        comWrap(ctx, T, x, T / 2, amp + ctx.lineWidth, () =>
+          linhaVerticalOndulada(ctx, T, x, amp, ciclos, fase));
+      }
+      // Uma faixa larga e suave por tábua (variação de veio grosso).
+      const x = i * larg + faixa(rnd, 0.25, 0.75) * larg;
+      ctx.strokeStyle = '#77502c';
+      ctx.globalAlpha = 0.14;
+      ctx.lineWidth = faixa(rnd, 7, 13) * s;
+      const amp = faixa(rnd, 2, 5) * s, fase = rnd() * Math.PI * 2;
+      comWrap(ctx, T, x, T / 2, amp + ctx.lineWidth, () =>
+        linhaVerticalOndulada(ctx, T, x, amp, 1, fase));
+    }
+    ctx.globalAlpha = 1;
+    // Nós: anéis elípticos em volta de um centro escuro.
+    for (let i = 0; i < 3; i++) {
+      const cx = (Math.floor(rnd() * tabuas) + faixa(rnd, 0.3, 0.7)) * larg;
+      const cy = rnd() * T, rx = faixa(rnd, 5, 9) * s, ry = rx * faixa(rnd, 1.4, 1.9);
+      comWrap(ctx, T, cx, cy, ry * 2.2, () => {
+        for (let anel = 3; anel >= 1; anel--) {
+          ctx.strokeStyle = '#6b4423';
+          ctx.globalAlpha = 0.35;
+          ctx.lineWidth = 1.6 * s;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx * (0.55 + anel * 0.5), ry * (0.55 + anel * 0.5), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = '#4e3016';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx * 0.45, ry * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+    ctx.globalAlpha = 1;
+    // Poros: risquinhos verticais curtos.
+    for (let i = 0; i < 220; i++) {
+      const cx = rnd() * T, cy = rnd() * T, comp = faixa(rnd, 4, 11) * s;
+      const desvio = faixa(rnd, -1, 1) * s; // sorteado fora: cópias do wrap idênticas
+      ctx.strokeStyle = rnd() < 0.6 ? '#6f4623' : '#c49a68';
+      ctx.globalAlpha = faixa(rnd, 0.15, 0.35);
+      ctx.lineWidth = 1.1 * s;
+      comWrap(ctx, T, cx, cy, comp, () => {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - comp / 2);
+        ctx.lineTo(cx + desvio, cy + comp / 2);
+        ctx.stroke();
+      });
+    }
+    ctx.globalAlpha = 1;
+    // Junta das tábuas por cima de tudo: sulco escuro + fio de luz ao lado.
+    // Com wrap: a junta em x=0 também pinta a metade que cai em x=T.
+    for (let i = 0; i < tabuas; i++) {
+      const x = i * larg, fase = i * 1.7;
+      ctx.strokeStyle = '#54371c';
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 3 * s;
+      comWrap(ctx, T, x, T / 2, 4 * s, () =>
+        linhaVerticalOndulada(ctx, T, x, 1.2 * s, 2, fase));
+      ctx.strokeStyle = '#c49a68';
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 1.4 * s;
+      comWrap(ctx, T, x + 3.2 * s, T / 2, 4 * s, () =>
+        linhaVerticalOndulada(ctx, T, x + 3.2 * s, 1.2 * s, 2, fase));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // --- Pedra: blocos aparelhados com junta de argamassa escura. ------------
+  function pintarPedra(ctx, T, rnd) {
+    const s = T / 256;
+    ctx.fillStyle = '#4c4741'; // argamassa aparece nas juntas
+    ctx.fillRect(0, 0, T, T);
+    for (let i = 0; i < 16; i++)
+      mancha(ctx, T, rnd, ['#3f3b36', '#5a544c'], 0.10, 0.20, 14 * s, 44 * s);
+    const fileiras = 4, alt = T / fileiras, larg = T / 2, junta = 7 * s;
+    const tons = ['#8d8a82', '#7f7d76', '#98938a', '#86817a', '#918c80'];
+    // Fileira ímpar deslocada de meio bloco; 4 fileiras (par) e bloco de T/2
+    // fazem o padrão fechar nos dois eixos.
+    for (let f = 0; f < fileiras; f++) {
+      const desloc = (f % 2) * (larg / 2);
+      for (let b = -1; b < 2; b++) {
+        const x = b * larg + desloc + junta / 2, y = f * alt + junta / 2;
+        const w = larg - junta, h = alt - junta, r = 9 * s;
+        const tom = escolher(rnd, tons);
+        comWrap(ctx, T, x + w / 2, y + h / 2, Math.max(w, h) / 2, () => {
+          ctx.fillStyle = tom;
+          retanguloArredondado(ctx, x, y, w, h, r);
+          ctx.fill();
+          // Chanfro pintado: luz em cima/esquerda, sombra embaixo/direita.
+          ctx.lineWidth = 3 * s;
+          ctx.strokeStyle = '#b5b0a4'; ctx.globalAlpha = 0.5;
+          ctx.beginPath();
+          ctx.moveTo(x + r, y + 2 * s); ctx.lineTo(x + w - r, y + 2 * s);
+          ctx.moveTo(x + 2 * s, y + r); ctx.lineTo(x + 2 * s, y + h - r);
+          ctx.stroke();
+          ctx.strokeStyle = '#55524b'; ctx.globalAlpha = 0.55;
+          ctx.beginPath();
+          ctx.moveTo(x + r, y + h - 2 * s); ctx.lineTo(x + w - r, y + h - 2 * s);
+          ctx.moveTo(x + w - 2 * s, y + r); ctx.lineTo(x + w - 2 * s, y + h - r);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        });
+      }
+    }
+    for (let i = 0; i < 26; i++)
+      mancha(ctx, T, rnd, ['#6e6a62', '#a8a398', '#7a766c'], 0.08, 0.16, 12 * s, 40 * s);
+    salpicos(ctx, T, s, rnd, 520, ['#5d5a53', '#b0ab9e', '#6e6a62'], 0.35);
+    // Trincas finas e quebradas.
+    for (let i = 0; i < 5; i++) {
+      let px = rnd() * T, py = rnd() * T;
+      const pontos = [[px, py]];
+      const passos = 4 + Math.floor(rnd() * 4);
+      for (let p = 0; p < passos; p++) {
+        px += faixa(rnd, -16, 16) * s; py += faixa(rnd, 4, 18) * s;
+        pontos.push([px, py]);
+      }
+      ctx.strokeStyle = '#4a4741';
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1.3 * s;
+      comWrap(ctx, T, pontos[0][0], pontos[0][1], T * 0.22, () => {
+        ctx.beginPath();
+        pontos.forEach(([qx, qy], idx) => idx ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy));
+        ctx.stroke();
+      });
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // --- Palha: feixes de fios com camadas e sombra de sobreposição. ---------
+  function pintarPalha(ctx, T, rnd) {
+    const s = T / 256;
+    ctx.fillStyle = '#b98a3e';
+    ctx.fillRect(0, 0, T, T);
+    const camadas = 4, alt = T / camadas;
+    const tons = ['#c19344', '#b98a3e', '#c99c4c', '#b3853a'];
+    for (let i = 0; i < camadas; i++) {
+      ctx.fillStyle = tons[i % tons.length];
+      ctx.fillRect(0, i * alt, T, alt);
+    }
+    for (let i = 0; i < 18; i++)
+      mancha(ctx, T, rnd, ['#9a712e', '#d9ad4f', '#8f6527'], 0.10, 0.18, 16 * s, 48 * s);
+    // Fios: traços curtos quase verticais (sentido da água do telhado),
+    // levemente inclinados, do claro ao escuro.
+    const fios = ['#e3c06a', '#d9ad4f', '#c4933c', '#8f6527', '#f0d488', '#a87c33'];
+    for (let i = 0; i < 460; i++) {
+      const cx = rnd() * T, cy = rnd() * T;
+      const comp = faixa(rnd, 0.10, 0.24) * T, incl = faixa(rnd, -0.16, 0.16);
+      const dx = Math.sin(incl) * comp, dy = Math.cos(incl) * comp;
+      ctx.strokeStyle = escolher(rnd, fios);
+      ctx.globalAlpha = faixa(rnd, 0.35, 0.8);
+      ctx.lineWidth = faixa(rnd, 1.8, 3.4) * s;
+      comWrap(ctx, T, cx, cy, comp / 2, () => {
+        ctx.beginPath();
+        ctx.moveTo(cx - dx / 2, cy - dy / 2);
+        ctx.lineTo(cx + dx / 2, cy + dy / 2);
+        ctx.stroke();
+      });
+    }
+    ctx.globalAlpha = 1;
+    // Separação dos feixes: sulcos verticais suaves a cada T/8.
+    for (let i = 0; i < 8; i++) {
+      const x = i * T / 8, fase = i * 2.3;
+      ctx.strokeStyle = '#7d5a22';
+      ctx.globalAlpha = 0.18;
+      ctx.lineWidth = 3 * s;
+      comWrap(ctx, T, x, T / 2, 5 * s, () =>
+        linhaVerticalOndulada(ctx, T, x, 2 * s, 2, fase));
+    }
+    ctx.globalAlpha = 1;
+    // Sombra onde a camada de cima sobrepõe a de baixo + franja de pontas
+    // cruzando a linha (para baixo = para o beiral). A linha em y=0/T é a
+    // mesma nos dois lados da emenda.
+    for (let i = 0; i < camadas; i++) {
+      const y = i * alt, fase = i * 1.9;
+      ctx.strokeStyle = '#6e4f1c';
+      ctx.globalAlpha = 0.4;
+      ctx.lineWidth = 7 * s;
+      comWrap(ctx, T, T / 2, y + 4 * s, 8 * s, () =>
+        linhaHorizontalOndulada(ctx, T, y + 4 * s, 2 * s, 3, fase));
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 2 * s;
+      for (let j = 0; j < 34; j++) {
+        const cx = rnd() * T, comp = faixa(rnd, 7, 15) * s;
+        const desvio = faixa(rnd, -2, 2) * s; // fora do wrap: cópias idênticas
+        ctx.strokeStyle = escolher(rnd, fios);
+        comWrap(ctx, T, cx, y, comp, () => {
+          ctx.beginPath();
+          ctx.moveTo(cx, y - comp * 0.3);
+          ctx.lineTo(cx + desvio, y + comp * 0.7);
+          ctx.stroke();
+        });
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // --- Telha: fileiras de peças terracota com borda arredondada. -----------
+  function pintarTelha(ctx, T, rnd) {
+    const s = T / 256;
+    ctx.fillStyle = '#5d3426'; // fundo escuro = sulco entre peças
+    ctx.fillRect(0, 0, T, T);
+    const fileiras = 4, colunas = 4;
+    const alt = T / fileiras, larg = T / colunas, junta = 4 * s;
+    const tons = ['#b65a38', '#a94f30', '#c0663f', '#9c4a2e', '#b15533'];
+    // Fileira ímpar deslocada de meia peça; 4x4 fecha o padrão nos dois eixos.
+    // Cada peça vive dentro da sua fileira (borda arredondada + sombra logo
+    // abaixo, ainda na fileira) para a emenda vertical ser exata.
+    for (let f = 0; f < fileiras; f++) {
+      const desloc = (f % 2) * (larg / 2);
+      for (let c = -1; c < colunas; c++) {
+        const x = c * larg + desloc + junta / 2, y = f * alt + junta / 2;
+        const w = larg - junta, h = alt - junta;
+        const tom = escolher(rnd, tons);
+        comWrap(ctx, T, x + w / 2, y + h / 2, Math.max(w, h) / 2, () => {
+          // Corpo da peça: retângulo com a base em arco (ponta da telha).
+          ctx.fillStyle = tom;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + w, y);
+          ctx.lineTo(x + w, y + h - h * 0.30);
+          ctx.quadraticCurveTo(x + w, y + h, x + w / 2, y + h);
+          ctx.quadraticCurveTo(x, y + h, x, y + h - h * 0.30);
+          ctx.closePath();
+          ctx.fill();
+          // Curvatura da peça canal: luz no meio, sombra nas laterais.
+          ctx.fillStyle = '#e08a5c'; ctx.globalAlpha = 0.20;
+          ctx.fillRect(x + w * 0.38, y, w * 0.24, h * 0.82);
+          ctx.fillStyle = '#6e3520'; ctx.globalAlpha = 0.22;
+          ctx.fillRect(x, y, w * 0.16, h * 0.82);
+          ctx.fillRect(x + w * 0.84, y, w * 0.16, h * 0.82);
+          // Borda inferior: sombra da sobreposição + fio de luz logo acima.
+          ctx.globalAlpha = 0.55;
+          ctx.strokeStyle = '#4e2818';
+          ctx.lineWidth = 3.4 * s;
+          ctx.beginPath();
+          ctx.moveTo(x + 1 * s, y + h - h * 0.30);
+          ctx.quadraticCurveTo(x + 1 * s, y + h - 1 * s, x + w / 2, y + h - 1 * s);
+          ctx.quadraticCurveTo(x + w - 1 * s, y + h - 1 * s, x + w - 1 * s, y + h - h * 0.30);
+          ctx.stroke();
+          ctx.globalAlpha = 0.30;
+          ctx.strokeStyle = '#eda173';
+          ctx.lineWidth = 1.6 * s;
+          ctx.beginPath();
+          ctx.moveTo(x + 3 * s, y + h - h * 0.34);
+          ctx.quadraticCurveTo(x + 3 * s, y + h - 5 * s, x + w / 2, y + h - 5 * s);
+          ctx.quadraticCurveTo(x + w - 3 * s, y + h - 5 * s, x + w - 3 * s, y + h - h * 0.34);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        });
+      }
+    }
+    for (let i = 0; i < 20; i++)
+      mancha(ctx, T, rnd, ['#8a4028', '#cd7346', '#7c3a24'], 0.08, 0.15, 10 * s, 34 * s);
+    salpicos(ctx, T, s, rnd, 260, ['#7c3a24', '#e09a6c', '#8a4028'], 0.3);
+  }
+
+  // Pinta o atlas inteiro num canvas novo. Devolve { canvas, tile, atlas }
+  // para depuração (ex.: abrir o canvas numa aba); o uso normal é
+  // criarAtlasTexturas, que faz o upload e não retém o canvas.
+  function gerarCanvasAtlasTexturas(nivel) {
+    const tile = tamanhoTileAtlas(nivel), atlas = tile * 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = atlas;
+    canvas.height = atlas;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Posição no canvas: madeira/pedra em cima, palha/telha embaixo
+    // (com o flip do upload, isso vira as origens UV documentadas no topo).
+    const quadrantes = [
+      [pintarMadeira, 0, 0, 0x4D4144],
+      [pintarPedra, tile, 0, 0x504544],
+      [pintarPalha, 0, tile, 0x50414C],
+      [pintarTelha, tile, tile, 0x54454C]
+    ];
+    for (const [pintar, ox, oy, semente] of quadrantes) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox, oy, tile, tile);
+      ctx.clip(); // nada vaza para o quadrante vizinho
+      ctx.translate(ox, oy);
+      pintar(ctx, tile, rngSemeado(semente));
+      ctx.restore();
+    }
+    return { canvas, tile, atlas };
+  }
+
+  // Gera o atlas e devolve a textura WebGL pronta: RGBA8, mipmaps gerados,
+  // REPEAT nos dois eixos, filtro trilinear e anisotropia se houver extensão
+  // (4x no Baixo, até 8x no Médio/Alto — telhado em ângulo rasante agradece).
+  // Restaura o binding e o UNPACK_FLIP_Y anteriores: chamar no initGL não
+  // perturba a detailTex nem o pós-processamento.
+  function criarAtlasTexturas(gl, nivel) {
+    if (!gl) throw new Error('criarAtlasTexturas: contexto WebGL ausente');
+    const { canvas, tile } = gerarCanvasAtlasTexturas(nivel);
+    const tex = gl.createTexture();
+    const anterior = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    const flipAnterior = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); // topo do canvas = v=1
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flipAnterior);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (aniso) {
+      const teto = tile >= 512 ? 8 : 4;
+      const maximo = gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+      gl.texParameteri(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(teto, maximo));
+    }
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.bindTexture(gl.TEXTURE_2D, anterior);
+    return tex;
+  }
+
+  return { criarAtlasTexturas, ATLAS_TEXTURAS_UV, tamanhoAtlasTexturas, gerarCanvasAtlasTexturas };
+})();
+
 function initGL(note) {
   hudMsg.textContent = note;
   const gl = canvas.getContext('webgl2');
   if (!gl) throw new Error('sem WebGL2 neste navegador');
+  const SOL_DIR = [-0.458, 0.815, -0.356]; // normalize(-0.45,0.8,-0.35), mesma luz do shade
+  const GLSL_NEVOA = `
+  uniform vec3 uCamPos; uniform vec3 uSolDir;
+  vec3 nevoa(vec3 col, vec3 wpos){
+    vec3 vd = wpos - uCamPos;
+    float dist = length(vd);
+    vec3 dir = vd / max(dist, 0.001);
+    float dens = 0.00038 * mix(1.0, 0.35, smoothstep(0.0, 55.0, wpos.y));
+    dens *= exp(-uCamPos.y * 0.0006);
+    float f = 1.0 - exp(-dist * dens);
+    f *= smoothstep(120.0, 420.0, dist);
+    f = min(f, 0.92);
+    float sol = pow(max(dot(dir, uSolDir), 0.0), 6.0);
+    vec3 cor = mix(vec3(0.70,0.83,0.92), vec3(1.00,0.85,0.62), sol * 0.75);
+    cor = mix(cor, vec3(0.60,0.74,0.92), smoothstep(18.0, 55.0, wpos.y) * 0.45);
+    return mix(col, cor, f);
+  }`;
+  const GLSL_GRADE = `
+  vec3 saturacao(vec3 c, float s){
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return mix(vec3(lum), c, s);
+  }
+  vec3 grade(vec3 c){
+    c = saturacao(c * 1.35, 1.12);
+    c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14);
+    c = saturacao(c, 1.06);
+    c = (c - 0.5) * 1.05 + 0.5;
+    return pow(clamp(c, 0.0, 1.0), vec3(0.90));
+  }`;
+  const GLSL_ATLAS = `
+  uniform sampler2D uAtlas; uniform float uAtlasTexel;
+  vec3 amostraAtlas(vec2 origem, vec2 uvLocal, vec2 repeticoes){
+    vec2 escala = repeticoes * (0.5 - uAtlasTexel);
+    vec2 uv = origem + uAtlasTexel * 0.5 + fract(uvLocal * repeticoes) * escala;
+    return textureGrad(uAtlas, uv, dFdx(uvLocal) * escala, dFdy(uvLocal) * escala).rgb;
+  }`;
   const vs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
   uniform mat4 mvp; out vec3 vcol; out float vdist; out vec3 vpos;
   void main(){ vcol=col; vpos=pos; vec4 p=mvp*vec4(pos,1.0); vdist=p.w; gl_Position=p; }`;
   const fs = `#version 300 es
-  precision highp float; in vec3 vcol; in float vdist; in vec3 vpos; uniform sampler2D detail; uniform float time; out vec4 o;
+  precision highp float; in vec3 vcol; in float vdist; in vec3 vpos; uniform sampler2D detail; uniform float time; uniform float uGrade; out vec4 o;
+  ${GLSL_NEVOA}${GLSL_GRADE}
   float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
   void main(){
     vec2 sp=gl_FragCoord.xy;
     float det=texture(detail,vpos.xz*0.004).r*0.45+texture(detail,vpos.xz*0.03).g*0.35+texture(detail,vpos.xz*0.22).b*0.2;
-    vec3 col=vcol*(0.82+0.36*det);
+    vec3 col=vcol*(0.92+0.16*det);
     if(vcol.b>vcol.r+0.12 && vcol.b>vcol.g){
       float glint=pow(noise(vpos.xz*2.2+vec2(time*0.7,time*0.4)),6.0);
       float foam=smoothstep(0.75,0.95,noise(vpos.xz*1.4+vec2(time*0.9,0.0)));
@@ -58,18 +621,26 @@ function initGL(note) {
       float flow=sin((vpos.x-vpos.z)*1.4-time*3.0+noise(vpos.xz*0.8)*4.0);
       col+=vec3(0.10,0.14,0.16)*smoothstep(0.55,0.95,flow);
     }
-    float fog=1.0-exp(-vdist*0.00035);
-    col=mix(col,vec3(0.62,0.76,0.90),fog*0.6);
-    col=col*(2.51*col+0.03)/(col*(2.43*col+0.59)+0.14);
+    col=nevoa(col,vpos);
+    if(uGrade>0.5) col=grade(col);
     float dith=(hash(sp)-0.5)/255.0;
-    o=vec4(pow(clamp(col,0.0,1.0),vec3(0.92))+dith,1.0);
+    o=vec4(col+dith*uGrade,1.0);
   }`;
   const tfs = `#version 300 es
-  precision highp float; in vec3 vcol; in float vdist; uniform float alpha; out vec4 o;
-  void main(){ float fog=1.0-exp(-vdist*0.00035); o=vec4(mix(vcol,vec3(0.62,0.76,0.90),fog*0.6),alpha); }`;
+  precision highp float; in vec3 vcol; in float vdist; in vec3 vpos; in vec2 vuv; in float vtronco;
+  uniform float alpha; uniform float uGrade; uniform float modo; out vec4 o;
+  ${GLSL_NEVOA}${GLSL_GRADE}${GLSL_ATLAS}
+  void main(){
+    vec3 col=vcol;
+    if(modo>0.5 && vtronco>0.5) col=amostraAtlas(vec2(0.0,0.5),vuv,vec2(2.0,1.0))*vcol*1.5;
+    col=nevoa(col,vpos);
+    if(uGrade>0.5) col=grade(col);
+    o=vec4(col,alpha);
+  }`;
   const tvs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec4 inst; layout(location=2) in vec3 icol;
-  uniform mat4 mvp; uniform float time; out vec3 vcol; out float vdist;
+  uniform mat4 mvp; uniform float time; uniform float vento; uniform float modo;
+  out vec3 vcol; out float vdist; out vec3 vpos; out vec2 vuv; out float vtronco;
   void main(){
     float species=inst.w<0.0?floor(-inst.w/10.0):0.0;
     float size=abs(inst.w)-species*10.0;
@@ -77,9 +648,28 @@ function initGL(note) {
     if(species>0.5 && species<1.5){ p.xz*=0.45; p.y*=1.9; }
     else if(species>1.5 && species<2.5){ p.xz*=0.7; p.y*=1.35; }
     else if(species>2.5){ p.xz*=1.5; p.y*=0.55; }
-    p.x+=sin(time*1.3+inst.x*0.05)*pos.y*0.12*size;
+    vec3 col=icol; vtronco=0.0; vuv=vec2(0.0);
+    if(modo>0.5){
+      float h1=fract(float(gl_InstanceID)*0.6180339887);
+      float h2=fract(float(gl_InstanceID)*0.7548776662);
+      float grad=clamp((pos.y-0.45)/1.0,0.0,1.0);
+      col=icol*mix(0.72,1.28,grad);
+      col=mix(vec3(dot(col,vec3(0.3333))),col,1.15);
+      col*=0.88+0.24*h1;
+      col=mix(col,col*vec3(1.10,1.02,0.82),h2*0.55);
+      float tronco=step(pos.y,0.56)*step(length(pos.xz),0.13);
+      vec3 corTronco=(species>0.5&&species<1.5)?vec3(0.46,0.33,0.19)
+                    :(species>1.5&&species<2.5)?vec3(0.24,0.15,0.09):vec3(0.38,0.24,0.12);
+      col=mix(col,corTronco*(0.85+0.30*h1),tronco);
+      vtronco=tronco;
+      vuv=vec2(atan(pos.z,pos.x)/6.2831853+0.5, clamp(pos.y/0.55,0.0,1.0));
+      float peso=pow(clamp(pos.y/1.45,0.0,1.0),2.0);
+      float fase=dot(inst.xz,vec2(-0.7071,-0.7071))*0.085-time*1.7;
+      float rajada=sin(fase)+(vento>0.99?0.45*sin(fase*2.7+1.3):0.0);
+      p.xz+=vec2(-0.7071,-0.7071)*rajada*0.10*size*peso*vento;
+    }
     p+=inst.xyz;
-    vcol=icol; vec4 q=mvp*vec4(p,1.0); vdist=q.w; gl_Position=q;
+    vcol=col; vpos=p; vec4 q=mvp*vec4(p,1.0); vdist=q.w; gl_Position=q;
   }`;
   function sh(type, src) { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o);
     if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }
@@ -88,7 +678,10 @@ function initGL(note) {
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
   const terrainProg = prog(vs, fs);
-  const terrainU = { mvp: gl.getUniformLocation(terrainProg, 'mvp'), detail: gl.getUniformLocation(terrainProg, 'detail'), time: gl.getUniformLocation(terrainProg, 'time') };
+  const terrainU = { mvp: gl.getUniformLocation(terrainProg, 'mvp'), detail: gl.getUniformLocation(terrainProg, 'detail'), time: gl.getUniformLocation(terrainProg, 'time'),
+    camPos: gl.getUniformLocation(terrainProg, 'uCamPos'), solDir: gl.getUniformLocation(terrainProg, 'uSolDir'), grade: gl.getUniformLocation(terrainProg, 'uGrade') };
+  const atlasTex = criarAtlasTexturas(gl, S.qualidade);
+  const atlasTexel = 1 / tamanhoAtlasTexturas(S.qualidade);
   const detailTex = (() => {
     const N = 256, data = new Uint8Array(N * N * 4);
     let seed = 4700; const rnd2 = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -119,19 +712,26 @@ function initGL(note) {
   layout(location=0) in vec2 p; out vec2 uv;
   void main(){ uv=p; gl_Position=vec4(p,0.999,1.0); }`,
   `#version 300 es
-  precision highp float; in vec2 uv; out vec4 o;
+  precision highp float; in vec2 uv; uniform float uGrade; out vec4 o;
+  ${GLSL_GRADE}
   void main(){
     float t=clamp(uv.y*0.5+0.5,0.0,1.0);
-    vec3 col=mix(vec3(0.82,0.90,0.97),vec3(0.25,0.52,0.85),pow(t,0.75));
+    vec3 col=mix(vec3(0.70,0.83,0.92),vec3(0.14,0.44,0.86),pow(t,0.9));
     float sun=pow(max(0.0,1.0-length(uv-vec2(-0.55,0.55))*1.4),6.0);
-    col+=vec3(1.0,0.85,0.55)*sun*0.85;
+    col+=vec3(1.0,0.85,0.55)*sun*0.6;
+    if(uGrade>0.5) col=grade(col);
     o=vec4(col,1.0);
   }`);
   const skyBuf = (() => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW); return b; })();
   const treeProg = prog(tvs, tfs);
-  const treeU = { mvp: gl.getUniformLocation(treeProg, 'mvp'), time: gl.getUniformLocation(treeProg, 'time'), alpha: gl.getUniformLocation(treeProg, 'alpha') };
-  const G = matchMedia('(pointer: coarse)').matches ? 256 : 384, verts = [], cols = [], idx = [];
+  const treeU = { mvp: gl.getUniformLocation(treeProg, 'mvp'), time: gl.getUniformLocation(treeProg, 'time'), alpha: gl.getUniformLocation(treeProg, 'alpha'),
+    camPos: gl.getUniformLocation(treeProg, 'uCamPos'), solDir: gl.getUniformLocation(treeProg, 'uSolDir'), grade: gl.getUniformLocation(treeProg, 'uGrade'),
+    vento: gl.getUniformLocation(treeProg, 'vento'), modo: gl.getUniformLocation(treeProg, 'modo'),
+    atlas: gl.getUniformLocation(treeProg, 'uAtlas'), atlasTexel: gl.getUniformLocation(treeProg, 'uAtlasTexel') };
+  const skyU = { grade: gl.getUniformLocation(skyProg, 'uGrade') };
+  const Q = QUAL[S.qualidade];
+  const G = Q.G, verts = [], cols = [], idx = [];
   const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
     return [tMapData[i], tMapData[i + 1], tMapData[i + 2]]; };
   for (let z = 0; z <= G; z++) for (let x = 0; x <= G; x++) {
@@ -139,22 +739,24 @@ function initGL(note) {
     const [alt, moist, river] = at(x, z);
     verts.push(wx, Math.max(alt, -40) * ALT_TO_Y, wz);
     let c;
-    if (alt < 0) { const d = Math.min(1, -alt / 800); c = [0.12 - 0.1 * d, 0.48 - 0.36 * d, 0.58 - 0.26 * d];
-      if (alt > -45) { const f = 1 + alt / 45; c = c.map((v, i) => v * (1 - f * 0.7) + [0.92, 0.97, 0.98][i] * f * 0.7); } }
-    else if (alt > 3400) c = [0.95, 0.97, 1.0];
-    else if (alt > 2200) c = [0.32, 0.28, 0.24];
-    else { c = [0.78 - 0.68 * moist, 0.68 - 0.36 * moist, 0.40 - 0.26 * moist];
-      if (river > 0.18) { const k = Math.min(1, (river - 0.18) / 0.4); c = c.map((v, i) => v * (1 - k) + [0.15, 0.45, 0.75][i] * k); } }
+    if (alt < 0) { const d = Math.min(1, -alt / 800); c = [0.08 - 0.04 * d, 0.62 - 0.32 * d, 0.66 - 0.11 * d];
+      if (alt > -45) { const f = 1 + alt / 45; c = c.map((v, i) => v * (1 - f * 0.45) + [0.85, 0.96, 0.97][i] * f * 0.45); } }
+    else if (alt > 3400) c = [0.94, 0.97, 1.0];
+    else if (alt > 2200) c = [0.44, 0.42, 0.46];
+    else if (alt < 28) c = [0.96, 0.80, 0.52]; // praia de diorama
+    else { const k = Math.min(1, Math.max(0, (moist - 0.25) / 0.5));
+      c = [0.62 - 0.46 * k, 0.68 - 0.10 * k, 0.22 + 0.04 * k];
+      if (river > 0.18) { const r = Math.min(1, (river - 0.18) / 0.4); c = c.map((v, i) => v * (1 - r) + [0.12, 0.52, 0.86][i] * r); } }
     const hx = at(Math.min(G, x + 1), z)[0] - at(Math.max(0, x - 1), z)[0];
     const hz = at(x, Math.min(G, z + 1))[0] - at(x, Math.max(0, z - 1))[0];
     const slope = Math.min(1, Math.hypot(hx, hz) / 900);
-    if (alt > 0 && slope > 0.35) { const k = (slope - 0.35) / 0.65; c = c.map((v, i) => v * (1 - k) + [0.42, 0.36, 0.30][i] * k); }
+    if (alt > 0 && slope > 0.35) { const k = (slope - 0.35) / 0.65; c = c.map((v, i) => v * (1 - k) + [0.52, 0.42, 0.34][i] * k); }
     let nx = -hx * ALT_TO_Y, ny = 7.8, nz = -hz * ALT_TO_Y;
     const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
     const diff = Math.max(0, nx * -0.45 + ny * 0.8 + nz * -0.35);
     let shadow = 1;
     if (alt > 0) {
-      for (let step = 1; step <= 24; step++) {
+      for (let step = 1; step <= Q.sombraPassos; step++) {
         const sx = x - step * 0.8, sz = z - step * 0.6;
         if (sx < 0 || sz < 0) break;
         const blocker = at(Math.floor(sx), Math.floor(sz))[0];
@@ -163,7 +765,7 @@ function initGL(note) {
       }
     }
     const shade = alt < 0 ? 1 : (0.42 + 0.72 * diff) * shadow;
-    cols.push(c[0] * shade, c[1] * shade, c[2] * shade);
+    cols.push(c[0] * shade * 1.02, c[1] * shade, c[2] * (shade * 0.92 + 0.10)); // sombra azulada
   }
   for (let z = 0; z < G; z++) for (let x = 0; x < G; x++) {
     const a = z * (G + 1) + x, b = a + 1, c2 = a + G + 1, d = c2 + 1;
@@ -173,7 +775,7 @@ function initGL(note) {
     gl.bindBuffer(type || gl.ARRAY_BUFFER, b); gl.bufferData(type || gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; }
   const vbo = buffer(new Float32Array(verts)), cbo = buffer(new Float32Array(cols));
   const ibo = buffer(new Uint32Array(idx), gl.ELEMENT_ARRAY_BUFFER);
-  const PATCH = 64;
+  const PATCH = Q.patch;
   const patchVerts = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
   const patchCols = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
   const patchIdx = [];
@@ -193,8 +795,10 @@ function initGL(note) {
       const s2 = sampleTMap(wx, wz);
       const alt = s2.alt + (Math.sin(wx * 1.7) * Math.cos(wz * 1.3)) * 18 * Math.min(1, Math.max(0, s2.alt) / 800);
       patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.06; patchVerts[n + 2] = wz;
-      let c = alt < 0 ? [0.10, 0.42, 0.56] : alt > 3400 ? [0.95, 0.97, 1] : alt > 2200 ? [0.32, 0.28, 0.24]
-         : s2.river > 0.18 ? [0.15, 0.45, 0.75] : [0.78 - 0.68 * s2.moist, 0.68 - 0.36 * s2.moist, 0.40 - 0.26 * s2.moist];
+      const kk = Math.min(1, Math.max(0, (s2.moist - 0.25) / 0.5));
+      let c = alt < 0 ? [0.06, 0.46, 0.60] : alt > 3400 ? [0.94, 0.97, 1] : alt > 2200 ? [0.44, 0.42, 0.46]
+         : alt < 28 ? [0.96, 0.80, 0.52] : s2.river > 0.18 ? [0.12, 0.52, 0.86]
+         : [0.62 - 0.46 * kk, 0.68 - 0.10 * kk, 0.22 + 0.04 * kk];
       patchCols[n] = c[0]; patchCols[n + 1] = c[1]; patchCols[n + 2] = c[2];
       n += 3;
     }
@@ -202,15 +806,15 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.bufferData(gl.ARRAY_BUFFER, patchCols, gl.DYNAMIC_DRAW);
   }
   const oceanVerts = new Float32Array([-4000, -0.25, -4000, 4000, -0.25, -4000, -4000, -0.25, 4000, 4000, -0.25, 4000]);
-  const oceanCols = new Float32Array([0.03, 0.20, 0.42, 0.03, 0.20, 0.42, 0.03, 0.20, 0.42, 0.03, 0.20, 0.42]);
+  const oceanCols = new Float32Array([0.04, 0.30, 0.55, 0.04, 0.30, 0.55, 0.04, 0.30, 0.55, 0.04, 0.30, 0.55]);
   const oceanVbo = buffer(oceanVerts), oceanCbo = buffer(oceanCols);
   const cone = [];
   const seg = 6;
   for (let i = 0; i < seg; i++) {
     const a1 = i / seg * Math.PI * 2, a2 = (i + 1) / seg * Math.PI * 2;
-    cone.push(Math.cos(a1) * 0.09, 0, Math.sin(a1) * 0.09, Math.cos(a2) * 0.09, 0, Math.sin(a2) * 0.09, Math.cos(a1) * 0.07, 0.55, Math.sin(a1) * 0.07);
-    cone.push(Math.cos(a1) * 0.55, 0.75, Math.sin(a1) * 0.55, Math.cos(a2) * 0.55, 0.75, Math.sin(a2) * 0.55, 0, 1.45, 0);
-    cone.push(Math.cos(a1) * 0.55, 0.75, Math.sin(a1) * 0.55, Math.cos(a2) * 0.55, 0.75, Math.sin(a2) * 0.55, 0, 0.45, 0);
+    cone.push(Math.cos(a1) * 0.12, 0, Math.sin(a1) * 0.12, Math.cos(a2) * 0.12, 0, Math.sin(a2) * 0.12, Math.cos(a1) * 0.09, 0.55, Math.sin(a1) * 0.09);
+    cone.push(Math.cos(a1) * 0.62, 0.75, Math.sin(a1) * 0.62, Math.cos(a2) * 0.62, 0.75, Math.sin(a2) * 0.62, 0, 1.45, 0);
+    cone.push(Math.cos(a1) * 0.62, 0.75, Math.sin(a1) * 0.62, Math.cos(a2) * 0.62, 0.75, Math.sin(a2) * 0.62, 0, 0.45, 0);
   }
   const treeVbo = buffer(new Float32Array(cone));
   const blob = [];
@@ -226,7 +830,7 @@ function initGL(note) {
     0, 0, 0.7, -0.15, 0, -0.2, 0.15, 0, -0.2
   ]);
   const birdVbo = buffer(birdGeo);
-  const COUNT = matchMedia('(pointer: coarse)').matches ? 12000 : 60000;
+  const COUNT = Q.arvores;
   const inst = new Float32Array(COUNT * 4), icol = new Float32Array(COUNT * 3);
   let placed = 0, guard = 0, seed = 12345;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
@@ -237,10 +841,10 @@ function initGL(note) {
     if (alt < 20 || alt > 1900 || moist < 0.32 || rnd() > moist) continue;
     const wx = (gx / 512 - 0.5) * 1000, wz = (gz / 512 - 0.5) * 1000;
     let size, col, species;
-    if (alt < 120 && moist > 0.55) { species = 1; size = 2.2 + rnd(); col = [0.16, 0.40, 0.20]; }
-    else if (alt > 1300) { species = 2; size = 1.6 + rnd() * 0.8; col = [0.10, 0.28, 0.18]; }
-    else if (moist < 0.48) { species = 3; size = 0.7 + rnd() * 0.5; col = [0.34, 0.40, 0.18]; }
-    else { species = 0; size = 1.3 + rnd() * 1.2; col = [0.10 + rnd() * 0.06, 0.32 + rnd() * 0.12, 0.14]; }
+    if (alt < 120 && moist > 0.55) { species = 1; size = 2.2 + rnd(); col = [0.05, 0.48, 0.26]; }
+    else if (alt > 1300) { species = 2; size = 1.6 + rnd() * 0.8; col = [0.04, 0.30, 0.20]; }
+    else if (moist < 0.48) { species = 3; size = 0.7 + rnd() * 0.5; col = [0.42, 0.52, 0.10]; }
+    else { species = 0; size = 1.3 + rnd() * 1.2; col = [0.06 + rnd() * 0.08, 0.42 + rnd() * 0.16, 0.10]; }
     if (species > 0) size = -(species * 10 + size);
     inst.set([wx, alt * ALT_TO_Y, wz, size], placed * 4);
     icol.set(col, placed * 3);
@@ -269,9 +873,88 @@ function initGL(note) {
   const kura = REF_SITES[0];
   for (let i = 0; i < 90; i++) {
     plumeInst.set([kura.wx + (rnd() - 0.5) * 8 + i * 0.35, 58 + i * 0.45, kura.wz + (rnd() - 0.5) * 8, 1.6 + i * 0.10], i * 4);
-    plumeCol.set([0.82, 0.84, 0.86], i * 3);
+    plumeCol.set([0.78, 0.80, 0.84], i * 3);
   }
   const plumeInstBuf = buffer(plumeInst), plumeColBuf = buffer(plumeCol);
+
+  // Casa prototipo de diorama (bloco+telhado, atlas procedural): vila em
+  // Kuralis, Mandlav so no Alto. Escala e simbolo de diorama, como a arvore.
+  const casaProg = prog(`#version 300 es
+  layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec3 nor;
+  layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2;
+  uniform mat4 mvp; out vec2 vuv; out vec3 vnor; out vec3 vpos; out float vtom;
+  void main(){
+    float c=cos(inst.w), sn=sin(inst.w);
+    vec3 p=pos*inst2.x; p=vec3(p.x*c+p.z*sn, p.y, -p.x*sn+p.z*c)+inst.xyz;
+    vnor=vec3(nor.x*c+nor.z*sn, nor.y, -nor.x*sn+nor.z*c);
+    vuv=uv; if(uv.y<0.5) vuv.x+=inst2.y*0.5; // palha(0) -> telha(1)
+    vtom=inst2.z; vpos=p;
+    gl_Position=mvp*vec4(p,1.0);
+  }`, `#version 300 es
+  precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in float vtom;
+  uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
+  ${GLSL_NEVOA}${GLSL_GRADE}
+  void main(){
+    float diff=max(0.0,dot(normalize(vnor),normalize(vec3(-0.45,0.8,-0.35))));
+    vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom;
+    col=nevoa(col,vpos);
+    if(uGrade>0.5) col=grade(col);
+    o=vec4(col,1.0);
+  }`);
+  const casaU = { mvp: gl.getUniformLocation(casaProg,'mvp'), atlas: gl.getUniformLocation(casaProg,'uAtlas'),
+    camPos: gl.getUniformLocation(casaProg,'uCamPos'), solDir: gl.getUniformLocation(casaProg,'uSolDir'),
+    grade: gl.getUniformLocation(casaProg,'uGrade') };
+  const TILE = { madeira:[0,0.5], pedra:[0.5,0.5], palha:[0,0] };
+  const casaPos=[], casaUv=[], casaNor=[];
+  function casaFace(pts, tile, sub) {
+    const [a,b,c] = pts, u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
+    let n=[u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+    const nl=Math.hypot(...n)||1; n=n.map(x=>x/nl);
+    const uvq = pts.length===4 ? [[0,0],[1,0],[1,1],[0,1]] : [[0,0],[1,0],[0.5,1]];
+    const ordem = pts.length===4 ? [0,1,2, 0,2,3] : [0,1,2];
+    for (const i of ordem) {
+      casaPos.push(...pts[i]); casaNor.push(...n);
+      casaUv.push(TILE[tile][0]+(sub[0]+uvq[i][0]*(sub[2]-sub[0]))*0.5,
+                  TILE[tile][1]+(sub[1]+uvq[i][1]*(sub[3]-sub[1]))*0.5);
+    }
+  }
+  const E=[0.012,0.012,0.988,0.988];
+  casaFace([[-3.2,0,2.7],[3.2,0,2.7],[3.2,0.7,2.7],[-3.2,0.7,2.7]],'pedra',E);
+  casaFace([[3.2,0,-2.7],[-3.2,0,-2.7],[-3.2,0.7,-2.7],[3.2,0.7,-2.7]],'pedra',E);
+  casaFace([[3.2,0,2.7],[3.2,0,-2.7],[3.2,0.7,-2.7],[3.2,0.7,2.7]],'pedra',E);
+  casaFace([[-3.2,0,-2.7],[-3.2,0,2.7],[-3.2,0.7,2.7],[-3.2,0.7,-2.7]],'pedra',E);
+  casaFace([[-2.8,0.7,2.3],[2.8,0.7,2.3],[2.8,2.7,2.3],[-2.8,2.7,2.3]],'madeira',E);
+  casaFace([[2.8,0.7,-2.3],[-2.8,0.7,-2.3],[-2.8,2.7,-2.3],[2.8,2.7,-2.3]],'madeira',E);
+  casaFace([[2.8,0.7,2.3],[2.8,0.7,-2.3],[2.8,2.7,-2.3],[2.8,2.7,2.3]],'madeira',E);
+  casaFace([[-2.8,0.7,-2.3],[-2.8,0.7,2.3],[-2.8,2.7,2.3],[-2.8,2.7,-2.3]],'madeira',E);
+  casaFace([[2.8,2.7,2.3],[2.8,2.7,-2.3],[2.8,4.85,0]],'madeira',E);
+  casaFace([[-2.8,2.7,-2.3],[-2.8,2.7,2.3],[-2.8,4.85,0]],'madeira',E);
+  casaFace([[-3.3,2.7,2.8],[3.3,2.7,2.8],[3.3,4.9,0],[-3.3,4.9,0]],'palha',E);
+  casaFace([[3.3,2.7,-2.8],[-3.3,2.7,-2.8],[-3.3,4.9,0],[3.3,4.9,0]],'palha',E);
+  const casaVbo=buffer(new Float32Array(casaPos)), casaUvbo=buffer(new Float32Array(casaUv)),
+        casaNbo=buffer(new Float32Array(casaNor));
+  const casaInst=[], casaInst2=[];
+  for (const [site,dx,dz,meta,raio,declMax] of [[REF_SITES[4],10,14,48,44,0.7],[REF_SITES[3],8,4,32,34,0.55]]) {
+    const cx=site.wx+dx, cz=site.wz+dz; let feitas=0, tent=0;
+    while (feitas<meta && tent++<meta*300) {
+      const ang=rnd()*Math.PI*2, r=raio*Math.sqrt(rnd());
+      const wx=cx+Math.cos(ang)*r, wz=cz+Math.sin(ang)*r, t=sampleTMap(wx,wz);
+      if (t.alt<8 || t.alt>650 || t.river>0.25) continue;
+      const declive=Math.max(Math.abs(groundHeight(wx+3,wz)-groundHeight(wx-3,wz)),
+                             Math.abs(groundHeight(wx,wz+3)-groundHeight(wx,wz-3)));
+      if (declive>declMax) continue;
+      let perto=false;
+      for (let i=0;i<casaInst.length;i+=4)
+        if (Math.hypot(casaInst[i]-wx,casaInst[i+2]-wz)<8){ perto=true; break; }
+      if (perto) continue;
+      const rot=Math.atan2(cx-wx,cz-wz)+(rnd()-0.5)*0.6;
+      casaInst.push(wx,groundHeight(wx,wz)-0.35,wz,rot);
+      casaInst2.push(0.85+rnd()*0.4, rnd()<0.55?0:1, 0.90+rnd()*0.18, 0);
+      feitas++;
+    }
+  }
+  const casaInstBuf=buffer(new Float32Array(casaInst)), casaInst2Buf=buffer(new Float32Array(casaInst2));
+  const casaTotal=casaInst.length/4;
   hudMsg.textContent = 'Talaroa 3D — ' + placed.toLocaleString('pt-BR') + ' árvores instanciadas · arrastar olha · WASD voa · E/Q sobe/desce · Shift rápido · M som';
   function mat4(aspect) {
     const f = 1 / Math.tan(0.45), near = 1, far = 4000;
@@ -279,6 +962,7 @@ function initGL(note) {
     const cam = [S.centerX + S.dist * cp * sy, S.dist * sp, S.centerZ + S.dist * cp * cy];
     // Colisão com o terreno/água: a câmera desliza sobre o relevo, nunca entra nele.
     cam[1] = Math.max(cam[1], cameraFloorY(cam[0], cam[2]));
+    S.camPos = cam;
     let fwd = [S.centerX - cam[0], -cam[1], S.centerZ - cam[2]];
     const fl = Math.hypot(...fwd); fwd = fwd.map(v => v / fl);
     let right = [-fwd[2], 0, fwd[0]];
@@ -340,6 +1024,7 @@ function initGL(note) {
   void main(){ uv=p*0.5+0.5; gl_Position=vec4(p,0.0,1.0); }`,
   `#version 300 es
   precision highp float; in vec2 uv; uniform sampler2D tex; out vec4 o;
+  ${GLSL_GRADE}
   float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   void main(){
     vec3 c=texture(tex,uv).rgb;
@@ -356,11 +1041,10 @@ function initGL(note) {
       bloom+=s/8.0*w; wsum+=w;
     }
     bloom/=wsum;
-    c=mix(c,bloom,0.22)+bloom*0.12;
-    float vig=1.0-0.38*pow(length(uv-0.5)*1.4,2.0);
+    c=mix(c,bloom,0.12)+bloom*0.06;
+    float vig=1.0-0.25*pow(length(uv-0.5)*1.4,2.0);
     c*=vig;
-    c=c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14);
-    o=vec4(pow(clamp(c,0.0,1.0),vec3(0.95))+(hash(gl_FragCoord.xy)-0.5)/255.0,1.0);
+    o=vec4(grade(c)+(hash(gl_FragCoord.xy)-0.5)/255.0,1.0);
   }`);
   const postU = { tex: gl.getUniformLocation(postProg, 'tex') };
   let fbo = null, fboTex = null, fboDepth = null, fboW = 0, fboH = 0;
@@ -385,18 +1069,21 @@ function initGL(note) {
     return ok;
   }
   function frame(now) {
+    requestAnimationFrame(frame);
     updateFps(now);
     moveCamera(now);
-    const dpr = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.25 : 2);
+    const dpr = Math.min(devicePixelRatio || 1, QUAL[S.qualidade].dpr);
     const cw = Math.floor(innerWidth * dpr), ch = Math.floor(innerHeight * dpr);
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     gl.viewport(0, 0, canvas.width, canvas.height);
-    const usePost = ensureFbo(canvas.width, canvas.height);
+    const usePost = QUAL[S.qualidade].pos && ensureFbo(canvas.width, canvas.height);
     if (usePost) gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.enable(gl.DEPTH_TEST);
-    gl.clearColor(0.55, 0.72, 0.88, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const gGrade = usePost ? 0 : 1; // grade uma vez so: cena (Baixo) ou pos
+    gl.clearColor(0.70, 0.83, 0.92, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(skyProg);
+    gl.uniform1f(skyU.grade, gGrade);
     gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
@@ -406,6 +1093,7 @@ function initGL(note) {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, detailTex);
     gl.uniform1i(terrainU.detail, 1);
     gl.uniform1f(terrainU.time, now / 1000);
+    gl.uniform3fv(terrainU.camPos, S.camPos); gl.uniform3fv(terrainU.solDir, SOL_DIR); gl.uniform1f(terrainU.grade, gGrade);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
@@ -417,7 +1105,7 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
-    if (S.dist < 520) {
+    if (S.dist < QUAL[S.qualidade].patchDist) {
       updatePatch(S.dist * 1.1);
       gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
@@ -428,30 +1116,47 @@ function initGL(note) {
     gl.uniformMatrix4fv(treeU.mvp, false, m);
     gl.uniform1f(treeU.time, now / 1000);
     gl.uniform1f(treeU.alpha, 1);
+    gl.uniform3fv(treeU.camPos, S.camPos); gl.uniform3fv(treeU.solDir, SOL_DIR); gl.uniform1f(treeU.grade, gGrade);
+    gl.uniform1f(treeU.modo, 1); gl.uniform1f(treeU.vento, QUAL[S.qualidade].vento);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+    gl.uniform1i(treeU.atlas, 2); gl.uniform1f(treeU.atlasTexel, atlasTexel);
     gl.bindBuffer(gl.ARRAY_BUFFER, treeVbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, instBuf); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(1, 1);
     gl.bindBuffer(gl.ARRAY_BUFFER, icolBuf); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(2, 1);
-    const visible = Math.floor(placed * clamp(700 / S.dist, 0.25, 1));
+    const visible = Math.floor(placed * clamp(700 / S.dist, QUAL[S.qualidade].lodPiso, 1));
     gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, visible);
     gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+    gl.uniform1f(treeU.modo, 0); // nuvens/passaros/pluma sem tronco/vento de arvore
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(treeU.alpha, 0.38);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, CLOUDS);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, Math.min(CLOUDS, QUAL[S.qualidade].nuvens));
     gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, birdGeo.length / 3, BIRDS);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, birdGeo.length / 3, Math.min(BIRDS, QUAL[S.qualidade].passaros));
     gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(treeU.alpha, 0.45);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, 90);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, QUAL[S.qualidade].pluma);
     gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
+    gl.useProgram(casaProg);
+    gl.uniformMatrix4fv(casaU.mvp,false,m);
+    gl.uniform3fv(casaU.camPos,S.camPos); gl.uniform3fv(casaU.solDir,SOL_DIR); gl.uniform1f(casaU.grade,gGrade);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,atlasTex);
+    gl.uniform1i(casaU.atlas,2);
+    gl.bindBuffer(gl.ARRAY_BUFFER,casaVbo);  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,casaUvbo); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,2,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(1,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,casaNbo);  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2,3,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(2,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,casaInstBuf);  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3,4,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(3,1);
+    gl.bindBuffer(gl.ARRAY_BUFFER,casaInst2Buf); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4,4,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(4,1);
+    gl.drawArraysInstanced(gl.TRIANGLES,0,casaPos.length/3,Math.min(QUAL[S.qualidade].casas,casaTotal));
+    gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     if (usePost) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -462,7 +1167,6 @@ function initGL(note) {
       gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 }
@@ -549,6 +1253,13 @@ if (sitesEl) {
     sitesEl.appendChild(b);
   });
 }
+const qualEl = document.getElementById('qualidade');
+if (qualEl) ['baixo','medio','alto'].forEach(nivel => {
+  const b = document.createElement('button'); b.textContent = QUAL[nivel].rotulo; b.dataset.nivel = nivel;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); if (nivel !== S.qualidade) aplicarQualidade(nivel, 'manual'); });
+  qualEl.appendChild(b);
+});
+pintarBotoesQualidade();
 const joyEl = document.getElementById('joystick');
 if (joyEl) {
   const JOY_DEADZONE = 0.15; // fração do raio; abaixo disso o joystick é neutro
