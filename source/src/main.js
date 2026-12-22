@@ -98,8 +98,8 @@ function initGL(note) {
   }
   const treeVbo = buffer(new Float32Array(cone));
   const blob = [];
-  for (let i = 0; i < 8; i++) {
-    const a1 = i / 8 * Math.PI * 2, a2 = (i + 1) / 8 * Math.PI * 2;
+  for (let i = 0; i < 20; i++) {
+    const a1 = i / 20 * Math.PI * 2, a2 = (i + 1) / 20 * Math.PI * 2;
     blob.push(Math.cos(a1), 0, Math.sin(a1), Math.cos(a2), 0, Math.sin(a2), 0, 0.28, 0);
     blob.push(Math.cos(a2), 0, Math.sin(a2), Math.cos(a1), 0, Math.sin(a1), 0, -0.28, 0);
   }
@@ -141,7 +141,7 @@ function initGL(note) {
   const BIRDS = 240;
   const birdInst = new Float32Array(BIRDS * 4), birdCol = new Float32Array(BIRDS * 3);
   for (let i = 0; i < BIRDS; i++) {
-    birdInst.set([(rnd() - 0.5) * 900, 34 + rnd() * 26, (rnd() - 0.5) * 900, 1.1 + rnd() * 0.9], i * 4);
+    birdInst.set([(rnd() - 0.5) * 900, 34 + rnd() * 26, (rnd() - 0.5) * 900, 0.55 + rnd() * 0.45], i * 4);
     birdCol.set([0.12, 0.12, 0.16], i * 3);
   }
   const birdInstBuf = buffer(birdInst), birdColBuf = buffer(birdCol);
@@ -243,7 +243,7 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(alphaLoc, 0.55);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(alphaLoc, 0.38);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, CLOUDS);
     gl.uniform1f(alphaLoc, 1); gl.disable(gl.BLEND);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
