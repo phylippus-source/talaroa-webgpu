@@ -10,12 +10,42 @@ const errBox = document.getElementById('error');
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
-  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:45, patch:32, patchDist:380, lodPiso:0.15, sombraPassos:8, vento:0.3, casas:24 },
-  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, sombraPassos:16, vento:0.7, casas:48 },
-  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, sombraPassos:24, vento:1.0, casas:80 }
+  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:45, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1500, sombraPassos:8, vento:0.3, casas:24 },
+  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:1800, sombraPassos:16, vento:0.7, casas:48 },
+  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2100, sombraPassos:24, vento:1.0, casas:80 }
 };
 const QORDEM = { baixo:0, medio:1, alto:2 };
 const QKEY = 'talaroa:qualidade:v1';
+// LOD com impostores (22/12/2026): anéis por distância da CÂMERA ao objeto
+// (não S.dist). Perto (<=lodPerto): geometria completa, fração 1. Médio:
+// fração cai suave até lodPiso em lodLonge e a geometria achata/alarga até
+// virar disco de copa (impostor contínuo, sem troca de malha = sem pop).
+// Longe: fração desce do piso a 0 em lodSome, onde o culling corta de vez —
+// quem apaga é esse fade, porque a névoa atual (dens 0.00038) só cobre
+// ~25-40% a 750-1400 km e não esconde corte seco. De longe quem segura a
+// leitura da floresta é a cor de mata assada no vértice do terreno.
+// Funções puras (só QUAL/smoothstep) p/ test_lod.mjs extrair e provar.
+// LOD_PURO_INICIO
+function lodFracao(dist, q) {
+  if (!isFinite(dist)) return 0;
+  const d = Math.max(0, dist);
+  if (d >= q.lodSome) return 0;
+  if (d <= q.lodPerto) return 1;
+  let f = 1 - (1 - q.lodPiso) * smoothstep(q.lodPerto, q.lodLonge, d);
+  if (d > q.lodLonge) f *= 1 - smoothstep(q.lodLonge, q.lodSome, d);
+  return f;
+}
+function lodImpostor(dist, q) {
+  if (!isFinite(dist)) return 1;
+  return smoothstep(q.lodPerto, q.lodLonge, Math.max(0, dist));
+}
+function decisaoLod(dist, nivel) {
+  const q = QUAL[nivel] || QUAL.baixo;
+  const fracao = lodFracao(dist, q);
+  return { fracao, impostor: lodImpostor(dist, q), visivel: fracao > 0,
+           anel: fracao >= 1 ? 2 : fracao > 0 ? 1 : 0 };
+}
+// LOD_PURO_FIM
 // Queda automática (só desce, nunca sobe sozinha): julga janelas de ~333 ms
 // de updateFps. Carência longa porque os primeiros segundos são aquecimento
 // (compilação preguiçosa de shader no 1º draw, upload de textura/buffer,
@@ -696,14 +726,34 @@ function initGL(note) {
   const tvs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec4 inst; layout(location=2) in vec3 icol;
   uniform mat4 mvp; uniform float time; uniform float vento; uniform float modo;
+  uniform vec3 uCamPos; uniform vec4 uLod; uniform float uLodTipo;
   out vec3 vcol; out vec3 vpos; out vec2 vuv; out float vtronco;
   void main(){
+    // LOD: uLod=(perto,longe,piso,some). Arvore (tipo 0) e cortada por celula
+    // na CPU; nuvem(2)/passaro(1)/pluma(3) por hash estavel da instancia —
+    // nuvem hasheia o cluster de 3 p/ nao desmanchar o aglomerado.
+    float distInst = distance(inst.xyz, uCamPos);
+    float imp = smoothstep(uLod.x, uLod.y, distInst);
+    if (uLodTipo > 0.5) {
+      float fracao = 1.0 - (1.0 - uLod.z) * imp;
+      if (distInst > uLod.y) fracao *= 1.0 - smoothstep(uLod.y, uLod.w, distInst);
+      float hid = (uLodTipo > 1.5 && uLodTipo < 2.5)
+        ? floor(float(gl_InstanceID) / 3.0) : float(gl_InstanceID);
+      if (fract(hid * 0.6180339887) >= fracao) {
+        vcol = vec3(0.0); vpos = inst.xyz; vuv = vec2(0.0); vtronco = 0.0;
+        gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return;
+      }
+    }
     float species=inst.w<0.0?floor(-inst.w/10.0):0.0;
     float size=abs(inst.w)-species*10.0;
     vec3 p=pos*size;
     if(species>0.5 && species<1.5){ p.xz*=0.45; p.y*=1.9; }
     else if(species>1.5 && species<2.5){ p.xz*=0.7; p.y*=1.35; }
     else if(species>2.5){ p.xz*=1.5; p.y*=0.55; }
+    // Impostor continuo: longe, o cone achata e alarga ate disco de copa
+    // (leitura aerea de mata); nuvem/passaro/pluma encolhem um pouco.
+    if (modo > 0.5) { p.y *= mix(1.0, 0.38, imp); p.xz *= mix(1.0, 1.45, imp); }
+    else p *= mix(1.0, 0.75, imp);
     vec3 col=icol; vtronco=0.0; vuv=vec2(0.0);
     if(modo>0.5){
       float h1=fract(float(gl_InstanceID)*0.6180339887);
@@ -784,6 +834,7 @@ function initGL(note) {
   const treeU = { mvp: gl.getUniformLocation(treeProg, 'mvp'), time: gl.getUniformLocation(treeProg, 'time'), alpha: gl.getUniformLocation(treeProg, 'alpha'),
     camPos: gl.getUniformLocation(treeProg, 'uCamPos'), solDir: gl.getUniformLocation(treeProg, 'uSolDir'), grade: gl.getUniformLocation(treeProg, 'uGrade'),
     vento: gl.getUniformLocation(treeProg, 'vento'), modo: gl.getUniformLocation(treeProg, 'modo'),
+    lod: gl.getUniformLocation(treeProg, 'uLod'), lodTipo: gl.getUniformLocation(treeProg, 'uLodTipo'),
     atlas: gl.getUniformLocation(treeProg, 'uAtlas'), atlasTexel: gl.getUniformLocation(treeProg, 'uAtlasTexel') };
   const skyU = { grade: gl.getUniformLocation(skyProg, 'uGrade') };
   const Q = QUAL[S.qualidade];
@@ -803,6 +854,13 @@ function initGL(note) {
       // pos-grade); rio azul vivo com verde contido p/ nao girar p/ ciano.
       c = [0.44 - 0.28 * k, 0.55 - 0.05 * k, 0.22];
       if (river > 0.18) { const r = Math.min(1, (river - 0.18) / 0.4); c = c.map((v, i) => v * (1 - r) + [0.12, 0.36, 0.72][i] * r); } }
+    // Impostor pintado: mata assada na cor do vertice onde a arvore nasce
+    // (alt 28..1900, umidade>0.32). De longe a fracao de arvores cai e quem
+    // segura a leitura de floresta e esta cor, nao geometria.
+    if (alt >= 28 && alt <= 1900 && moist > 0.32 && river <= 0.18) {
+      const fm = 0.38 * smoothstep(0.32, 0.75, moist);
+      c = c.map((v, i) => v * (1 - fm) + [0.10, 0.34, 0.13][i] * fm);
+    }
     // Neve/rocha de altitude: mistura suave (world.js), sem corte binário.
     if (alt > 0) { altCor = corAltitude(c, alt, wx, wz); c = altCor.slice(0, 3); }
     const hx = at(Math.min(G, x + 1), z)[0] - at(Math.max(0, x - 1), z)[0];
@@ -858,6 +916,10 @@ function initGL(note) {
       let c = alt < 0 ? [0.09, 0.38, 0.58]
          : alt < 28 ? [0.96, 0.80, 0.52] : s2.river > 0.18 ? [0.12, 0.36, 0.72]
          : [0.44 - 0.28 * kk, 0.55 - 0.05 * kk, 0.22];
+      if (alt >= 28 && alt <= 1900 && s2.moist > 0.32 && s2.river <= 0.18) {
+        const fm = 0.38 * smoothstep(0.32, 0.75, s2.moist);
+        c = c.map((v, i) => v * (1 - fm) + [0.10, 0.34, 0.13][i] * fm);
+      }
       // Mesma mistura suave do mesh global (s2.alt, sem o micro-relevo):
       // sem ela o patch redesenhava o corte binário por cima do Kura.
       if (s2.alt > 0) c = corAltitude(c, s2.alt, wx, wz).slice(0, 3);
@@ -912,8 +974,28 @@ function initGL(note) {
     icol.set(col, placed * 3);
     placed++;
   }
-  const instBuf = buffer(inst.subarray(0, placed * 4));
-  const icolBuf = buffer(icol.subarray(0, placed * 3));
+  // Celulas espaciais 8x8 (125 km): instancias ordenadas por celula p/ o
+  // frame desenhar so a fracao LOD de cada celula (offset no atributo,
+  // sem reupload) e pular celula alem de lodSome. Ordem interna e a de
+  // plantio (aleatoria), entao cortar a fracao raleia uniforme, sem buraco.
+  const LOD_CEL = 8, celulaDe = (wx, wz) =>
+    clamp(Math.floor((wz + 500) / 125), 0, 7) * LOD_CEL + clamp(Math.floor((wx + 500) / 125), 0, 7);
+  const ordem = Array.from({ length: placed }, (_, i) => i)
+    .sort((a, b) => celulaDe(inst[a * 4], inst[a * 4 + 2]) - celulaDe(inst[b * 4], inst[b * 4 + 2]));
+  const instOrd = new Float32Array(placed * 4), icolOrd = new Float32Array(placed * 3);
+  const celulasArvores = [];
+  ordem.forEach((src, dst) => {
+    instOrd.set(inst.subarray(src * 4, src * 4 + 4), dst * 4);
+    icolOrd.set(icol.subarray(src * 3, src * 3 + 3), dst * 3);
+    const cel = celulaDe(inst[src * 4], inst[src * 4 + 2]);
+    const ultima = celulasArvores[celulasArvores.length - 1];
+    if (!ultima || ultima.cel !== cel)
+      celulasArvores.push({ cel, inicio: dst, total: 1,
+        cx: (cel % LOD_CEL) * 125 - 437.5, cz: Math.floor(cel / LOD_CEL) * 125 - 437.5 });
+    else ultima.total++;
+  });
+  const instBuf = buffer(instOrd);
+  const icolBuf = buffer(icolOrd);
   const CLOUDS = 270;
   const cloudInst = new Float32Array(CLOUDS * 4), cloudCol = new Float32Array(CLOUDS * 3);
   for (let i = 0; i < CLOUDS; i += 3) {
@@ -944,10 +1026,19 @@ function initGL(note) {
   const casaProg = prog(`#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec3 nor;
   layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2;
-  uniform mat4 mvp; out vec2 vuv; out vec3 vnor; out vec3 vpos; out float vtom;
+  uniform mat4 mvp; uniform vec3 uCamPos; uniform vec4 uLod;
+  out vec2 vuv; out vec3 vnor; out vec3 vpos; out float vtom;
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
-    vec3 p=pos*inst2.x; p=vec3(p.x*c+p.z*sn, p.y, -p.x*sn+p.z*c)+inst.xyz;
+    vec3 p=pos*inst2.x;
+    float distCasa = distance(inst.xyz, uCamPos);
+    if (distCasa >= uLod.w) { // culling: alem do alcance, nem rasteriza
+      vuv=vec2(0.0); vnor=vec3(0.0,1.0,0.0); vpos=inst.xyz; vtom=1.0;
+      gl_Position=vec4(0.0,0.0,-2.0,1.0); return;
+    }
+    float impCasa = smoothstep(uLod.x, uLod.y, distCasa);
+    p.y *= mix(1.0, 0.45, impCasa); p.xz *= mix(1.0, 1.25, impCasa);
+    p=vec3(p.x*c+p.z*sn, p.y, -p.x*sn+p.z*c)+inst.xyz;
     vnor=vec3(nor.x*c+nor.z*sn, nor.y, -nor.x*sn+nor.z*c);
     vuv=uv; if(uv.y<0.5) vuv.x+=inst2.y*0.5; // palha(0) -> telha(1)
     vtom=inst2.z; vpos=p;
@@ -965,7 +1056,7 @@ function initGL(note) {
   }`);
   const casaU = { mvp: gl.getUniformLocation(casaProg,'mvp'), atlas: gl.getUniformLocation(casaProg,'uAtlas'),
     camPos: gl.getUniformLocation(casaProg,'uCamPos'), solDir: gl.getUniformLocation(casaProg,'uSolDir'),
-    grade: gl.getUniformLocation(casaProg,'uGrade') };
+    grade: gl.getUniformLocation(casaProg,'uGrade'), lod: gl.getUniformLocation(casaProg,'uLod') };
   const TILE = { madeira:[0,0.5], pedra:[0.5,0.5], palha:[0,0] };
   const casaPos=[], casaUv=[], casaNor=[];
   function casaFace(pts, tile, sub) {
@@ -1188,23 +1279,35 @@ function initGL(note) {
     gl.uniform1i(treeU.atlas, 2); gl.uniform1f(treeU.atlasTexel, atlasTexel);
     gl.bindBuffer(gl.ARRAY_BUFFER, treeVbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
-    gl.vertexAttribDivisor(1, 1);
-    gl.bindBuffer(gl.ARRAY_BUFFER, icolBuf); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-    gl.vertexAttribDivisor(2, 1);
-    const visible = Math.floor(placed * clamp(700 / S.dist, QUAL[S.qualidade].lodPiso, 1));
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, visible);
+    gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2);
+    gl.vertexAttribDivisor(1, 1); gl.vertexAttribDivisor(2, 1);
+    const qLod = QUAL[S.qualidade];
+    gl.uniform4f(treeU.lod, qLod.lodPerto, qLod.lodLonge, qLod.lodPiso, qLod.lodSome);
+    gl.uniform1f(treeU.lodTipo, 0); // arvore: fracao por celula na CPU
+    for (const cel of celulasArvores) {
+      const dCel = Math.hypot(cel.cx - S.camPos[0], S.camPos[1] - 8, cel.cz - S.camPos[2]);
+      const fracao = decisaoLod(dCel, S.qualidade).fracao;
+      if (fracao <= 0) continue; // culling da celula inteira
+      const n = Math.max(1, Math.floor(cel.total * fracao));
+      gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, cel.inicio * 16);
+      gl.bindBuffer(gl.ARRAY_BUFFER, icolBuf);
+      gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, cel.inicio * 12);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, n);
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cloudColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-    gl.uniform1f(treeU.modo, 0); // nuvens/passaros/pluma sem tronco/vento de arvore
+    gl.uniform1f(treeU.modo, 0); gl.uniform1f(treeU.lodTipo, 2); // nuvem: hash por cluster
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(treeU.alpha, 0.38);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, Math.min(CLOUDS, QUAL[S.qualidade].nuvens));
     gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
+    gl.uniform1f(treeU.lodTipo, 1); // passaro: hash individual
     gl.bindBuffer(gl.ARRAY_BUFFER, birdVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, birdGeo.length / 3, Math.min(BIRDS, QUAL[S.qualidade].passaros));
+    gl.uniform1f(treeU.lodTipo, 3); // pluma: hash raleia, silhueta fica
     gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
@@ -1214,6 +1317,7 @@ function initGL(note) {
     gl.useProgram(casaProg);
     gl.uniformMatrix4fv(casaU.mvp,false,m);
     gl.uniform3fv(casaU.camPos,S.camPos); gl.uniform3fv(casaU.solDir,SOL_DIR); gl.uniform1f(casaU.grade,gGrade);
+    gl.uniform4f(casaU.lod, qLod.lodPerto * 1.6, qLod.lodLonge * 1.6, qLod.lodPiso, qLod.lodSome * 1.6);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,atlasTex);
     gl.uniform1i(casaU.atlas,2);
     gl.bindBuffer(gl.ARRAY_BUFFER,casaVbo);  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(0,0);

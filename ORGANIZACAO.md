@@ -51,6 +51,7 @@ talaroa-webgpu/
 │   ├── test_qualidade.mjs  ← níveis e queda automática (25 testes)
 │   ├── test_besiege.mjs    ← paleta/texturas (7 testes)
 │   ├── test_hud.mjs        ← HUD atlas (10 testes)
+│   ├── test_lod.mjs        ← LOD/impostores (8 testes)
 │   ├── package.json / package-lock.json
 │   └── node_modules/   ← só esbuild (não versionar)
 ├── .gitignore
@@ -66,7 +67,7 @@ preserva esses dois caminhos.
 - **Um arquivo publicado, zero asset externo.** O jogo inteiro é o
   `index.html` gerado (~54 KB); textura, som e mundo nascem de código.
 - **Fonte separada do build.** Edita-se `source/`, o build gera a raiz.
-- **Testes por assunto**, 67 no total, rodando sobre o código real.
+- **Testes por assunto**, 75 no total, rodando sobre o código real.
 - **Atlas isolado** em pasta própria, sem misturar com o jogo.
 
 ## O que precisa de intervenção
@@ -317,3 +318,35 @@ explicada; (e) prova visual no Moto G52 quando o corte toca tela.
 internos da closure, dedup `TILE` × origens UV, `npm test` único, e as partes
 futuras das metas (`avatar.js`, `missoes.js`, `tempo.js`, `som.js`) entrando
 na ordem pelo efeito de carga de cada uma.
+
+## LOD com impostores — 22/12/2026
+
+A pedido do autor ("vamos caprichar e fazer mais LOD com impostores").
+Anéis por distância da câmera ao objeto, orçamento por nível em `QUAL`
+(`lodPerto`/`lodLonge`/`lodSome`; Baixo 420/1050/1500, Médio 520/1250/1800,
+Alto 650/1500/2100), decisão pura em `lodFracao`/`lodImpostor`/`decisaoLod`
+(bloco entre sentinelas `LOD_PURO_*`, provado por `source/test_lod.mjs`, 8
+testes; suíte total 75).
+
+- **Árvores:** instâncias ordenadas em células espaciais 8×8 (125 km); o
+  frame desenha só a fração LOD de cada célula (offset no atributo, sem
+  reupload) e pula célula além de `lodSome`. Perto fração 1, longe cai ao
+  `lodPiso` e depois a 0. Vista geral no Baixo desenha ~24% das árvores
+  (antes ~73% pela fórmula global `700/S.dist`); perto de sítio, a célula
+  do centro segue cheia.
+- **Impostor contínuo:** no shader, longe o cone achata (×0,38) e alarga
+  (×1,45) até disco de copa — morph suave por `smoothstep`, sem troca de
+  malha, sem pop. Casas idem, mais suave e com alcance ×1,6 (vila é
+  símbolo); além do alcance, culling no vertex shader.
+- **Nuvens/pássaros/pluma:** culling por hash estável da instância contra a
+  mesma fração LOD (nuvem hasheia o cluster de 3; pluma raleia mantendo a
+  silhueta). Quem apaga é o fade da fração até 0 — a névoa atual
+  (densidade 0,00038) só cobre ~25–40% nas distâncias do jogo e não
+  esconderia corte seco; o teste documenta essa premissa.
+- **Impostor pintado:** cor de mata assada no vértice do terreno (mesh
+  global e patch, mesma fórmula) onde a árvore nasce — de longe, com a
+  fração de árvores baixa, é ela que segura a leitura de floresta.
+
+Risco visual conhecido (só o olho no Moto G52 prova): vista geral com copa
+em disco e floresta mais rala pode ler como "ilha careca" se a mata assada
+não segurar; pluma mais rala de longe no Baixo.
