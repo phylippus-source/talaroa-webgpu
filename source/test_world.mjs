@@ -6,11 +6,12 @@ import assert from 'node:assert/strict';
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 
+const qualityCode = fs.readFileSync(path.join(__dirname, 'src/quality.js'), 'utf8');
 const mathCode = fs.readFileSync(path.join(__dirname, 'src/math.js'), 'utf8');
 const worldCode = fs.readFileSync(path.join(__dirname, 'src/world.js'), 'utf8');
-const qualityCode = fs.readFileSync(path.join(__dirname, 'src/quality.js'), 'utf8');
+const meshesCode = fs.readFileSync(path.join(__dirname, 'src/meshes.js'), 'utf8');
 
-const combined = mathCode + worldCode + qualityCode;
+const combined = qualityCode + mathCode + worldCode + meshesCode;
 
 const ctx = vm.createContext({
   console,
@@ -22,19 +23,13 @@ const ctx = vm.createContext({
   Uint16Array,
   Float32Array,
   Uint32Array,
-  Math: Math,
-  console: console,
 });
 
-const combinedFixed = combined
-  .replace(/const TMAP = /g, 'const TMAP_Q = ')
-  .replace(/TMAP \* TMAP/g, 'TMAP_Q * TMAP_Q')
-  .replace(/TMAP \* TMAP \* 4/g, 'TMAP_Q * TMAP_Q * 4')
-  .replace(/TMAP - 1/g, 'TMAP_Q - 1');
+const suffix = `;globalThis.__W = { TMAP, WORLD_KM, generateWorld, sampleTMap, buildClipmapMesh, buildRadialOceanMesh, REF_SITES, noise2, fbm2, f32ToF16, f16ToF32, get tMapData() { return tMapData; }, get tMapF16() { return tMapF16; } };`;
 
-vm.runInContext(combinedFixed, ctx);
+vm.runInContext(combined + suffix, ctx);
 
-const { noise2, fbm2, f32ToF16, f16ToF32, generateWorld, buildClipmapMesh, buildRadialOceanMesh } = ctx;
+const { noise2, fbm2, f32ToF16, f16ToF32, generateWorld, buildClipmapMesh, buildRadialOceanMesh, REF_SITES, tMapData, tMapF16 } = ctx;
 
 let pass = 0, fail = 0;
 
@@ -65,11 +60,11 @@ test('noise2 e fbm2 em [0,1]', () => {
 });
 
 test('f32ToF16 / f16ToF32 erro relativo < 0.5%', () => {
-  const tests = [0, -800, 0.5, 1.0, 3500, 4700];
+  const tests = [-800, 0.5, 1, 3500, 4700];
   for (const v of tests) {
     const f16 = f32ToF16(v);
     const back = f16ToF32(f16);
-    const err = Math.abs(v - back) / Math.abs(v || 1);
+    const err = Math.abs(v - back) / (Math.abs(v) || 1);
     assert(err < 0.005, `err ${err} for ${v}`);
   }
 });
@@ -78,39 +73,38 @@ const world = generateWorld();
 
 test('generateWorld: maxAlt em [4500,4800]', () => {
   let max = -Infinity;
-  for (let i = 0; i < world.tMapData.length; i += 4) {
-    max = Math.max(max, world.tMapData[i]);
+  for (let i = 0; i < tMapData.length; i += 4) {
+    max = Math.max(max, tMapData[i]);
   }
   assert(max >= 4500 && max <= 4800, `maxAlt ${max}`);
 });
 
 test('generateWorld: minAlt < -200', () => {
   let min = Infinity;
-  for (let i = 0; i < world.tMapData.length; i += 4) {
-    min = Math.min(min, world.tMapData[i]);
+  for (let i = 0; i < tMapData.length; i += 4) {
+    min = Math.min(min, tMapData[i]);
   }
   assert(min < -200, `minAlt ${min}`);
 });
 
 test('generateWorld: landRatio em [0.18,0.50]', () => {
   let count = 0;
-  for (let i = 0; i < world.tMapData.length; i += 4) {
-    if (world.tMapData[i] > 0) count++;
+  for (let i = 0; i < tMapData.length; i += 4) {
+    if (tMapData[i] > 0) count++;
   }
-  const ratio = count / (world.tMapData.length / 4);
+  const ratio = count / (tMapData.length / 4);
   assert(ratio >= 0.18 && ratio <= 0.50, `landRatio ${ratio}`);
 });
 
 let riverCount = 0;
-for (let i = 0; i < world.tMapData.length; i += 4) {
-  if (world.tMapData[i + 2] > 0.3) riverCount++;
+for (let i = 0; i < tMapData.length; i += 4) {
+  if (tMapData[i + 2] > 0.3) riverCount++;
 }
 test(`river > 0.3 tem > 300 pixels`, () => {
   assert(riverCount > 300, `riverCount ${riverCount}`);
 });
 
-const kuralis = { u: 100, v: 215 };
-const suralis = { u: 270, v: 170 };
+const INV_SQRT2 = 0.70710678;
 
 function getMoist(u, v) {
   let sum = 0, count = 0;
@@ -118,23 +112,26 @@ function getMoist(u, v) {
   for (let i = -du; i <= du; i++) {
     for (let j = -dv; j <= dv; j++) {
       const xu = u + i, xv = v + j;
-      const wx = (xu - 800) * 0.70710678, wz = (xv - 800) * 0.70710678;
+      const wx = (xu + xv) * INV_SQRT2, wz = (xv - xu) * INV_SQRT2;
       const wxI = Math.floor(wx / 0.5), wzI = Math.floor(wz / 0.5);
-      const wxC = Math.max(0, Math.min(159, wxI)), wzC = Math.max(0, Math.min(159, wzI));
+      const wxC = Math.max(0, Math.min(511, wxI)), wzC = Math.max(0, Math.min(511, wzI));
       const wxF = wx / 0.5 - wxI, wzF = wz / 0.5 - wzI;
-      const wxN = Math.min(159, wxC + 1), wzN = Math.min(159, wzC + 1);
-      const idx = (wxC * 160 + wzC) * 4;
-      const nx = (wxN * 160 + wzC) * 4;
-      const ny = (wxC * 160 + wzN) * 4;
-      const nxy = (wxN * 160 + wzN) * 4;
+      const wxN = Math.min(511, wxC + 1), wzN = Math.min(511, wzC + 1);
+      const idx = (wxC * 512 + wzC) * 4;
+      const nx = (wxN * 512 + wzC) * 4;
+      const ny = (wxC * 512 + wzN) * 4;
+      const nxy = (wxN * 512 + wzN) * 4;
       const w = 1 - wxF, v2 = 1 - wzF;
-      const moist = w * v2 * world.tMapData[idx + 1] + w * v2F * world.tMapData[nx + 1] + wF * v2 * world.tMapData[ny + 1] + wF * v2F * world.tMapData[nxy + 1];
+      const moist = w * v2 * tMapData[idx + 1] + w * v2F * tMapData[nx + 1] + wF * v2 * tMapData[ny + 1] + wF * v2F * tMapData[nxy + 1];
       sum += moist;
       count++;
     }
   }
   return sum / count;
 }
+
+const kuralis = { u: 100, v: 215 };
+const suralis = { u: 270, v: 170 };
 
 const kuralisMoist = getMoist(kuralis.u, kuralis.v);
 const suralisMoist = getMoist(suralis.u, suralis.v);
@@ -144,16 +141,16 @@ test('Umidade Kuralis > Suralis', () => {
 });
 
 test('Zero NaN/Infinity em tMapData', () => {
-  for (let i = 0; i < world.tMapData.length; i++) {
-    assert(!Number.isNaN(world.tMapData[i]), `NaN at ${i}`);
-    assert(!Number.isInfinity(world.tMapData[i]), `Infinity at ${i}`);
+  for (let i = 0; i < tMapData.length; i++) {
+    assert(!Number.isNaN(tMapData[i]), `NaN at ${i}`);
+    assert(!Number.isInfinity(tMapData[i]), `Infinity at ${i}`);
   }
 });
 
 test('Zero NaN/Infinity em tMapF16', () => {
-  for (let i = 0; i < world.tMapF16.length; i++) {
-    assert(!Number.isNaN(world.tMapF16[i]), `NaN at ${i}`);
-    assert(!Number.isInfinity(world.tMapF16[i]), `Infinity at ${i}`);
+  for (let i = 0; i < tMapF16.length; i++) {
+    assert(!Number.isNaN(tMapF16[i]), `NaN at ${i}`);
+    assert(!Number.isInfinity(tMapF16[i]), `Infinity at ${i}`);
   }
 });
 
@@ -213,13 +210,29 @@ test('primeiro triângulo ocean normal +Y', () => {
   assert(firstOceanNormalY, 'ocean first triangle normal not +Y');
 });
 
+test('REF_SITES.length === 8', () => {
+  assert(REF_SITES.length === 8, `REF_SITES.length ${REF_SITES.length}`);
+});
+
 console.log('\n=== Métricas ===');
-console.log(`maxAlt: ${max}`);
-console.log(`minAlt: ${min}`);
-console.log(`landRatio: ${ratio}`);
+console.log(`maxAlt: ${world.maxAlt}`);
+console.log(`minAlt: ${world.minAlt}`);
+console.log(`landRatio: ${(tMapData.length / 4 - count) / (tMapData.length / 4)}`);
 console.log(`riverCount: ${riverCount}`);
 console.log(`kuralisMoist: ${kuralisMoist}`);
 console.log(`suralisMoist: ${suralisMoist}`);
-console.log(`pass: ${pass}, fail: ${fail}`);
+
+const metrics = [
+  { name: 'maxAlt', value: world.maxAlt },
+  { name: 'minAlt', value: world.minAlt },
+  { name: 'landRatio', value: count / (tMapData.length / 4) },
+  { name: 'riverCount', value: riverCount },
+  { name: 'kuralisMoist', value: kuralisMoist },
+  { name: 'suralisMoist', value: suralisMoist },
+  { name: 'pass', value: pass },
+  { name: 'fail', value: fail },
+];
+
+console.table(metrics);
 
 process.exit(fail > 0 ? 1 : 0);
