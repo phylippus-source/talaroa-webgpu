@@ -6,7 +6,7 @@ import { transformSync } from 'esbuild';
 
 url.pathToFileURL(process.cwd());
 
-const FILES = ['quality.js', 'math.js', 'shaders.js', 'world.js', 'main.js'];
+const FILES = ['quality.js', 'math.js', 'shaders.js', 'world.js', 'meshes.js', 'main.js'];
 
 const readFiles = () => FILES.map(f => fs.readFileSync(path.join('./src/', f), 'utf-8')).join('\n');
 
