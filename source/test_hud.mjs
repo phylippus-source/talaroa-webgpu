@@ -21,8 +21,16 @@ ok('main: atualizarInstrumentos definida e chamada no frame',
   main.includes('function atualizarInstrumentos()') && main.includes('atualizarInstrumentos();'));
 ok('main: 8 vistas temporárias com ícone, número visível, aria-label e click (não pointerdown)',
   main.includes('VISTAS_FOCO.forEach') && main.includes('class="num"') &&
-  main.includes("addEventListener('click', () => irParaVista(i))") &&
+  main.includes("b.addEventListener('click', e => {") && main.includes('irParaVista(i);') &&
   tpl.includes('#sites .num'));
+ok('mobile: HUD não rouba gesto, safe areas ativas, qualidade no click',
+  tpl.includes('viewport-fit=cover') && tpl.includes('overscroll-behavior:none') &&
+  /#hud \{ pointer-events:none/.test(tpl) &&
+  /#sites \{ pointer-events:none/.test(tpl) && /#sites button \{ pointer-events:auto/.test(tpl) &&
+  /#qualidade \{ pointer-events:none/.test(tpl) && /#qualidade button \{ pointer-events:auto/.test(tpl) &&
+  tpl.includes('env(safe-area-inset-bottom)') &&
+  main.includes("b.addEventListener('click', () => { if (nivel !== S.qualidade)") &&
+  !main.includes("addEventListener('pointerdown', e => { e.preventDefault(); if (nivel")); 
 ok('main: H alterna classe sem-hud (não display inline)',
   main.includes("classList.toggle('sem-hud')"));
 ok('main: correções auditoria 2 intactas (saldo, URL, aba oculta, 2º degrau)',

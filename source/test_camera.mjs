@@ -17,6 +17,8 @@ vm.runInContext(math + world + main.slice(ini, fim) +
      clampPitch, margemPiso, pisoCamera, suavizarCamY, velocidadeCamera,
      nearCamera, meiaFov, faixaNevoa, tamanhoPatch, fracaoMedidor,
      alvoTerrenoY, bloqueiaSubida, passosVarredura, TAN_70,
+     quedaBorda, pisoComBorda, distForaRetangulo, pisoCopaArvore,
+     PINCA_MIN_PX, alvoPinca, respostaJoystick, decairVelocidade, passoRoda,
      groundHeight, get tMapData() { return tMapData; } };`, ctx);
 const C = ctx.__C;
 let pass = 0, fail = 0;
@@ -153,6 +155,66 @@ t('varredura: substeps proporcionais ao deslocamento, sem túnel', () => {
   assert(main.includes('S.pisoVarredura = Math.max(S.pisoVarredura'));
   assert(main.includes('function pisoCasas(wx, wz)'));
   assert(main.includes('bloqueiaSubida(S.centerX + sx'));
+});
+
+t('oclusão refinada: borda suave da casa, copa grande colide, longe sem parede', () => {
+  // dentro da planta: teto cheio; na folga desce contínuo; além: nada
+  assert.equal(C.pisoComBorda(10, 16, 0, 1.4), 16);
+  const meio = C.pisoComBorda(10, 16, 0.7, 1.4);
+  assert(meio > 10 && meio < 16, 'meio da folga: ' + meio);
+  assert.equal(C.pisoComBorda(10, 16, 1.4, 1.4), -Infinity);
+  assert.equal(C.pisoComBorda(10, 16, 50, 1.4), -Infinity); // sem parede invisível longe
+  let ant = C.pisoComBorda(10, 16, 0, 1.4);
+  for (let d = 0.1; d < 1.4; d += 0.1) { // deslize monotônico, sem salto
+    const y = C.pisoComBorda(10, 16, d, 1.4);
+    assert(y <= ant + 1e-9 && ant - y < 1.5, 'salto na borda em ' + d);
+    ant = y;
+  }
+  // planta retangular: canto do telhado (3,4x2,85) dentro, lateral fora
+  assert.equal(C.distForaRetangulo(3.4, 2.85, 3.4, 2.85), 0);
+  assert(C.distForaRetangulo(0, 4, 3.4, 2.85) > 1);
+  // árvore grande (espécie 1, tam 3): topo ~8,3 colide no centro e na borda
+  const copa = C.pisoCopaArvore(5, 3, 1, 0);
+  assert(copa > 13 && copa < 13.6, 'topo da copa: ' + copa);
+  const raio = 0.62 * 3 * 0.45;
+  assert(Math.abs(C.pisoCopaArvore(5, 3, 1, raio) - (5 + 0.75 * 3 * 1.9)) < 1e-9,
+    'borda da copa contínua');
+  assert.equal(C.pisoCopaArvore(5, 3, 1, raio + 2), -Infinity);
+  assert.equal(C.pisoCopaArvore(5, 1, 0, 0), -Infinity); // pequena/arbusto não colide
+  // ligação real: sem gate de regime, hash de árvores no frame e na varredura
+  assert(!main.includes("if (!regimePertoChao(S.dist, S.pitch)) return -Infinity"),
+    'gate de regime voltou p/ casas');
+  assert(main.includes('function pisoArvores(wx, wz)'));
+  assert((main.match(/pisoArvores\(/g) || []).length >= 3, 'pisoArvores fora do frame/varredura');
+  assert(main.includes('distForaRetangulo(lx, lz, 3.4, 2.85)'), 'planta retangular desligada');
+});
+
+t('toque refinado: pinça sem salto, joystick fino, inércia e roda', () => {
+  assert.equal(C.PINCA_MIN_PX, 24);
+  // reancorar no limiar: mesmo distTarget, abertura dobrada = metade da dist
+  assert.equal(C.alvoPinca(200, 100, 100), 200);
+  assert.equal(C.alvoPinca(200, 100, 200), 100);
+  assert.equal(C.alvoPinca(200, 100, 50), 400);
+  assert.equal(C.alvoPinca(12, 24, 10000), C.DIST_MIN); // clamp sempre
+  assert(main.includes('S.pinchStart < PINCA_MIN_PX'), 'limiar da pinça desligado');
+  // joystick: deadzone neutra, fino no meio, total = 1, monotônico
+  assert.equal(C.respostaJoystick(0.1), 0);
+  assert.equal(C.respostaJoystick(0.15), 0);
+  assert(C.respostaJoystick(0.5) > 0.2 && C.respostaJoystick(0.5) < 0.5,
+    'meio do curso fino: ' + C.respostaJoystick(0.5));
+  assert.equal(C.respostaJoystick(1), 1);
+  assert.equal(C.respostaJoystick(3), 1);
+  // inércia decai sem trocar de sinal e para
+  let v = 2;
+  for (let i = 0; i < 240; i++) { const n = C.decairVelocidade(v, 1 / 60); assert(n >= 0 && n <= v); v = n; }
+  assert.equal(v, 0);
+  // roda: pixel, linha (Firefox) e pinça de trackpad na mesma escala
+  assert(Math.abs(C.passoRoda(100, 0, false) - Math.exp(0.1)) < 1e-12);
+  assert(Math.abs(C.passoRoda(3, 1, false) - Math.exp(0.099)) < 1e-12);
+  assert(C.passoRoda(-10, 0, true) < C.passoRoda(-10, 0, false));
+  // WASD/teclas/vistas intactos (a inércia não pode roubar o teclado)
+  assert(main.includes("S.keys['w']") && main.includes("e.key === '0'") &&
+    main.includes("ajustarEpoca(e.key === '.' ? 0.05 : -0.05)"));
 });
 
 console.log(`\n${pass} testes de câmera verdes, ${fail} falhas`);

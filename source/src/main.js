@@ -171,6 +171,60 @@ const tamanhoPatch = dist => Math.max(30, clampDist(dist) * 1.1);
 // Medidor de altura do HUD na faixa nova (log entre DIST_MIN e DIST_MAX).
 const fracaoMedidor = dist =>
   clamp(Math.log(clampDist(dist) / DIST_MIN) / Math.log(DIST_MAX / DIST_MIN), 0, 1);
+// Oclusão refinada (item 5/5): o piso de um obstáculo não liga/desliga na
+// borda da planta — fora dela ele desce suave até a base numa folga curta,
+// então a câmera desliza por cima da casa/copa em vez de saltar quando o
+// ponto cruza a borda (a subida do suavizarCamY é imediata de propósito).
+// Além da folga devolve -Infinity: longe do obstáculo não há parede
+// invisível, quem manda é o piso do terreno (que já está acima da base).
+const quedaBorda = (dFora, folga) =>
+  folga > 0 ? 1 - smoothstep(0, folga, Math.max(0, dFora)) : (dFora <= 0 ? 1 : 0);
+function pisoComBorda(baseY, topoY, dFora, folga) {
+  if (!(topoY > baseY) || dFora >= folga) return -Infinity;
+  return baseY + (topoY - baseY) * quedaBorda(dFora, folga);
+}
+// Distância fora de um retângulo centrado (0 dentro): a planta da casa é
+// retangular e girada — o círculo antigo (r=3,4) deixava os cantos do
+// telhado (meia-diagonal ~4,3) fora da colisão e inflava as laterais.
+const distForaRetangulo = (lx, lz, hx, hz) =>
+  Math.hypot(Math.max(Math.abs(lx) - hx, 0), Math.max(Math.abs(lz) - hz, 0));
+// Piso da copa de árvore grande: cone real da geometria (raio 0,62 e topo
+// 1,45 no espaço do cone, escalas por espécie iguais às do vertex shader).
+// Dentro do raio o piso é a superfície do cone; fora, desce na folga até a
+// base. Árvore pequena/arbusto da fibra (topo < 3,4 Y) não colide: câmera
+// de rua passa por cima dela pelo piso do terreno, sem virar parede.
+const ESCALA_COPA = [[1, 1], [0.45, 1.9], [0.7, 1.35], [1.5, 0.55]]; // [xz, y] por espécie
+function pisoCopaArvore(baseY, tamanho, especie, r) {
+  const esc = ESCALA_COPA[especie] || ESCALA_COPA[0];
+  const topo = 1.45 * tamanho * esc[1];
+  if (!(topo >= 3.4) || !isFinite(r)) return -Infinity;
+  const raio = 0.62 * tamanho * esc[0];
+  if (r <= raio) return baseY + tamanho * esc[1] * (1.45 - 0.70 * (r / raio));
+  return pisoComBorda(baseY, baseY + 0.75 * tamanho * esc[1],
+    r - raio, Math.max(0.5, raio * 0.6));
+}
+// Toque refinado (item 5/5), lógica pura: pinça com limiar (dedos colados
+// não viram zoom hipersensível — reancora quando a abertura passa de
+// 24 px, sem salto), joystick com curva fina perto do centro e deflexão
+// total valendo 1, inércia do arrasto decaindo sem oscilar e roda do
+// mouse normalizada (linha/página do Firefox, pinça de trackpad ctrl).
+const PINCA_MIN_PX = 24;
+const alvoPinca = (camStart, pinchStart, d) =>
+  clampDist((isFinite(camStart) ? camStart : DIST_MAX) *
+    Math.max(1, pinchStart || 1) / Math.max(1, d || 1));
+const JOY_DEADZONE = 0.15; // fração do raio; abaixo disso o joystick é neutro
+const respostaJoystick = mag => {
+  const m = isFinite(mag) ? mag : 0;
+  if (m <= JOY_DEADZONE) return 0;
+  return Math.pow((Math.min(1, m) - JOY_DEADZONE) / (1 - JOY_DEADZONE), 1.35);
+};
+const decairVelocidade = (v, dt) => {
+  const r = (isFinite(v) ? v : 0) * Math.exp(-4.5 * Math.max(0, dt || 0));
+  return Math.abs(r) < 0.02 ? 0 : r;
+};
+const passoRoda = (deltaY, deltaMode, ctrl) =>
+  Math.exp((isFinite(deltaY) ? deltaY : 0) *
+    (deltaMode === 1 ? 33 : deltaMode === 2 ? 400 : 1) * (ctrl ? 0.01 : 0.001));
 // CAMERA_PURO_FIM
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
@@ -407,8 +461,9 @@ function qualidadeInicial() {
 const S = {
   centerX: 0, centerZ: 0, yaw: 0.78, pitch: 0.85, dist: 950, distTarget: 950, ready: false,
   targetY: null, camY: null, dtFrame: 0, pisoVarredura: -Infinity, // alvo na altura do terreno + colisão suavizada
-  dragging: false, lastX: 0, lastY: 0, keys: {}, joy: null, joyUp: false, joyDown: false,
-  pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null,
+  dragging: false, lastX: 0, lastY: 0, velYaw: 0, velPitch: 0, ultimoArrasto: 0,
+  keys: {}, joy: null, joyUp: false, joyDown: false,
+  pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null, joyReserva: null,
   audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
   camPos: [0, 700, 0], vistaAtiva: 7, qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qQuedas: 0,
   epoca: epocaInicial(), epocaAnim: false // Escala do Tempo (item 4/5): época global da construção
@@ -486,6 +541,7 @@ function irParaVista(i) {
   const v = VISTAS_FOCO[i]; if (!v) return;
   S.centerX = clamp(v.wx, -520, 520); S.centerZ = clamp(v.wz, -520, 520);
   S.yaw = v.yaw; S.pitch = clampPitch(v.pitch);
+  S.velYaw = 0; S.velPitch = 0; // vista nova não herda o giro do arrasto anterior
   if (S.ready) { S.distTarget = clampDist(v.dist); S.targetY = alvoTerrenoY(S.centerX, S.centerZ, v.dist); }
   S.vistaAtiva = i;
   hudMsg.textContent = v.name + ' — ' + v.role;
@@ -1499,6 +1555,38 @@ function initGL(note) {
   });
   const instBuf = buffer(instOrd);
   const icolBuf = buffer(icolOrd);
+  // Hash espacial só das árvores grandes (topo >= 3,4 Y) p/ a colisão da
+  // câmera: célula de 4 km, consulta 3x3 em pisoArvores. Construído uma
+  // vez sobre instOrd (a ordem desenhada); perto da câmera a fração LOD
+  // da célula é 1, então toda árvore colidível está desenhada. Sem RNG,
+  // sem draw call novo — só leitura das instâncias que já existem.
+  const arvoresGrandes = new Map();
+  const celulaColisao = (wx, wz) =>
+    clamp(Math.floor((wx + 500) / 4), 0, 250) * 512 + clamp(Math.floor((wz + 500) / 4), 0, 250);
+  for (let i = 0; i < placed; i++) {
+    const w = instOrd[i * 4 + 3], sp = w < 0 ? Math.floor(-w / 10) : 0;
+    const tam = Math.abs(w) - sp * 10;
+    if (1.45 * tam * (ESCALA_COPA[sp] || ESCALA_COPA[0])[1] < 3.4) continue;
+    const chave = celulaColisao(instOrd[i * 4], instOrd[i * 4 + 2]);
+    if (!arvoresGrandes.has(chave)) arvoresGrandes.set(chave, []);
+    arvoresGrandes.get(chave).push(i);
+  }
+  function pisoArvores(wx, wz) {
+    let teto = -Infinity;
+    const cx = clamp(Math.floor((wx + 500) / 4), 0, 250);
+    const cz = clamp(Math.floor((wz + 500) / 4), 0, 250);
+    for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) {
+      const lista = arvoresGrandes.get(gx * 512 + gz);
+      if (!lista) continue;
+      for (const i of lista) {
+        const w = instOrd[i * 4 + 3], sp = w < 0 ? Math.floor(-w / 10) : 0;
+        const r = Math.hypot(wx - instOrd[i * 4], wz - instOrd[i * 4 + 2]);
+        teto = Math.max(teto,
+          pisoCopaArvore(instOrd[i * 4 + 1], Math.abs(w) - sp * 10, sp, r));
+      }
+    }
+    return teto;
+  }
   const CLOUDS = 270;
   const cloudInst = new Float32Array(CLOUDS * 4), cloudCol = new Float32Array(CLOUDS * 3);
   for (let i = 0; i < CLOUDS; i += 3) {
@@ -1651,9 +1739,9 @@ function initGL(note) {
   }
   const casaVbo=buffer(new Float32Array(casaPos)), casaUvbo=buffer(new Float32Array(casaUv)),
         casaNbo=buffer(new Float32Array(casaNor)), casaModbo=buffer(new Float32Array(casaMod));
-  const casaInst=[], casaInst2=[];
+  const casaInst=[], casaInst2=[], centrosVila=[];
   for (const [site,dx,dz,meta,raio,declMax] of [[REF_SITES[4],10,14,48,44,0.7],[REF_SITES[3],8,4,32,34,0.55]]) {
-    const cx=site.wx+dx, cz=site.wz+dz; let feitas=0, tent=0;
+    const cx=site.wx+dx, cz=site.wz+dz; centrosVila.push([cx, cz]); let feitas=0, tent=0;
     while (feitas<meta && tent++<meta*300) {
       const ang=rnd()*Math.PI*2, r=raio*Math.sqrt(rnd());
       const wx=cx+Math.cos(ang)*r, wz=cz+Math.sin(ang)*r, t=sampleTMap(wx,wz);
@@ -1695,14 +1783,21 @@ function initGL(note) {
   const casaInstBuf=buffer(new Float32Array(casaInst)), casaInst2Buf=buffer(new Float32Array(casaInst2));
   const casaTotal=casaInst.length/4;
   hudMsg.textContent = placed.toLocaleString('pt-BR') + ' árvores';
-  // Colisão com casas (só regime perto, só as desenhadas no nível):
-  // dentro da planta da casa o piso vira o telhado + margem — a câmera
-  // desliza por cima em vez de entrar na parede. Alvo dentro da casa
-  // não importa; quem colide é a câmera. A altura acompanha o estágio da
-  // obra (alturaCasa): terreno livre, fundação degrau, pronta 4,9 como
-  // sempre; anexo colide na zona dele (varanda 2,65, silo 5,95).
+  // Colisão com casas (só as desenhadas no nível): dentro da planta o
+  // piso vira o telhado + margem — a câmera desliza por cima em vez de
+  // entrar na parede. Sem gate de regime (item 5/5): longe/alto o teto
+  // fica abaixo da câmera e não faz nada; o gate antigo deixava entrar
+  // na casa a dist>80 com pitch baixo ou pitch alto colado. Quem limita
+  // o custo é a distância aos centros de vila (casa nasce a <=44 do
+  // centro; além de 58 não há planta nem folga p/ colidir). Planta é o
+  // retângulo girado do telhado (3,4x2,85) com borda suave de 1,4 local:
+  // aproximando, o piso sobe gradual — deslize, não salto. A altura
+  // acompanha o estágio da obra (alturaCasa); anexo idem na zona dele.
   function pisoCasas(wx, wz) {
-    if (!regimePertoChao(S.dist, S.pitch)) return -Infinity;
+    let pertoVila = false;
+    for (const [cx, cz] of centrosVila)
+      if (Math.hypot(wx - cx, wz - cz) < 58) { pertoVila = true; break; }
+    if (!pertoVila) return -Infinity;
     let teto = -Infinity;
     const total = Math.min(QUAL[S.qualidade].casas, casaTotal);
     for (let i = 0; i < total; i++) {
@@ -1710,18 +1805,24 @@ function initGL(note) {
       const obra = progressoCasa(hash, S.epoca);
       if (obra <= 0) continue; // so terreno: nada p/ colidir
       const dx = wx - casaInst[i * 4], dz = wz - casaInst[i * 4 + 2];
-      const r = 3.4 * escala;
-      if (dx * dx + dz * dz < r * r)
-        teto = Math.max(teto, casaInst[i * 4 + 1] + alturaCasa(hash, S.epoca) * escala);
+      if (dx * dx + dz * dz > 64) continue; // >8 km: nem planta nem folga
+      const base = casaInst[i * 4 + 1];
+      const c = Math.cos(casaInst[i * 4 + 3]), sn = Math.sin(casaInst[i * 4 + 3]);
+      const lx = (c * dx - sn * dz) / escala, lz = (sn * dx + c * dz) / escala;
+      teto = Math.max(teto, pisoComBorda(base,
+        base + alturaCasa(hash, S.epoca) * escala,
+        distForaRetangulo(lx, lz, 3.4, 2.85), 1.4));
       const gAnexo = crescimentoModulo(obra, 3);
       if (gAnexo > 0) {
-        const c = Math.cos(casaInst[i * 4 + 3]), sn = Math.sin(casaInst[i * 4 + 3]);
-        const lx = (c * dx - sn * dz) / escala, lz = (sn * dx + c * dz) / escala;
         const variante = varianteAnexo(hash);
-        if (variante === 'varanda' && lx > 2.6 && lx < 4.9 && Math.abs(lz) < 2.05)
-          teto = Math.max(teto, casaInst[i * 4 + 1] + (0.5 + 2.15 * gAnexo) * escala);
-        else if (variante === 'silo' && (lx - 4.35) * (lx - 4.35) + lz * lz < 1.45 * 1.45)
-          teto = Math.max(teto, casaInst[i * 4 + 1] + 5.95 * gAnexo * escala);
+        if (variante === 'varanda')
+          teto = Math.max(teto, pisoComBorda(base,
+            base + (0.5 + 2.15 * gAnexo) * escala,
+            distForaRetangulo(lx - 3.75, lz, 1.15, 2.05), 1.0));
+        else if (variante === 'silo')
+          teto = Math.max(teto, pisoComBorda(base,
+            base + 5.95 * gAnexo * escala,
+            Math.hypot(lx - 4.35, lz) - 1.45, 1.0));
       }
     }
     return teto;
@@ -1738,6 +1839,7 @@ function initGL(note) {
     // proporcional a distancia; sobe na hora, desce suavizado (sem tremer).
     const piso = Math.max(pisoCamera(cam[0], cam[2], S.dist),
       pisoCasas(cam[0], cam[2]) + margemPiso(S.dist),
+      pisoArvores(cam[0], cam[2]) + margemPiso(S.dist),
       isFinite(S.pisoVarredura) ? S.pisoVarredura : -Infinity);
     cam[1] = suavizarCamY(S.camY, cam[1], piso, S.dtFrame);
     S.camY = cam[1];
@@ -1763,11 +1865,21 @@ function initGL(note) {
   }
   canvas.onpointermove = e => {
     if (!S.dragging) return;
-    S.yaw -= (e.clientX - S.lastX) * 0.005;
-    S.pitch = clampPitch(S.pitch + (e.clientY - S.lastY) * 0.005);
+    const dYaw = -(e.clientX - S.lastX) * 0.005;
+    const dPitch = (e.clientY - S.lastY) * 0.005;
+    S.yaw += dYaw;
+    S.pitch = clampPitch(S.pitch + dPitch);
+    // Velocidade do arrasto p/ inércia ao soltar (moveCamera decai):
+    // média móvel sobre o dt real do evento, teto 2,5 rad/s — flick
+    // gira um pouco e para, sem girar a ilha inteira nem oscilar.
+    const agora = performance.now();
+    const dtEv = clamp((agora - S.ultimoArrasto) / 1000, 0.008, 0.1);
+    S.ultimoArrasto = agora;
+    S.velYaw = clamp(S.velYaw * 0.6 + (dYaw / dtEv) * 0.4, -2.5, 2.5);
+    S.velPitch = clamp(S.velPitch * 0.6 + (dPitch / dtEv) * 0.4, -2.5, 2.5);
     S.lastX = e.clientX; S.lastY = e.clientY;
   };
-  canvas.onwheel = e => { e.preventDefault(); S.distTarget = clampDist(S.distTarget * Math.exp(e.deltaY * 0.001)); }; // multiplicativo: mesma sensacao perto do minimo
+  canvas.onwheel = e => { e.preventDefault(); S.distTarget = clampDist(S.distTarget * passoRoda(e.deltaY, e.deltaMode, e.ctrlKey)); }; // multiplicativo: mesma sensacao perto do minimo
   S.ready = true; // a partir daqui comandos externos podem mexer em S.distTarget (antes: window.__cameraDist)
   const keyName = e => e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
   addEventListener('keydown', e => { S.keys[keyName(e)] = true; if (['arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())) e.preventDefault(); });
@@ -1782,6 +1894,16 @@ function initGL(note) {
   function moveCamera(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000 || 0); lastT = now;
     S.dtFrame = dt;
+    // Inércia do arrasto: só sem dedo no canvas (pinça/arrasto mandam);
+    // pitch que bate no clamp zera a velocidade dele, sem ficar empurrando.
+    if (!S.dragging && S.pointers.size === 0 && (S.velYaw || S.velPitch)) {
+      S.yaw += S.velYaw * dt;
+      const pNovo = clampPitch(S.pitch + S.velPitch * dt);
+      if (pNovo === PITCH_MIN || pNovo === PITCH_MAX) S.velPitch = 0;
+      S.pitch = pNovo;
+      S.velYaw = decairVelocidade(S.velYaw, dt);
+      S.velPitch = decairVelocidade(S.velPitch, dt);
+    }
     // Tecla T: a vila se constrói do terreno à pronta em ~10 s.
     if (S.epocaAnim) {
       S.epoca = Math.min(1, S.epoca + dt / 10);
@@ -1821,7 +1943,8 @@ function initGL(note) {
       const camX = S.centerX + offX, camZ = S.centerZ + offZ;
       S.pisoVarredura = Math.max(S.pisoVarredura,
         pisoCamera(camX, camZ, S.dist),
-        pisoCasas(camX, camZ) + margemPiso(S.dist));
+        pisoCasas(camX, camZ) + margemPiso(S.dist),
+        pisoArvores(camX, camZ) + margemPiso(S.dist));
     }
     // Zoom E/Q e botoes subir/descer multiplicativo (exp): descer de 170
     // a 12 leva ~2,2 s, subir de 12 a 1400 ~4 s, sem disparar perto.
@@ -2045,15 +2168,19 @@ const pinchBaseline = () => { S.pinchStart = pinchDist(); S.pinchCamStart = S.re
 // (As teclas em si são limpas no listener dentro de initGL.)
 function resetInput() {
   S.pointers.clear(); S.dragging = false; S.pinchStart = 0;
-  S.joyPointerId = null; S.joy = null; S.joyUp = false; S.joyDown = false;
+  S.velYaw = 0; S.velPitch = 0;
+  S.joyPointerId = null; S.joyReserva = null; S.joy = null; S.joyUp = false; S.joyDown = false;
 }
 addEventListener('blur', resetInput);
 document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
 canvas.addEventListener('pointerdown', e => {
   S.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-  if (S.pointers.size === 1) { S.dragging = true; S.lastX = e.clientX; S.lastY = e.clientY; }
-  else { S.dragging = false; pinchBaseline(); }
+  S.velYaw = 0; S.velPitch = 0; // dedo novo segura a câmera: inércia morre
+  if (S.pointers.size === 1) {
+    S.dragging = true; S.lastX = e.clientX; S.lastY = e.clientY;
+    S.ultimoArrasto = performance.now();
+  } else { S.dragging = false; pinchBaseline(); }
 });
 canvas.addEventListener('pointermove', e => {
   const p = S.pointers.get(e.pointerId);
@@ -2063,8 +2190,11 @@ canvas.addEventListener('pointermove', e => {
     S.dragging = false;
     const d = pinchDist();
     if (d > 0) {
-      if (!S.pinchStart) pinchBaseline();
-      else if (S.ready) S.distTarget = clampDist(S.pinchCamStart * S.pinchStart / d);
+      // Dedos colados (<24 px): não zooma nem ancora — reancora quando a
+      // abertura cruza o limiar, com o distTarget ainda intacto (sem salto
+      // ao trocar/adicionar dedos, o par é sempre os 2 primeiros do mapa).
+      if (S.pinchStart < PINCA_MIN_PX) { if (d >= PINCA_MIN_PX) pinchBaseline(); }
+      else if (S.ready) S.distTarget = alvoPinca(S.pinchCamStart, S.pinchStart, d);
     }
   }
 });
@@ -2073,11 +2203,17 @@ const endCanvasPointer = e => {
   if (S.pointers.size === 1) {
     const [p] = [...S.pointers.values()];
     S.dragging = true; S.lastX = p.x; S.lastY = p.y; S.pinchStart = 0;
+    S.velYaw = 0; S.velPitch = 0; S.ultimoArrasto = performance.now();
   } else if (S.pointers.size >= 2) { S.dragging = false; pinchBaseline(); } // novo par: reancora, sem salto
-  else { S.dragging = false; S.pinchStart = 0; }
+  else {
+    S.dragging = false; S.pinchStart = 0;
+    // Segurou parado antes de soltar: sem inércia fantasma do último move.
+    if (performance.now() - S.ultimoArrasto > 120) { S.velYaw = 0; S.velPitch = 0; }
+  }
 };
 canvas.addEventListener('pointerup', endCanvasPointer);
 canvas.addEventListener('pointercancel', endCanvasPointer);
+canvas.addEventListener('lostpointercapture', endCanvasPointer); // idempotente: delete falha se já saiu
 addEventListener('keydown', e => {
   if (e.key === '0') irParaVista(7); // 0 = alias da vista geral (tecla 8)
   else if (e.key >= '1' && e.key <= '8') irParaVista(Number(e.key) - 1);
@@ -2114,59 +2250,89 @@ if (sitesEl) {
     b.setAttribute('aria-pressed', i === 7 ? 'true' : 'false');
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + v.icone + '"/></svg>' +
       '<span class="num" aria-hidden="true">' + (i + 1) + '</span>';
-    b.addEventListener('click', () => irParaVista(i)); // click: arrastar a lista não dispara voo
+    // Toque x arrasto: click só voa se o dedo quase não andou desde o
+    // pointerdown (arrastar a lista/rolar sobre o ícone não dispara);
+    // click de teclado não tem pointerdown e passa direto.
+    let toqueX = null, toqueY = null;
+    b.addEventListener('pointerdown', e => { toqueX = e.clientX; toqueY = e.clientY; });
+    b.addEventListener('click', e => {
+      const arrastou = toqueX !== null &&
+        Math.hypot(e.clientX - toqueX, e.clientY - toqueY) > 12;
+      toqueX = toqueY = null;
+      if (!arrastou) irParaVista(i);
+    });
     sitesEl.appendChild(b);
   });
 }
 const qualEl = document.getElementById('qualidade');
 if (qualEl) ['baixo','medio','alto'].forEach(nivel => {
   const b = document.createElement('button'); b.textContent = QUAL[nivel].rotulo; b.dataset.nivel = nivel;
-  b.addEventListener('pointerdown', e => { e.preventDefault(); if (nivel !== S.qualidade) aplicarQualidade(nivel, 'manual'); });
+  // click, não pointerdown: tocar e arrastar pra fora cancela (antes o
+  // pointerdown já trocava o nível e recarregava a página no meio do gesto).
+  b.addEventListener('click', () => { if (nivel !== S.qualidade) aplicarQualidade(nivel, 'manual'); });
   qualEl.appendChild(b);
 });
 pintarBotoesQualidade();
 const joyEl = document.getElementById('joystick');
 if (joyEl) {
-  const JOY_DEADZONE = 0.15; // fração do raio; abaixo disso o joystick é neutro
   const setJoy = e => {
     const r = joyEl.getBoundingClientRect();
     const dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
     const dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
     const mag = Math.hypot(dx, dy);
-    let jx = 0, jy = 0;
-    if (mag > JOY_DEADZONE) {
-      // Reescala [deadzone..1] -> [0..1]: sem salto ao sair da zona morta e
-      // deflexão total continua valendo 1 (diagonal não passa de 1).
-      const s = Math.min(1, (mag - JOY_DEADZONE) / (1 - JOY_DEADZONE)) / mag;
-      jx = dx * s; jy = dy * s;
-    }
+    // Deadzone + curva fina (respostaJoystick): sem salto ao sair da zona
+    // morta, controle fino perto do centro, deflexão total continua 1 e
+    // diagonal não passa de 1. O pino do HUD segue o valor já curvado.
+    const s = mag > 0 ? respostaJoystick(mag) / mag : 0;
     if (!S.joy) S.joy = { x: 0, y: 0 };
-    S.joy.x = jx; S.joy.y = jy;
+    S.joy.x = dx * s; S.joy.y = dy * s;
   };
-  // Só o ponteiro que apertou move/solta o joystick: um segundo dedo (ou o
-  // pointerup dele) não rouba nem mata o comando do primeiro.
+  // Captura robusta: só o ponteiro dono move/solta; um segundo dedo fica
+  // de reserva (posição acompanhada) e assume sem re-toque quando o dono
+  // solta — trocar de polegar no meio do movimento não mata o comando.
   joyEl.addEventListener('pointerdown', e => {
     e.preventDefault();
-    if (S.joyPointerId !== null) return;
-    S.joyPointerId = e.pointerId;
-    try { joyEl.setPointerCapture(e.pointerId); } catch (_) {}
-    setJoy(e);
+    if (S.joyPointerId === null) {
+      S.joyPointerId = e.pointerId;
+      try { joyEl.setPointerCapture(e.pointerId); } catch (_) {}
+      setJoy(e);
+    } else if (e.pointerId !== S.joyPointerId) {
+      S.joyReserva = { id: e.pointerId, clientX: e.clientX, clientY: e.clientY };
+      try { joyEl.setPointerCapture(e.pointerId); } catch (_) {}
+    }
   }, { passive: false });
-  joyEl.addEventListener('pointermove', e => { if (e.pointerId === S.joyPointerId) { e.preventDefault(); setJoy(e); } }, { passive: false });
-  const endJoy = e => { if (e.pointerId === S.joyPointerId) { S.joyPointerId = null; S.joy = null; } };
+  joyEl.addEventListener('pointermove', e => {
+    if (e.pointerId === S.joyPointerId) { e.preventDefault(); setJoy(e); }
+    else if (S.joyReserva && e.pointerId === S.joyReserva.id) {
+      S.joyReserva.clientX = e.clientX; S.joyReserva.clientY = e.clientY;
+    }
+  }, { passive: false });
+  const endJoy = e => {
+    if (S.joyReserva && e.pointerId === S.joyReserva.id) S.joyReserva = null;
+    if (e.pointerId !== S.joyPointerId) return;
+    if (S.joyReserva) {
+      S.joyPointerId = S.joyReserva.id;
+      const reserva = S.joyReserva; S.joyReserva = null;
+      setJoy(reserva);
+    } else { S.joyPointerId = null; S.joy = null; }
+  };
   joyEl.addEventListener('pointerup', endJoy);
   joyEl.addEventListener('pointercancel', endJoy);
+  joyEl.addEventListener('lostpointercapture', endJoy);
   const upEl = document.getElementById('up'), downEl = document.getElementById('down');
   // pointercancel/leave também limpam: deslizar o dedo para fora ou o sistema
   // cancelar o toque não pode deixar o zoom ligado. Soltar a captura implícita
   // do toque é o que faz o pointerleave disparar ao sair do botão.
   const bindZoomBtn = (el, flag) => {
     if (!el) return;
+    // Conjunto de ponteiros: dois dedos no botão, um solta e o outro
+    // continua segurando o zoom (antes qualquer pointerup desligava).
+    const ativos = new Set();
     el.addEventListener('pointerdown', e => {
-      e.preventDefault(); S[flag] = true;
+      e.preventDefault(); ativos.add(e.pointerId); S[flag] = true;
       try { el.releasePointerCapture(e.pointerId); } catch (_) {}
     }, { passive: false });
-    const off = () => S[flag] = false;
+    const off = e => { ativos.delete(e.pointerId); S[flag] = ativos.size > 0; };
     el.addEventListener('pointerup', off);
     el.addEventListener('pointercancel', off);
     el.addEventListener('pointerleave', off);

@@ -692,3 +692,49 @@ padding, sem RNG novo).
   varanda/silo em toda vila pronta pode poluir a leitura de longe —
   números de ajuste são as janelas `JANELAS_MODULO`, os limiares de
   `varianteAnexo` e a duração da tecla T, em `main.js`.
+
+## Câmera/oclusão e mobile — item 5/5 da fila (22/12/2026)
+
+Lógica de câmera de jogo + mobile das skills MengTo adaptada ao WebGL2
+próprio (sem Three.js, sem draw call novo — continua 10). Escala de
+550.000 km², bioma/direção, 70° impossível de escalar, alvo média
+centro+4 bordas, substep+varredura, WASD/teclas 0–8/T/,/. e vistas
+intactos; `world.js` não foi tocado.
+
+- **Oclusão com borda suave:** piso de casa/anexo/copa desce gradual
+  numa folga curta fora da planta (`pisoComBorda`) — a câmera desliza
+  por cima em vez de saltar ao cruzar a borda; além da folga, nada
+  (sem parede invisível longe, quem manda é o piso do terreno).
+- **Casa na planta real:** retângulo girado do telhado (3,4×2,85) em
+  vez do círculo r=3,4 que deixava os cantos fora; sem gate de regime
+  (dist>80 com pitch baixo e pitch alto colado entravam na casa) —
+  custo limitado pela distância aos centros de vila e teto abaixo da
+  câmera longe/alto não faz nada. Colisão segue o estágio da obra.
+- **Árvore grande colide:** hash espacial 4 km só das de topo ≥3,4 Y
+  (mata úmida alta e pinheiro alto; arbusto da fibra não vira parede),
+  piso = superfície do cone da copa + folga, ligado no frame e na
+  varredura. Perto a fração LOD da célula é 1: colidível = desenhada.
+- **Arrasto com inércia contida:** velocidade média do gesto, teto
+  2,5 rad/s, decaimento exponencial; dedo novo, pinça, vista e
+  segurar parado antes de soltar zeram. Roda normalizada (linha do
+  Firefox, pinça de trackpad com ctrl).
+- **Toque no Moto G52:** pinça com limiar de 24 px (dedos colados
+  reancoram sem salto ao abrir; par estável = 2 primeiros ponteiros,
+  trocar dedo reancora); joystick com deadzone 0,15 + curva fina
+  (meio do curso ~0,30, total 1) e dedo reserva que assume sem
+  re-toque; subir/descer por conjunto de ponteiros; ícones de vista
+  só voam em toque (arrasto >12 px não dispara) e qualidade trocou
+  pointerdown por click (arrastar pra fora cancela, sem reload no
+  meio do gesto); HUD/lista/container com `pointer-events:none` e
+  botões `auto` (placa não rouba arrasto/pinça); `viewport-fit=cover`
+  ativa as safe areas que já existiam, alvos ≥44 px mantidos.
+- Suíte: 108 testes verdes (+2 câmera, +1 HUD). Sem verificação
+  visual/touch real: julgar na vista 2 descendo à rua e girando entre
+  casas/árvores grandes (deslize sem salto nem entrar na copa), pinça
+  começando com dedos colados, joystick em meia deflexão e troca de
+  polegar, arrastar sobre o HUD e sobre os ícones no Moto G52. Risco
+  conhecido: inércia pode parecer escorregadia se o teto/decaimento
+  não casarem com o dedo dele e a folga da copa pode levantar a câmera
+  cedo demais em mata fechada — números de ajuste são teto 2,5 e
+  decaimento 4,5 (`decairVelocidade`), folgas de `pisoComBorda`/
+  `pisoCopaArvore` e curva 1,35 de `respostaJoystick`, em `main.js`.
