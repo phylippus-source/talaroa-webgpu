@@ -236,7 +236,7 @@ function initGL(note) {
   const plumeInst = new Float32Array(90 * 4), plumeCol = new Float32Array(90 * 3);
   const kura = REF_SITES[0];
   for (let i = 0; i < 90; i++) {
-    plumeInst.set([kura.wx + (rnd() - 0.5) * 14 + i * 0.55, 58 + i * 0.85, kura.wz + (rnd() - 0.5) * 14, 3 + i * 0.22], i * 4);
+    plumeInst.set([kura.wx + (rnd() - 0.5) * 8 + i * 0.35, 58 + i * 0.45, kura.wz + (rnd() - 0.5) * 8, 1.6 + i * 0.10], i * 4);
     plumeCol.set([0.82, 0.84, 0.86], i * 3);
   }
   const plumeInstBuf = buffer(plumeInst), plumeColBuf = buffer(plumeCol);
@@ -402,7 +402,9 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(alphaLoc, 0.45);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, 90);
+    gl.uniform1f(alphaLoc, 1); gl.disable(gl.BLEND);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     if (usePost) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -537,7 +539,7 @@ async function init() {
 canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointerup', () => dragging = false);
 addEventListener('keydown', e => {
-  if (e.key === '0') { centerX = 0; centerZ = 0; if (window.__cameraDist) window.__cameraDist(950); }
+  if (e.key === '0') { centerX = 0; centerZ = 0; if (window.__cameraDist) window.__cameraDist(950); hud.textContent = 'Talaroa 3D — vista geral · arrastar olha · WASD voa · 1–8 sítios'; }
   else if (e.key >= '1' && e.key <= '8') {
     const site = REF_SITES[Number(e.key) - 1];
     if (site) { centerX = site.wx; centerZ = site.wz; if (window.__cameraDist) window.__cameraDist(240); hud.textContent = site.name + ' — ' + site.role; }
