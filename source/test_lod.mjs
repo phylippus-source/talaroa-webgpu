@@ -6,8 +6,8 @@ const src = fs.readFileSync(new URL('./src/main.js', import.meta.url), 'utf8');
 const ini = src.indexOf('// LOD_PURO_INICIO'), fim = src.indexOf('// LOD_PURO_FIM');
 assert(ini >= 0 && fim > ini, 'sentinelas do bloco LOD sumiram');
 const trecho = src.slice(src.indexOf('const QUAL'), src.indexOf('const QKEY')) + src.slice(ini, fim);
-const { QUAL, lodFracao, lodImpostor, decisaoLod } =
-  eval(math + trecho + ';({QUAL, lodFracao, lodImpostor, decisaoLod})');
+const { QUAL, lodFracao, lodImpostor, decisaoLod, lodPluma, PLUMA_PISO } =
+  eval(math + trecho + ';({QUAL, lodFracao, lodImpostor, decisaoLod, lodPluma, PLUMA_PISO})');
 let pass = 0; const t = (n, f) => { f(); pass++; console.log('✓', n); };
 const niveis = ['baixo', 'medio', 'alto'];
 
@@ -126,6 +126,18 @@ t('calibracao: zoom maximo Baixo nao le ilha careca, geral contida', () => {
   };
   assert(media(1400, 1.45) >= 0.07, 'zoom maximo careca: ' + media(1400, 1.45));
   assert(media(950, 0.85) <= 0.27, 'vista geral pesada: ' + media(950, 0.85));
+});
+
+t('pluma marco: piso garantido, nunca some, topo inteiro no Baixo', () => {
+  for (const nv of niveis) {
+    const lp = lodPluma(QUAL[nv]);
+    for (const d of [950, 1400, 2500, 4000])
+      assert(lodFracao(d, lp) >= PLUMA_PISO - 1e-6, `${nv} pluma abaixo do piso em ${d}`);
+    assert.equal(QUAL[nv].pluma, 90, nv + ' pluma truncada');
+  }
+  let vivos = 0; for (let i = 0; i < 90; i++) if ((i * 0.6180339887) % 1 < PLUMA_PISO) vivos++;
+  assert(vivos >= 54, 'hash da pluma no piso: ' + vivos + '/90');
+  assert(src.includes('lodPluma(qLod)'), 'draw da pluma sem piso proprio');
 });
 
 console.log(pass + ' testes LOD verdes');

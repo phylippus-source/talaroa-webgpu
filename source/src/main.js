@@ -62,7 +62,7 @@ function indiceVistaAtiva(cx, cz, preferida) {
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
-  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:45, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:24 },
+  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:24 },
   medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:48 },
   alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:80 }
 };
@@ -101,6 +101,17 @@ function decisaoLod(dist, nivel) {
   const fracao = lodFracao(dist, q);
   return { fracao, impostor: lodImpostor(dist, q), visivel: fracao > 0,
            anel: fracao >= 1 ? 2 : fracao > 0 ? 1 : 0 };
+}
+// Pluma do Monte Kura é marco: piso próprio de fração e sem lodSome —
+// nunca some nem raleia demais (antes: 12/45 na vista geral Baixo, 2/45
+// no zoom máximo, 0 além do lodSome). Reusa o padrão das casas (aneis
+// x1,6); o piso do uLod já é a fração mínima da fórmula do shader, e
+// lodSome gigante desliga o fade final. Baixo desenha os 90 blobs como
+// os outros níveis: truncar em 45 cortava o topo da pluma justamente no
+// Moto G52. Custo: +1.800 tri/frame no Baixo, ~0,8% das árvores.
+const PLUMA_PISO = 0.60;
+function lodPluma(q) {
+  return { lodPerto: q.lodPerto * 1.6, lodLonge: q.lodLonge * 1.6, lodPiso: PLUMA_PISO, lodSome: 1e9 };
 }
 // LOD_PURO_FIM
 // Queda automática (só desce, nunca sobe sozinha): julga janelas de ~333 ms
@@ -1368,7 +1379,8 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, birdInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, birdColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, birdGeo.length / 3, Math.min(BIRDS, QUAL[S.qualidade].passaros));
-    gl.uniform1f(treeU.lodTipo, 3); // pluma: hash raleia, silhueta fica
+    gl.uniform1f(treeU.lodTipo, 3); // pluma: marco com piso proprio (lodPluma)
+    { const lp = lodPluma(qLod); gl.uniform4f(treeU.lod, lp.lodPerto, lp.lodLonge, lp.lodPiso, lp.lodSome); }
     gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
