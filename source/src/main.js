@@ -12,7 +12,7 @@ function initGL(note) {
   hud.textContent = note;
   const gl = canvas.getContext('webgl2');
   if (!gl) throw new Error('sem WebGPU nem WebGL2 neste navegador');
-  let yaw = 0.78, pitch = 0.85, dist = 950;
+  let distTarget = 950, yaw = 0.78, pitch = 0.85, dist = 950;
   const vs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
   uniform mat4 mvp; out vec3 vcol; out float vdist; out vec3 vpos;
@@ -147,7 +147,7 @@ function initGL(note) {
     gl.bindBuffer(type || gl.ARRAY_BUFFER, b); gl.bufferData(type || gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; }
   const vbo = buffer(new Float32Array(verts)), cbo = buffer(new Float32Array(cols));
   const ibo = buffer(new Uint32Array(idx), gl.ELEMENT_ARRAY_BUFFER);
-  const PATCH = 96;
+  const PATCH = 64;
   const patchVerts = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
   const patchCols = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
   const patchIdx = [];
@@ -275,8 +275,8 @@ function initGL(note) {
     pitch = clamp(pitch + (e.clientY - lastY) * 0.005, 0.15, 1.45);
     lastX = e.clientX; lastY = e.clientY;
   };
-  canvas.onwheel = e => { e.preventDefault(); dist = clamp(dist * Math.exp(e.deltaY * 0.001), 60, 1600); };
-  window.__cameraDist = v => { dist = v; };
+  canvas.onwheel = e => { e.preventDefault(); distTarget = clamp(distTarget * Math.exp(e.deltaY * 0.001), 90, 1600); };
+  window.__cameraDist = v => { distTarget = v; };
   const keys = {};
   const keyName = e => e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
   addEventListener('keydown', e => { keys[keyName(e)] = true; if (['arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())) e.preventDefault(); });
@@ -292,14 +292,15 @@ function initGL(note) {
     if (keys['s'] || keys['arrowdown']) { centerX -= fx * speed; centerZ -= fz * speed; }
     if (keys['a'] || keys['arrowleft']) { centerX -= rx * speed; centerZ -= rz * speed; }
     if (keys['d'] || keys['arrowright']) { centerX += rx * speed; centerZ += rz * speed; }
-    if (keys['e']) dist = clamp(dist - speed * 1.6, 60, 1600);
-    if (keys['q']) dist = clamp(dist + speed * 1.6, 60, 1600);
+    if (keys['e']) distTarget = clamp(distTarget - speed * 1.6, 90, 1600);
+    if (keys['q']) distTarget = clamp(distTarget + speed * 1.6, 90, 1600);
     if (window.__joy) {
       centerX += (fx * -window.__joy.y + rx * window.__joy.x) * speed * 2.2;
       centerZ += (fz * -window.__joy.y + rz * window.__joy.x) * speed * 2.2;
     }
-    if (window.__joyUp) dist = clamp(dist - speed * 1.6, 60, 1600);
-    if (window.__joyDown) dist = clamp(dist + speed * 1.6, 60, 1600);
+    if (window.__joyUp) distTarget = clamp(distTarget - speed * 1.6, 90, 1600);
+    if (window.__joyDown) distTarget = clamp(distTarget + speed * 1.6, 90, 1600);
+    dist += (distTarget - dist) * Math.min(1, dt * 6);
     centerX = clamp(centerX, -520, 520); centerZ = clamp(centerZ, -520, 520);
   }
   const postProg = prog(`#version 300 es
