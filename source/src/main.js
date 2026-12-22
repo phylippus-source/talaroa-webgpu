@@ -180,8 +180,9 @@ function initGL(note) {
   const seg = 6;
   for (let i = 0; i < seg; i++) {
     const a1 = i / seg * Math.PI * 2, a2 = (i + 1) / seg * Math.PI * 2;
-    cone.push(Math.cos(a1) * 0.5, 0, Math.sin(a1) * 0.5, Math.cos(a2) * 0.5, 0, Math.sin(a2) * 0.5, 0, 1.6, 0);
-    cone.push(Math.cos(a1) * 0.18, 0, Math.sin(a1) * 0.18, Math.cos(a2) * 0.18, 0, Math.sin(a2) * 0.18, Math.cos(a1) * 0.18, 0.5, Math.sin(a1) * 0.18);
+    cone.push(Math.cos(a1) * 0.09, 0, Math.sin(a1) * 0.09, Math.cos(a2) * 0.09, 0, Math.sin(a2) * 0.09, Math.cos(a1) * 0.07, 0.55, Math.sin(a1) * 0.07);
+    cone.push(Math.cos(a1) * 0.55, 0.75, Math.sin(a1) * 0.55, Math.cos(a2) * 0.55, 0.75, Math.sin(a2) * 0.55, 0, 1.45, 0);
+    cone.push(Math.cos(a1) * 0.55, 0.75, Math.sin(a1) * 0.55, Math.cos(a2) * 0.55, 0.75, Math.sin(a2) * 0.55, 0, 0.45, 0);
   }
   const treeVbo = buffer(new Float32Array(cone));
   const blob = [];
@@ -208,10 +209,10 @@ function initGL(note) {
     if (alt < 20 || alt > 1900 || moist < 0.32 || rnd() > moist) continue;
     const wx = (gx / 512 - 0.5) * 1000, wz = (gz / 512 - 0.5) * 1000;
     let size, col, species;
-    if (alt < 120 && moist > 0.55) { species = 1; size = 2.2 + rnd(); col = [0.10, 0.48, 0.22]; }
-    else if (alt > 1300) { species = 2; size = 1.6 + rnd() * 0.8; col = [0.05, 0.26, 0.18]; }
-    else if (moist < 0.48) { species = 3; size = 0.7 + rnd() * 0.5; col = [0.32, 0.42, 0.14]; }
-    else { species = 0; size = 1.3 + rnd() * 1.2; col = [0.04 + rnd() * 0.06, 0.34 + rnd() * 0.18, 0.12]; }
+    if (alt < 120 && moist > 0.55) { species = 1; size = 2.2 + rnd(); col = [0.16, 0.40, 0.20]; }
+    else if (alt > 1300) { species = 2; size = 1.6 + rnd() * 0.8; col = [0.10, 0.28, 0.18]; }
+    else if (moist < 0.48) { species = 3; size = 0.7 + rnd() * 0.5; col = [0.34, 0.40, 0.18]; }
+    else { species = 0; size = 1.3 + rnd() * 1.2; col = [0.10 + rnd() * 0.06, 0.32 + rnd() * 0.12, 0.14]; }
     if (species > 0) size = -(species * 10 + size);
     inst.set([wx, alt * 0.012, wz, size], placed * 4);
     icol.set(col, placed * 3);
