@@ -19,7 +19,19 @@ function initGL(note) {
   void main(){ vcol=col; vec4 p=mvp*vec4(pos,1.0); vdist=p.w; gl_Position=p; }`;
   const fs = `#version 300 es
   precision highp float; in vec3 vcol; in float vdist; out vec4 o;
-  void main(){ float fog=1.0-exp(-vdist*0.00035); o=vec4(mix(vcol,vec3(0.62,0.76,0.90),fog*0.6),1.0); }`;
+  float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
+    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+  void main(){
+    vec2 sp=gl_FragCoord.xy;
+    float det=noise(sp*0.08)*0.5+noise(sp*0.35)*0.3+noise(sp*1.4)*0.2;
+    vec3 col=vcol*(0.82+0.36*det);
+    float fog=1.0-exp(-vdist*0.00035);
+    col=mix(col,vec3(0.62,0.76,0.90),fog*0.6);
+    col=col*(2.51*col+0.03)/(col*(2.43*col+0.59)+0.14);
+    float dith=(hash(sp)-0.5)/255.0;
+    o=vec4(pow(clamp(col,0.0,1.0),vec3(0.92))+dith,1.0);
+  }`;
   const tfs = `#version 300 es
   precision highp float; in vec3 vcol; in float vdist; uniform float alpha; out vec4 o;
   void main(){ float fog=1.0-exp(-vdist*0.00035); o=vec4(mix(vcol,vec3(0.62,0.76,0.90),fog*0.6),alpha); }`;
@@ -374,7 +386,7 @@ async function init() {
   hud.textContent = 'Gerando a ilha…';
   await new Promise(r => setTimeout(r, 30));
   generateWorld();
-  if (!(await initGPU().catch(() => false))) initGL('Talaroa 3D');
+  initGL('Talaroa 3D');
 }
 
 canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
