@@ -603,3 +603,50 @@ cena no Baixo, pós no Médio/Alto, sem ACES duplo).
   pré-grade no pico da lacuna) ou faixa larga demais lendo como listra
   — números de ajuste são o coeficiente 0,32, a frequência 1,55 da
   `lacunaCopa` e `QUAL.luz`, todos em `main.js`.
+
+## Terreno — material por declive/margem/neve — item 3/5 da fila (22/12/2026)
+
+Mistura de material de paisagem estilo Conan/Ark/Far Cry, lógica das
+skills MengTo adaptada ao WebGL2 próprio (sem Three.js, sem asset, sem
+draw call novo — continua 10). Relevo/clima do cânone intactos:
+`generateWorld` não foi tocado e o hash do `tMapData` é idêntico ao de
+antes do item; `world.js` só extraiu `pesoFoz` (mesma matemática),
+devolveu o declive no `corAltitude` e reduziu o peso da rocha de
+encosta no canto (0,70 → 0,35) p/ não somar com a máscara nova.
+
+- **Máscara por pixel, não por canto:** declive, altitude, neve e peso
+  da foz viajam num atributo `aMat` (vec4) idêntico no mesh global e no
+  patch (mesma fonte em `world.js`, altitude crua sem micro-relevo);
+  rocha/areia/molhado resolvem no fragmento, quebrados pelo detalhe
+  procedural em coordenadas do mundo — a transição não segue a
+  resolução do vértice, sem costura global×patch nem mancha dura.
+  Alvos de cor escalam pela luminância do canto (teto ~1): o shade
+  assado do global e a cor crua do patch mantêm a relação com o
+  entorno, e areia/neve já claras não estouram.
+- **Rocha exposta por declive:** rampa suave declive 0,26–0,55
+  (~30–47° visuais), teto 0,78, estrato sutil por altitude quebrado
+  pelo detalhe; some na praia (alt < 8 m) e onde a neve segura.
+- **Margem por altura sobre a água:** faixa molhada escura/fria junto
+  à linha d'água (0–9 m, a espuma do item 1 respira do outro lado) e
+  franja de areia até ~52 m, decaindo terra adentro; na foz NE o alvo
+  é lama e a máscara cai — manguezal não vira praia clara. Biomas por
+  canto intactos: várzea+fibra, mata nublada, vale, NW dourado, savana
+  de Suralis, foz, Mandlav teal.
+- **Neve:** mistura do canto intacta (altitude + declive + viés S/SW do
+  Kura); o fragmento só suprime a rocha onde ela segura, esfria a
+  sombra nos grãos baixos do detalhe e, no Médio/Alto, soma brilho de
+  gelo contido.
+- **Detalhe por nível** (`QUAL.terreno` 0,7/0,9/1,0, lido vivo — queda
+  automática contém sem reload): Baixo reusa os taps de detalhe que já
+  pagava (amplitude de grão igual à de antes, ±0,08; grão fraco em
+  areia/neve, forte em mata/grama); Médio/Alto somam 1 oitava de noise
+  por branch uniforme. Custo por pixel do Baixo: aritmética sobre taps
+  existentes, nenhum tap novo.
+- Suíte: 104 testes verdes (+1 essencial em `test_besiege.mjs`); página
+  ~73,5 KB (gzip ~27,2 KB). Sem verificação visual renderizada: julgar
+  nas vistas 4 (praia: molhado/areia), 3 (várzea alta: rocha na serra),
+  7 (Kura: neve×rocha) e 1 (chegada: margem sem costura do patch) no
+  Moto G52. Risco conhecido: franja de areia larga/clara demais em
+  costa baixa e estrato lendo como faixa no flanco do Kura — números de
+  ajuste são as rampas de `mascarasTerreno`/GLSL e o coeficiente do
+  estrato, em `main.js`.

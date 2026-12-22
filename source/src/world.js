@@ -158,6 +158,14 @@ function mascaraFibra(alt, moist, wx, wz) {
         * smoothstep(0.54, 0.68, moist) * smoothstep(16, 30, vila);
 }
 
+// Peso da foz NE do Talavai (manguezal/lama/água barrenta). Extraído sem
+// mudar a matemática: o material por pixel do main.js (aMat.w) lê o mesmo
+// peso p/ não pintar areia clara sobre a lama da foz.
+function pesoFoz(wx, wz) {
+    const u = (wx - wz) * INV_SQRT2, v = (wx + wz) * INV_SQRT2;
+    return smoothstep(335, 445, u) * smoothstep(115, 25, Math.abs(v + 5));
+}
+
 function corTerrenoBase(alt, moist, river, wx, wz) {
     const u = (wx - wz) * INV_SQRT2, v = (wx + wz) * INV_SQRT2;
     // Pesos de bioma (contínuos, sem fronteira dura): posição em u/v
@@ -165,7 +173,7 @@ function corTerrenoBase(alt, moist, river, wx, wz) {
     const kur = Math.exp(-(((u - 100) / 125) ** 2 + ((v - 215) / 75) ** 2)); // várzea úmida Kuralis
     const sur = Math.exp(-(((u - 270) / 115) ** 2 + ((v - 170) / 90) ** 2)); // savana seca Suralis
     const mand = Math.exp(-(((u + 390) / 145) ** 2 + ((v - 20) / 105) ** 2)); // baías de Mandlav
-    const foz = smoothstep(335, 445, u) * smoothstep(115, 25, Math.abs(v + 5)); // foz NE do Talavai
+    const foz = pesoFoz(wx, wz); // foz NE do Talavai
     if (alt < 0) {
         const d = Math.min(1, -alt / 800);
         let c = [0.10 - 0.02 * d, 0.50 - 0.18 * d, 0.58 - 0.03 * d];
@@ -274,10 +282,11 @@ function misturaNeve(alt, declive, ruido, vies = 0) {
     return smoothstep(2880, 3680, altEfetiva) * 0.97; // janela 70 m abaixo: compensa slope+ruido e devolve neve a face norte
 }
 // Aplica encosta -> rocha de altitude -> neve sobre a cor base (vegetação/
-// praia/rio). Retorna [r, g, b, rocha, neve]; rocha/neve servem ao piso
-// de luz ambiente do main.js (bounce de neve/rocha clara).
+// praia/rio). Retorna [r, g, b, rocha, neve, declive]; rocha/neve servem
+// ao piso de luz ambiente do main.js (bounce de neve/rocha clara) e
+// declive/neve ao atributo aMat do material por pixel (item 3/5).
 function corAltitude(c, alt, wx, wz) {
-    if (alt <= 0) return [c[0], c[1], c[2], 0, 0];
+    if (alt <= 0) return [c[0], c[1], c[2], 0, 0, 0];
     const ruido = ruidoAltitude(wx, wz);
     const declive = decliveAltitude(wx, wz);
     const rocha = misturaRocha(alt, ruido);
@@ -296,15 +305,18 @@ function corAltitude(c, alt, wx, wz) {
     const mistura = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
     // Rocha de encosta antes da neve: onde a neve é parcial, a encosta
     // aparece como faixa exposta; em altitude ela clareia p/ a rocha alta.
+    // Peso do canto reduzido (0,70 -> 0,35, item 3/5): quem completa a
+    // rocha exposta é a máscara por pixel do main.js (declive via aMat);
+    // somar os dois pesos cheios estourava p/ marrom chapado.
     const corEncosta = mistura([0.48, 0.39, 0.31], COR_ROCHA_ALT, rocha);
-    let cor = mistura(c, corEncosta, smoothstep(0.34, 0.94, declive) * 0.70 * smoothstep(20, 180, alt));
+    let cor = mistura(c, corEncosta, smoothstep(0.34, 0.94, declive) * 0.35 * smoothstep(20, 180, alt));
     cor = mistura(cor, COR_ROCHA_ALT, rocha);
     // Neve de geleira: azulada nas línguas, quase branca no topo.
     // (b - r <= 0.11 de propósito: acima de 0.12 o shader de terreno
     // confundiria neve com água e ligaria espuma/glint.)
     const corNeve = [mix(0.82, 0.95, ruido), mix(0.89, 0.97, ruido), mix(0.93, 0.99, ruido)];
     cor = mistura(cor, corNeve, neve);
-    return [cor[0], cor[1], cor[2], rocha, neve];
+    return [cor[0], cor[1], cor[2], rocha, neve, declive];
 }
 
 const REF_SITES = [

@@ -1,12 +1,12 @@
 import fs from 'node:fs'; import assert from 'node:assert';
 const src = fs.readFileSync('src/main.js','utf8');
 const worldSrc = fs.readFileSync('src/world.js','utf8');
-const {corTerrenoBase, mascaraFibra} = eval(fs.readFileSync('src/math.js','utf8') + worldSrc + ';({corTerrenoBase, mascaraFibra})');
+const {corTerrenoBase, mascaraFibra, pesoFoz} = eval(fs.readFileSync('src/math.js','utf8') + worldSrc + ';({corTerrenoBase, mascaraFibra, pesoFoz})');
 let pass=0; const t=(n,f)=>{f();pass++;console.log('✓',n)};
 // QUAL com vento/casas crescentes
 const trecho = src.slice(src.indexOf('const QUAL'), src.indexOf('function lerQualidadeSalva'));
-const {QUAL,tomUmido,focoFeixe,intensidadeFeixe}=eval(
-  fs.readFileSync('src/math.js','utf8')+trecho+';({QUAL,tomUmido,focoFeixe,intensidadeFeixe})');
+const {QUAL,tomUmido,focoFeixe,intensidadeFeixe,mascarasTerreno}=eval(
+  fs.readFileSync('src/math.js','utf8')+trecho+';({QUAL,tomUmido,focoFeixe,intensidadeFeixe,mascarasTerreno})');
 t('vento e casas por nivel',()=>{assert.equal(QUAL.baixo.vento,0.3);assert.equal(QUAL.medio.vento,0.7);
   assert.equal(QUAL.alto.vento,1.0);assert.deepEqual([QUAL.baixo.casas,QUAL.medio.casas,QUAL.alto.casas],[24,48,80])});
 t('nevoa limpa e grade unico, sem fog constante antiga',()=>{
@@ -107,4 +107,36 @@ t('luz: feixe na fatia de Kuralis, ceu pelo raio real, sem draw call novo',()=>{
   assert(src.includes('float lacunaCopa(vec3 wpos)'));
   assert(src.includes('if (uLuz > 0.65) onda ='),'Baixo pagando a 2a oitava do feixe');
   assert.equal((src.match(/gl\.draw/g)||[]).length,10,'draw call novo na luz')});
+t('terreno: rocha por declive, margem por altura, neve segura, sem draw call novo',()=>{
+  // Detalhe contido por nivel (lido vivo no frame).
+  assert.deepEqual([QUAL.baixo.terreno,QUAL.medio.terreno,QUAL.alto.terreno],[0.7,0.9,1.0]);
+  assert(src.includes('gl.uniform1f(terrainU.terreno, QUAL[S.qualidade].terreno)'));
+  assert(src.includes('if(uTerreno>0.65) detT='),'Baixo pagando a oitava extra do terreno');
+  // Rocha exposta: nada no plano, sobe suave com o declive, teto contido
+  // (sem mancha dura), e a neve do Kura suprime onde ela segura.
+  const plano=mascarasTerreno({declive:0.05,alt:600,neve:0,foz:0});
+  const encosta=mascarasTerreno({declive:0.45,alt:600,neve:0,foz:0});
+  const parede=mascarasTerreno({declive:0.9,alt:600,neve:0,foz:0});
+  assert.equal(plano.rocha,0,'rocha exposta no plano');
+  assert(encosta.rocha>0.3&&parede.rocha>encosta.rocha&&parede.rocha<=0.78,'rocha sem rampa/teto');
+  let ant=0; for(let d=0;d<=1;d+=0.01){const r=mascarasTerreno({declive:d,alt:600,neve:0,foz:0}).rocha;
+    assert(r>=ant-1e-12&&r-ant<0.05,'salto de rocha por declive'); ant=r}
+  assert(mascarasTerreno({declive:0.9,alt:3600,neve:0.97,foz:0}).rocha<parede.rocha*0.25,
+    'neve nao segura a rocha no topo');
+  assert.equal(mascarasTerreno({declive:0.9,alt:4,neve:0,foz:0}).rocha,0,'rocha sobre a praia');
+  // Margem: molhado so junto a linha d'agua, areia franja ate ~52 m e
+  // some terra adentro; foz NE (lama) recebe menos areia clara.
+  assert(mascarasTerreno({declive:0,alt:2,neve:0,foz:0}).molhado>0.7,'sem faixa molhada na margem');
+  assert.equal(mascarasTerreno({declive:0,alt:40,neve:0,foz:0}).molhado,0,'molhado terra adentro');
+  assert(mascarasTerreno({declive:0,alt:14,neve:0,foz:0}).areia>0.4,'sem franja de areia');
+  assert.equal(mascarasTerreno({declive:0,alt:120,neve:0,foz:0}).areia,0,'areia no interior');
+  assert(pesoFoz(335.9,-342.9)>0.9&&pesoFoz(232.7,95.3)<0.05,'peso da foz fora do lugar');
+  assert(mascarasTerreno({declive:0,alt:14,neve:0,foz:1}).areia
+    < mascarasTerreno({declive:0,alt:14,neve:0,foz:0}).areia*0.7,'areia clara sobre a lama da foz');
+  // aMat identico nos dois meshes + oceano fora do material de terra.
+  assert(src.includes('layout(location=2) in vec4 aMat'));
+  assert(src.includes('patchMats[m] = altCor ? altCor[5] : 0'));
+  assert(src.includes('mats.push(altCor ? altCor[5] : 0, alt, altCor ? altCor[4] : 0, pesoFoz(wx, wz))'));
+  assert(src.includes('oceanMbo'));
+  assert.equal((src.match(/gl\.draw/g)||[]).length,10,'draw call novo no terreno')});
 console.log(pass+' testes Besiege verdes');

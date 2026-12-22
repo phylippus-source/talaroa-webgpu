@@ -175,9 +175,9 @@ const fracaoMedidor = dist =>
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
-  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:24, luz:0.5 },
-  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:48, luz:0.8 },
-  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:80, luz:1.0 }
+  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:24, luz:0.5, terreno:0.7 },
+  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:48, luz:0.8, terreno:0.9 },
+  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:80, luz:1.0, terreno:1.0 }
 };
 const QORDEM = { baixo:0, medio:1, alto:2 };
 const QKEY = 'talaroa:qualidade:v1';
@@ -262,6 +262,33 @@ function intensidadeFeixe({ dist, alturaY, dotSol, col, foco, nevoa, lacuna = 1,
     * (1 - agua * 0.85) * (0.55 + 0.45 * clamp(nevoa * 2.2, 0, 1)) * lacuna;
 }
 // LUZ_PURO_FIM
+// Terreno (item 3/5 da fila de 22/12/2026): lógica de mistura de material
+// de paisagem das skills MengTo (inclinação/margem/neve) adaptada ao
+// WebGL2 próprio — sem Three.js, sem asset, sem draw call novo. O bioma
+// por canto continua em world.js (corTerrenoBase/corAltitude, relevo e
+// clima intactos); o que muda é ONDE a mistura acontece: declive, altitude,
+// neve e peso da foz viajam num atributo vec4 (aMat) idêntico no mesh
+// global e no patch, e as máscaras de rocha exposta/areia/molhado são
+// resolvidas por pixel, quebradas pelo detalhe procedural em coordenadas
+// do mundo — a transição não segue mais a resolução do vértice, então não
+// há costura global×patch nem mancha dura ("vaca malhada"). Alvos de cor
+// escalam pela luminância do vértice: o shade assado do global e a cor
+// crua do patch mantêm a mesma relação com o entorno. QUAL.terreno (lido
+// vivo) contém o detalhe por nível: Baixo reusa os taps que já pagava,
+// Médio/Alto somam 1 oitava de noise (branch uniforme). Função pura
+// espelha as constantes do GLSL p/ test_besiege provar.
+// TERRENO_PURO_INICIO
+function mascarasTerreno({ declive, alt, neve, foz, det = 0.5 }) {
+  const d = declive + (det - 0.5) * 0.16; // detalhe quebra a faixa de rocha
+  const a = alt + (det - 0.5) * 7; // e o contorno da margem (mesmo det nos 2 meshes)
+  const rocha = smoothstep(0.26, 0.55, d) * 0.78
+    * smoothstep(8, 60, alt) * (1 - neve * 0.85); // neve segura, rocha aparece onde ela escorrega
+  const molhado = (1 - smoothstep(1.5, 9, a)) * smoothstep(-2, 0.5, a);
+  const areia = (1 - smoothstep(20, 52, a)) * smoothstep(2, 10, a)
+    * 0.55 * (1 - foz * 0.35); // foz NE fica lama/manguezal, não praia clara
+  return { rocha, molhado, areia };
+}
+// TERRENO_PURO_FIM
 // Queda automática (só desce, nunca sobe sozinha): julga janelas de ~333 ms
 // de updateFps. Carência longa porque os primeiros segundos são aquecimento
 // (compilação preguiçosa de shader no 1º draw, upload de textura/buffer,
@@ -972,14 +999,15 @@ function initGL(note) {
   // de Kuralis a onda entra na praia (surf), não sai dela.
   const vs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
+  layout(location=2) in vec4 aMat; // (declive, alt m, neve, foz) — world.js, igual nos 2 meshes
   uniform mat4 mvp; uniform float time; uniform float vento;
-  out vec3 vcol; out vec3 vpos;
+  out vec3 vcol; out vec3 vpos; out vec4 vmat;
   vec3 ondaGerstner(vec2 xz, vec2 dir, float k, float amp, float vel, float q){
     float fase=k*dot(dir,xz)-vel*time;
     return vec3(q*amp*dir.x*cos(fase), amp*sin(fase), q*amp*dir.y*cos(fase));
   }
   void main(){
-    vcol=col; vec3 p=pos;
+    vcol=col; vmat=aMat; vec3 p=pos;
     bool agua=col.b>col.r+0.12 && col.b>col.g;
     // Só mar dentro do mapa: rio (y>=0,34) e quad do oceano (+-4000, sem
     // vértice p/ deslocar) ficam parados; o fragmento dá normal/glitter
@@ -992,7 +1020,7 @@ function initGL(note) {
     vpos=p; gl_Position=mvp*vec4(p,1.0);
   }`;
   const fs = `#version 300 es
-  precision highp float; in vec3 vcol; in vec3 vpos; uniform sampler2D detail; uniform float time; uniform float vento; uniform float uGrade; out vec4 o;
+  precision highp float; in vec3 vcol; in vec3 vpos; in vec4 vmat; uniform sampler2D detail; uniform float time; uniform float vento; uniform float uGrade; uniform float uTerreno; out vec4 o;
   ${GLSL_NEVOA}${GLSL_GRADE}
   float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
@@ -1046,6 +1074,40 @@ function initGL(note) {
       float espuma=clamp(margem*0.95+quebra*0.75,0.0,1.0)
                   *smoothstep(0.38,0.72,renda)*mar*mix(0.55,1.0,chopFade);
       col=mix(col,vec3(0.94,0.98,1.0),espuma*0.82);
+    } else if(vmat.y>0.0){
+      // Material de paisagem por pixel (espelho de mascarasTerreno):
+      // rocha exposta por declive, areia/molhado por altura sobre a
+      // agua, neve ja misturada no canto (altitude+declive+face S/SW
+      // do Kura em world.js) so ganha grao/sombra azulada aqui. Alvos
+      // escalam pela luminancia do canto: shade assado do global e cor
+      // crua do patch mantem a relacao com o entorno (sem costura nova).
+      float detT=det;
+      if(uTerreno>0.65) detT=detT*0.75+noise(vpos.xz*0.55)*0.25; // 1 oitava so Medio/Alto
+      float d=vmat.x+(detT-0.5)*0.16;
+      float a=vmat.y+(detT-0.5)*7.0;
+      float mRocha=smoothstep(0.26,0.55,d)*0.78*smoothstep(8.0,60.0,vmat.y)*(1.0-vmat.z*0.85);
+      float mMolhado=(1.0-smoothstep(1.5,9.0,a))*smoothstep(-2.0,0.5,a);
+      float mAreia=(1.0-smoothstep(20.0,52.0,a))*smoothstep(2.0,10.0,a)*0.55*(1.0-vmat.w*0.35);
+      float lum=dot(vcol,vec3(0.2126,0.7152,0.0722));
+      float escala=clamp(lum/0.38,0.30,1.02); // teto ~1: areia/neve ja claras nao estouram
+      // Detalhe contido por nivel e por material: mata/grama grao forte,
+      // areia/neve grao fraco. Baixo (0,7) = amplitude de antes (+-0,08).
+      float grao=1.0+(detT-0.5)*0.22*uTerreno*mix(1.0,0.45,max(mAreia,vmat.z));
+      col=vcol*grao;
+      vec3 corAreia=mix(vec3(0.93,0.78,0.52),vec3(0.36,0.29,0.20),vmat.w)*escala;
+      col=mix(col,corAreia*grao,mAreia);
+      // Rocha com estrato sutil por altitude (Conan/Ark): faixa larga,
+      // quebrada pelo detalhe, sem virar zebra.
+      float estrato=0.94+0.10*sin(vmat.y*0.045+detT*3.0);
+      vec3 corRocha=mix(vec3(0.48,0.40,0.32),vec3(0.45,0.42,0.40),smoothstep(1700.0,2600.0,vmat.y))*escala*estrato;
+      col=mix(col,corRocha*grao,mRocha);
+      // Margem molhada: escurece e esfria a areia/lama junto a linha
+      // d'agua (a espuma do item 1 respira do outro lado dela).
+      col=mix(col,col*vec3(0.58,0.66,0.72),mMolhado*0.85);
+      // Neve: sombra azulada nos graos baixos do detalhe, sem empurrar
+      // b-r p/ a faixa da agua no canto (deteccao ja foi em vcol).
+      col=mix(col,col*vec3(0.96,0.99,1.02),vmat.z*(1.0-detT)*0.5);
+      if(uTerreno>0.65) col+=vmat.z*pow(noise(vpos.xz*2.7),8.0)*0.10; // brilho de gelo Medio/Alto
     }
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
@@ -1126,7 +1188,8 @@ function initGL(note) {
   const terrainProg = prog(vs, fs);
   const terrainU = { mvp: gl.getUniformLocation(terrainProg, 'mvp'), detail: gl.getUniformLocation(terrainProg, 'detail'), time: gl.getUniformLocation(terrainProg, 'time'), vento: gl.getUniformLocation(terrainProg, 'vento'),
     camPos: gl.getUniformLocation(terrainProg, 'uCamPos'), solDir: gl.getUniformLocation(terrainProg, 'uSolDir'), grade: gl.getUniformLocation(terrainProg, 'uGrade'), nevoaFaixa: gl.getUniformLocation(terrainProg, 'uNevoaFaixa'),
-    luz: gl.getUniformLocation(terrainProg, 'uLuz'), tempo: gl.getUniformLocation(terrainProg, 'uTempo'), tom: gl.getUniformLocation(terrainProg, 'uTom') };
+    luz: gl.getUniformLocation(terrainProg, 'uLuz'), tempo: gl.getUniformLocation(terrainProg, 'uTempo'), tom: gl.getUniformLocation(terrainProg, 'uTom'),
+    terreno: gl.getUniformLocation(terrainProg, 'uTerreno') };
   const atlasTex = criarAtlasTexturas(gl, S.qualidade);
   const atlasTexel = 1 / tamanhoAtlasTexturas(S.qualidade);
   const detailTex = (() => {
@@ -1196,7 +1259,7 @@ function initGL(note) {
     aspect: gl.getUniformLocation(skyProg, 'uAspect'), tanFov: gl.getUniformLocation(skyProg, 'uTanFov'),
     solDir: gl.getUniformLocation(skyProg, 'uSolDir'), tom: gl.getUniformLocation(skyProg, 'uTom') };
   const Q = QUAL[S.qualidade];
-  const G = Q.G, verts = [], cols = [], idx = [];
+  const G = Q.G, verts = [], cols = [], mats = [], idx = [];
   const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
     return [tMapData[i], tMapData[i + 1], tMapData[i + 2]]; };
   for (let z = 0; z <= G; z++) for (let x = 0; x <= G; x++) {
@@ -1228,6 +1291,9 @@ function initGL(note) {
     // ~0,18 de luz e a rocha virava preto contra a neve ("vaca malhada").
     if (altCor) shade = Math.max(shade, 0.50 * Math.max(altCor[3], altCor[4]));
     cols.push(c[0] * shade * 1.02, c[1] * shade, c[2] * (shade * 0.92 + 0.10)); // sombra azulada
+    // aMat do material por pixel: mesma fonte no patch (declive/neve do
+    // corAltitude, altitude crua, peso da foz) — mascara igual nos dois.
+    mats.push(altCor ? altCor[5] : 0, alt, altCor ? altCor[4] : 0, pesoFoz(wx, wz));
   }
   for (let z = 0; z < G; z++) for (let x = 0; x < G; x++) {
     const a = z * (G + 1) + x, b = a + 1, c2 = a + G + 1, d = c2 + 1;
@@ -1236,22 +1302,24 @@ function initGL(note) {
   function buffer(data, type) { const b = gl.createBuffer();
     gl.bindBuffer(type || gl.ARRAY_BUFFER, b); gl.bufferData(type || gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; }
   const vbo = buffer(new Float32Array(verts)), cbo = buffer(new Float32Array(cols));
+  const mbo = buffer(new Float32Array(mats));
   const ibo = buffer(new Uint32Array(idx), gl.ELEMENT_ARRAY_BUFFER);
   const PATCH = Q.patch;
   const patchVerts = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
   const patchCols = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
+  const patchMats = new Float32Array((PATCH + 1) * (PATCH + 1) * 4);
   const patchIdx = [];
   for (let z = 0; z < PATCH; z++) for (let x = 0; x < PATCH; x++) {
     const a = z * (PATCH + 1) + x, b = a + 1, c2 = a + PATCH + 1, d = c2 + 1;
     patchIdx.push(a, c2, b, b, c2, d);
   }
-  const patchVbo = buffer(patchVerts), patchCbo = buffer(patchCols);
+  const patchVbo = buffer(patchVerts), patchCbo = buffer(patchCols), patchMbo = buffer(patchMats);
   const patchIbo = buffer(new Uint32Array(patchIdx), gl.ELEMENT_ARRAY_BUFFER);
   let patchCx = 1e9, patchCz = 1e9, patchSize = 0;
   function updatePatch(size) {
     if (Math.abs(S.centerX - patchCx) < Math.max(size * 0.08, 1.2) && Math.abs(S.centerZ - patchCz) < Math.max(size * 0.08, 1.2) && Math.abs(size - patchSize) < Math.max(size * 0.15, 2)) return; // piso absoluto: perto, sem recomputar quase todo frame
     patchCx = S.centerX; patchCz = S.centerZ; patchSize = size;
-    let n = 0;
+    let n = 0, m = 0;
     for (let z = 0; z <= PATCH; z++) for (let x = 0; x <= PATCH; x++) {
       const wx = S.centerX + (x / PATCH - 0.5) * size, wz = S.centerZ + (z / PATCH - 0.5) * size;
       const s2 = sampleTMap(wx, wz);
@@ -1262,15 +1330,19 @@ function initGL(note) {
       patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.01 + 0.05 * borda; patchVerts[n + 2] = wz;
       // MESMA cor base do mesh global (s2.alt, sem micro-relevo): sem
       // shade assado, mas bioma/rio/agua/mata/talhao identicos.
-      let c = corTerrenoBase(s2.alt, s2.moist, s2.river, wx, wz);
+      let c = corTerrenoBase(s2.alt, s2.moist, s2.river, wx, wz), altCor = null;
       // Mesma mistura suave do mesh global (s2.alt, sem o micro-relevo):
       // sem ela o patch redesenhava o corte binário por cima do Kura.
-      if (s2.alt > 0) c = corAltitude(c, s2.alt, wx, wz).slice(0, 3);
+      if (s2.alt > 0) { altCor = corAltitude(c, s2.alt, wx, wz); c = altCor.slice(0, 3); }
       patchCols[n] = c[0]; patchCols[n + 1] = c[1]; patchCols[n + 2] = c[2];
-      n += 3;
+      // aMat identico ao global (s2.alt cru, sem micro-relevo/offset).
+      patchMats[m] = altCor ? altCor[5] : 0; patchMats[m + 1] = s2.alt;
+      patchMats[m + 2] = altCor ? altCor[4] : 0; patchMats[m + 3] = pesoFoz(wx, wz);
+      n += 3; m += 4;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.bufferData(gl.ARRAY_BUFFER, patchVerts, gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.bufferData(gl.ARRAY_BUFFER, patchCols, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, patchMbo); gl.bufferData(gl.ARRAY_BUFFER, patchMats, gl.DYNAMIC_DRAW);
   }
   // Quad do oceano abaixo do fundo clampado do mesh (-40 m = -0,48 Y):
   // antes a -0,25 ele escondia tudo abaixo de ~-21 m e o gradiente
@@ -1281,6 +1353,7 @@ function initGL(note) {
   const oceanVerts = new Float32Array([-4000, -0.50, -4000, 4000, -0.50, -4000, -4000, -0.50, 4000, 4000, -0.50, 4000]);
   const oceanCols = new Float32Array([0.08, 0.32, 0.55, 0.08, 0.32, 0.55, 0.08, 0.32, 0.55, 0.08, 0.32, 0.55]);
   const oceanVbo = buffer(oceanVerts), oceanCbo = buffer(oceanCols);
+  const oceanMbo = buffer(new Float32Array([0, -50, 0, 0, 0, -50, 0, 0, 0, -50, 0, 0, 0, -50, 0, 0])); // alt<0: material de terra nao liga
   const cone = [];
   const seg = 6;
   for (let i = 0; i < seg; i++) {
@@ -1682,21 +1755,27 @@ function initGL(note) {
     gl.uniform1f(terrainU.vento, QUAL[S.qualidade].vento); // vivo: queda automática acalma o mar sem reload
     gl.uniform3fv(terrainU.camPos, S.camPos); gl.uniform3fv(terrainU.solDir, SOL_DIR); gl.uniform1f(terrainU.grade, gGrade); gl.uniform2f(terrainU.nevoaFaixa, faixa[0], faixa[1]);
     gl.uniform1f(terrainU.luz, luz); gl.uniform1f(terrainU.tempo, tempoSeg); gl.uniform1f(terrainU.tom, tom);
+    gl.uniform1f(terrainU.terreno, QUAL[S.qualidade].terreno); // vivo: queda automatica contem o detalhe
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(1, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mbo); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(2, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, oceanVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, oceanCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, oceanMbo); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mbo); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
     if (S.dist < QUAL[S.qualidade].patchDist) {
       updatePatch(tamanhoPatch(S.dist));
       gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, patchMbo); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, patchIbo);
       gl.drawElements(gl.TRIANGLES, patchIdx.length, gl.UNSIGNED_INT, 0);
     }
