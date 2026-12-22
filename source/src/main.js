@@ -214,12 +214,51 @@ function initGL(note) {
     if (keys['q']) dist = clamp(dist + speed * 1.6, 60, 1600);
     centerX = clamp(centerX, -520, 520); centerZ = clamp(centerZ, -520, 520);
   }
+  const postProg = prog(`#version 300 es
+  layout(location=0) in vec2 p; out vec2 uv;
+  void main(){ uv=p*0.5+0.5; gl_Position=vec4(p,0.0,1.0); }`,
+  `#version 300 es
+  precision highp float; in vec2 uv; uniform sampler2D tex; out vec4 o;
+  float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  void main(){
+    vec3 c=texture(tex,uv).rgb;
+    vec3 bloom=vec3(0.0);
+    for(int i=-2;i<=2;i++) for(int j=-2;j<=2;j++)
+      bloom+=texture(tex,uv+vec2(float(i),float(j))*0.004).rgb;
+    bloom/=25.0;
+    c=mix(c,bloom,0.10)+bloom*0.05;
+    float vig=1.0-0.22*pow(length(uv-0.5)*1.4,2.0);
+    c*=vig;
+    c=c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14);
+    o=vec4(pow(clamp(c,0.0,1.0),vec3(0.95))+(hash(gl_FragCoord.xy)-0.5)/255.0,1.0);
+  }`);
+  let fbo = null, fboTex = null, fboDepth = null, fboW = 0, fboH = 0;
+  function ensureFbo(w, h) {
+    if (fbo && fboW === w && fboH === h) return true;
+    fboTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, fboTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    fboDepth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, fboDepth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, fboDepth);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    fboW = w; fboH = h;
+    return ok;
+  }
   function frame(now) {
     moveCamera(now);
     const dpr = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.25 : 2);
     const cw = Math.floor(innerWidth * dpr), ch = Math.floor(innerHeight * dpr);
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     gl.viewport(0, 0, canvas.width, canvas.height);
+    const usePost = ensureFbo(canvas.width, canvas.height);
+    if (usePost) gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.enable(gl.DEPTH_TEST);
     gl.clearColor(0.55, 0.72, 0.88, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST);
@@ -268,6 +307,15 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER, plumeColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, 90);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
+    if (usePost) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(postProg);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboTex);
+      gl.uniform1i(gl.getUniformLocation(postProg, 'tex'), 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
