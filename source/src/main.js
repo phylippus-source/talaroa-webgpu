@@ -1,7 +1,7 @@
 const canvas = document.getElementById('canvas');
 const hud = document.getElementById('hud');
 const errBox = document.getElementById('error');
-let centerX = 0, centerZ = 0, scaleKm = 430;
+let centerX = 0, centerZ = 0;
 let dragging = false, lastX = 0, lastY = 0;
 
 function showError(msg) {
@@ -165,7 +165,8 @@ function initGL(note) {
     pitch = clamp(pitch + (e.clientY - lastY) * 0.005, 0.15, 1.45);
     lastX = e.clientX; lastY = e.clientY;
   };
-  canvas.onwheel = e => { e.preventDefault(); dist = clamp(dist * Math.exp(e.deltaY * 0.001), 80, 1600); };
+  canvas.onwheel = e => { e.preventDefault(); dist = clamp(dist * Math.exp(e.deltaY * 0.001), 60, 1600); };
+  window.__cameraDist = v => { dist = v; };
   const keys = {};
   addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
   addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
@@ -245,10 +246,10 @@ async function init() {
 canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointerup', () => dragging = false);
 addEventListener('keydown', e => {
-  if (e.key === '0') { centerX = 0; centerZ = 0; scaleKm = 430; }
+  if (e.key === '0') { centerX = 0; centerZ = 0; if (window.__cameraDist) window.__cameraDist(950); }
   else if (e.key >= '1' && e.key <= '8') {
     const site = REF_SITES[Number(e.key) - 1];
-    if (site) { centerX = site.wx; centerZ = site.wz; scaleKm = 90; hud.textContent = site.name; }
+    if (site) { centerX = site.wx; centerZ = site.wz; if (window.__cameraDist) window.__cameraDist(240); hud.textContent = site.name + ' — ' + site.role; }
   } else if (e.key.toLowerCase() === 'm' && !window.__talarAudio) { window.__talarAudio = true;
     const AC = new (window.AudioContext || window.webkitAudioContext)();
     const len = AC.sampleRate * 3, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
