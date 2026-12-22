@@ -37,8 +37,8 @@ function initGL(note) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
   const terrainProg = prog(vs, fs);
   const treeProg = prog(tvs, fs);
-  const G = 256, verts = [], cols = [], idx = [];
-  const at = (x, z) => { const gx = Math.min(511, x * 2), gz = Math.min(511, z * 2); const i = (gz * 512 + gx) * 4;
+  const G = matchMedia('(pointer: coarse)').matches ? 256 : 384, verts = [], cols = [], idx = [];
+  const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
     return [tMapData[i], tMapData[i + 1], tMapData[i + 2]]; };
   for (let z = 0; z <= G; z++) for (let x = 0; x <= G; x++) {
     const wx = (x / G - 0.5) * 1000, wz = (z / G - 0.5) * 1000;
