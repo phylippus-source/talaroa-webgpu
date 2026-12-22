@@ -50,7 +50,15 @@ function initGL(note) {
     else if (alt > 2200) c = [0.32, 0.28, 0.24];
     else if (river > 0.4) c = [0.15, 0.45, 0.75];
     else c = [0.78 - 0.68 * moist, 0.68 - 0.36 * moist, 0.40 - 0.26 * moist];
-    cols.push(c[0], c[1], c[2]);
+    const hx = at(Math.min(G, x + 1), z)[0] - at(Math.max(0, x - 1), z)[0];
+    const hz = at(x, Math.min(G, z + 1))[0] - at(x, Math.max(0, z - 1))[0];
+    const slope = Math.min(1, Math.hypot(hx, hz) / 900);
+    if (alt > 0 && slope > 0.35) { const k = (slope - 0.35) / 0.65; c = c.map((v, i) => v * (1 - k) + [0.42, 0.36, 0.30][i] * k); }
+    let nx = -hx * 0.012, ny = 7.8, nz = -hz * 0.012;
+    const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
+    const diff = Math.max(0, nx * -0.45 + ny * 0.8 + nz * -0.35);
+    const shade = alt < 0 ? 1 : 0.42 + 0.72 * diff;
+    cols.push(c[0] * shade, c[1] * shade, c[2] * shade);
   }
   for (let z = 0; z < G; z++) for (let x = 0; x < G; x++) {
     const a = z * (G + 1) + x, b = a + 1, c2 = a + G + 1, d = c2 + 1;

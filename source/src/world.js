@@ -32,13 +32,15 @@ function generateWorld(cfg = GEO) {
 
             if (alt > 0) {
                 alt += (fbm2(u * 0.02, v * 0.02, 5, cfg.seed + 3) - 0.5) * 500;
-                alt += 3000 * Math.exp(-(((v - 120) / 45) ** 2)) * smoothstep(-420, -250, u) * smoothstep(540, 380, u) * (0.75 + 0.25 * ridged2(u * 0.03, v * 0.03, 4, cfg.seed + 5));
-                alt += 1700 * Math.exp(-(((v + 165) / 35) ** 2)) * smoothstep(-300, -100, u) * smoothstep(420, 250, u);
+                let vOuter = 120 + 55 * (fbm2(u * 0.006, 3.7, 4, cfg.seed + 21) - 0.5) * 2;
+                alt += 3000 * Math.exp(-(((v - vOuter) / 45) ** 2)) * smoothstep(-420, -250, u) * smoothstep(540, 380, u) * (0.75 + 0.25 * ridged2(u * 0.03, v * 0.03, 4, cfg.seed + 5));
+                let vInner = -165 + 45 * (fbm2(u * 0.007 + 9, 8.1, 4, cfg.seed + 23) - 0.5) * 2;
+                alt += 1700 * Math.exp(-(((v - vInner) / 35) ** 2)) * smoothstep(-300, -100, u) * smoothstep(420, 250, u);
                 alt += 700 * Math.exp(-(((u - 70) / 110) ** 2 + ((v + 105) / 45) ** 2));
                 let r2 = (u + 275) ** 2 + (v - 20) ** 2;
                 alt += 4650 * Math.exp(-r2 / (2 * 30 * 30)) - 150 * Math.exp(-r2 / (2 * 3 * 3));
-                alt += 650 * ridged2(u * 0.045, v * 0.045, 5, cfg.seed + 11) * Math.exp(-(((v - 120) / 70) ** 2));
-                alt += 420 * ridged2(u * 0.06 + 30, v * 0.06, 5, cfg.seed + 13) * Math.exp(-(((v + 165) / 55) ** 2));
+                alt += 650 * ridged2(u * 0.045, v * 0.045, 5, cfg.seed + 11) * Math.exp(-(((v - vOuter) / 70) ** 2));
+                alt += 420 * ridged2(u * 0.06 + 30, v * 0.06, 5, cfg.seed + 13) * Math.exp(-(((v - vInner) / 55) ** 2));
                 alt += 260 * (fbm2(u * 0.08, v * 0.08, 5, cfg.seed + 17) - 0.5) * smoothstep(0, 900, alt);
                 alt += 90 * (fbm2(u * 0.22, v * 0.22, 4, cfg.seed + 19) - 0.5);
                 let vRift = -15 + 28 * Math.sin(u * 0.009) + 12 * Math.sin(u * 0.023 + 1.7);
