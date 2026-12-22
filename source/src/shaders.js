@@ -1,5 +1,4 @@
-```javascript
-const wgslCommon = `
+﻿const wgslCommon = `
 struct G {
     viewProj: mat4x4<f32>,
     cameraPos: vec3<f32>,
@@ -145,7 +144,7 @@ fn fs_post(@builtin(position) fragCoord : vec4<f32>) -> @location(0) vec4<f32> {
 }
 `;
 
-export const shaders = {
+const shaders = {
     W_SKY,
     W_TERRAIN,
     W_OCEAN,

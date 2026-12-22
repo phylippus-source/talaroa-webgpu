@@ -1,5 +1,4 @@
-import { shaders } from './shaders.js';
-
+﻿
 const canvas = document.getElementById('canvas');
 const hud = document.getElementById('hud');
 const fpsDisplay = document.getElementById('fps');
