@@ -1,5 +1,4 @@
 const canvas = document.getElementById('canvas');
-const hud = document.getElementById('hud');
 const hudMsg = document.getElementById('hudText');
 const fpsEl = document.getElementById('fps');
 const errBox = document.getElementById('error');
@@ -76,7 +75,7 @@ const S = {
   dragging: false, lastX: 0, lastY: 0, keys: {}, joy: null, joyUp: false, joyDown: false,
   pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null,
   audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
-  camPos: [0, 700, 0], qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qAvisoAte: 0, qQuedas: 0
+  camPos: [0, 700, 0], qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qQuedas: 0
 };
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
@@ -115,7 +114,7 @@ function avaliarQueda(now) {
     S.qQuedas++;
     S.qRuins = S.qPessimos = 0; S.qCooldownAte = now + Q_COOLDOWN_MS;
     const av = document.getElementById('qAviso');
-    if (av) { av.textContent = ' · qualidade reduzida para ' + QUAL[novo].rotulo + ' (FPS baixo)'; S.qAvisoAte = now + 6000; }
+    if (av) { av.textContent = ' · qualidade reduzida para ' + QUAL[novo].rotulo + ' (FPS baixo)'; }
   }
 }
 // Aba oculta não consome carência (auditoria 2): rAF pausa escondido, mas o
@@ -156,17 +155,8 @@ function showError(msg) {
 // Atlas procedural estilo Besiege (autoral, canvas na carga, sem imagem externa):
 // madeira c/ veios | pedra c/ junta / palha | telha, tiles 256 (Baixo) ou 512.
 // Origens UV: madeira (0,0.5) pedra (0.5,0.5) palha (0,0) telha (0.5,0).
-const { criarAtlasTexturas, ATLAS_TEXTURAS_UV, tamanhoAtlasTexturas, gerarCanvasAtlasTexturas } = (() => {
+const { criarAtlasTexturas, tamanhoAtlasTexturas } = (() => {
   'use strict';
-
-  // Origem (canto inferior esquerdo em UV, já com o flip do upload) e tamanho
-  // de cada quadrante. madeira/pedra ficam em cima no canvas => v de 0.5 a 1.
-  const ATLAS_TEXTURAS_UV = {
-    madeira: { origem: [0, 0.5], tamanho: [0.5, 0.5] },
-    pedra:   { origem: [0.5, 0.5], tamanho: [0.5, 0.5] },
-    palha:   { origem: [0, 0], tamanho: [0.5, 0.5] },
-    telha:   { origem: [0.5, 0], tamanho: [0.5, 0.5] }
-  };
 
   // Aceita 'baixo'|'medio'|'alto' (com ou sem acento), o objeto QUAL[nivel]
   // (usa .rotulo) ou o tamanho do tile (256/512). Desconhecido cai no Baixo:
@@ -584,7 +574,7 @@ const { criarAtlasTexturas, ATLAS_TEXTURAS_UV, tamanhoAtlasTexturas, gerarCanvas
       pintar(ctx, tile, rngSemeado(semente));
       ctx.restore();
     }
-    return { canvas, tile, atlas };
+    return { canvas, tile };
   }
 
   // Gera o atlas e devolve a textura WebGL pronta: RGBA8, mipmaps gerados,
@@ -617,7 +607,7 @@ const { criarAtlasTexturas, ATLAS_TEXTURAS_UV, tamanhoAtlasTexturas, gerarCanvas
     return tex;
   }
 
-  return { criarAtlasTexturas, ATLAS_TEXTURAS_UV, tamanhoAtlasTexturas, gerarCanvasAtlasTexturas };
+  return { criarAtlasTexturas, tamanhoAtlasTexturas };
 })();
 
 function initGL(note) {
@@ -667,10 +657,10 @@ function initGL(note) {
   }`;
   const vs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
-  uniform mat4 mvp; out vec3 vcol; out float vdist; out vec3 vpos;
-  void main(){ vcol=col; vpos=pos; vec4 p=mvp*vec4(pos,1.0); vdist=p.w; gl_Position=p; }`;
+  uniform mat4 mvp; out vec3 vcol; out vec3 vpos;
+  void main(){ vcol=col; vpos=pos; vec4 p=mvp*vec4(pos,1.0); gl_Position=p; }`;
   const fs = `#version 300 es
-  precision highp float; in vec3 vcol; in float vdist; in vec3 vpos; uniform sampler2D detail; uniform float time; uniform float uGrade; out vec4 o;
+  precision highp float; in vec3 vcol; in vec3 vpos; uniform sampler2D detail; uniform float time; uniform float uGrade; out vec4 o;
   ${GLSL_NEVOA}${GLSL_GRADE}
   float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
@@ -693,7 +683,7 @@ function initGL(note) {
     o=vec4(col+dith*uGrade,1.0);
   }`;
   const tfs = `#version 300 es
-  precision highp float; in vec3 vcol; in float vdist; in vec3 vpos; in vec2 vuv; in float vtronco;
+  precision highp float; in vec3 vcol; in vec3 vpos; in vec2 vuv; in float vtronco;
   uniform float alpha; uniform float uGrade; uniform float modo; out vec4 o;
   ${GLSL_NEVOA}${GLSL_GRADE}${GLSL_ATLAS}
   void main(){
@@ -706,7 +696,7 @@ function initGL(note) {
   const tvs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec4 inst; layout(location=2) in vec3 icol;
   uniform mat4 mvp; uniform float time; uniform float vento; uniform float modo;
-  out vec3 vcol; out float vdist; out vec3 vpos; out vec2 vuv; out float vtronco;
+  out vec3 vcol; out vec3 vpos; out vec2 vuv; out float vtronco;
   void main(){
     float species=inst.w<0.0?floor(-inst.w/10.0):0.0;
     float size=abs(inst.w)-species*10.0;
@@ -735,7 +725,7 @@ function initGL(note) {
       p.xz+=vec2(-0.7071,-0.7071)*rajada*0.10*size*peso*vento;
     }
     p+=inst.xyz;
-    vcol=col; vpos=p; vec4 q=mvp*vec4(p,1.0); vdist=q.w; gl_Position=q;
+    vcol=col; vpos=p; vec4 q=mvp*vec4(p,1.0); gl_Position=q;
   }`;
   function sh(type, src) { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o);
     if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }

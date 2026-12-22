@@ -53,8 +53,6 @@ talaroa-webgpu/
 │   ├── test_hud.mjs        ← HUD atlas (10 testes)
 │   ├── package.json / package-lock.json
 │   └── node_modules/   ← só esbuild (não versionar)
-├── TASK_CLOUD_CORE.md  ← documento de tarefa antigo (pré-WebGL2)
-├── TASK_STAGE1_WORLD.md← documento de tarefa antigo (pré-WebGL2)
 ├── .gitignore
 └── ORGANIZACAO.md      ← este arquivo
 ```
@@ -73,16 +71,16 @@ preserva esses dois caminhos.
 
 ## O que precisa de intervenção
 
-1. **`main.js` concentra 85% do código** (1.404 de 1.661 linhas): qualidade,
+1. **`main.js` concentra 85% do código** (~1.390 de ~1.650 linhas): qualidade,
    HUD, texturas, render, controles e boot no mesmo arquivo. É o gargalo de
    manutenção e de auditoria externa.
-2. **Documentos `TASK_*.md` obsoletos na raiz** — descrevem a fase WebGPU
-   abandonada. Arquivar em `docs/arquivo/` ou apagar, com aval do autor.
+2. ~~Documentos `TASK_*.md` obsoletos~~ — **apagados em 22/12/2026** (limpeza
+   abaixo), a pedido do autor: fica só o cânone já feito.
 3. **Sem README.** Quem abre o repo não sabe o que é o produto, como buildar
    nem como testar. Este arquivo cobre parte; um `README.md` curto cobre o resto.
-4. **`build.mjs` guarda código morto** (`minWgsl`, da era WebGPU) e a lista de
-   arquivos é manual — ao dividir o `main.js`, a ordem de concatenação vira
-   contrato e precisa estar documentada (abaixo).
+4. ~~`build.mjs` guarda código morto (`minWgsl`)~~ — **limpo em 22/12/2026**.
+   A lista de arquivos continua manual: ao dividir o `main.js`, a ordem de
+   concatenação vira contrato (documentado no plano abaixo).
 5. **Nome do repo** (`talaroa-webgpu`) descreve a tecnologia abandonada, não o
    produto. Renomear quebra links do Pages — só com decisão explícita.
 
@@ -139,9 +137,10 @@ do Tempo: estágios por era), `som.js` (áudio adaptativo). Entram entre
 ## Melhorias sugeridas, em ordem
 
 1. **Este documento** na raiz (feito) + `README.md` curto apontando pra ele.
-2. **Arquivar `TASK_*.md`** em `docs/arquivo/` com nota de obsoleto.
-3. **Fatiar o `main.js`** na divisão acima, parte a parte, testes verdes.
-4. **Limpar o código morto do `build.mjs`** (`minWgsl`) junto do fatiamento.
+2. ~~Arquivar `TASK_*.md`~~ — feito por exclusão em 22/12/2026.
+3. **Fatiar o `main.js`** pelo plano detalhado abaixo, parte a parte, testes
+   verdes — só com aprovação do autor, corte a corte.
+4. ~~Limpar o código morto do `build.mjs`~~ — feito em 22/12/2026.
 5. **Script único de teste** no `package.json` (`npm test` roda os quatro).
 6. **Decidir o nome final** do produto e, se for o caso, do repositório —
    sabendo que renomear o repo muda a URL do Pages.
@@ -156,3 +155,165 @@ do Tempo: estágios por era), `som.js` (áudio adaptativo). Entram entre
   conferido contra o código real antes de aplicar, patch de fora entra
   auditado em cópia separada.
 - `atlas/` não se toca durante trabalho de render/jogo.
+
+## Limpeza de 22/12/2026 — apagado o que não era usado
+
+A pedido do autor ("apague tudo que não estiver sendo usado e ideias antigas,
+ficando só o cânone já feito"). Cada item foi provado morto por grep em
+`source/src/`, `template.html`, testes e build **antes** de apagar, e os
+67 testes seguiram verdes depois (world 25, qualidade 25, besiege 7, hud 10).
+`atlas/` (cânone publicado), `index.html`, fonte e testes em uso e este
+documento não foram tocados, exceto o `index.html` regenerado pelo build.
+
+**Arquivos apagados do repositório:**
+
+- `TASK_CLOUD_CORE.md` e `TASK_STAGE1_WORLD.md` — documentos de tarefa da era
+  WebGPU abandonada. Nenhum arquivo do jogo os referencia (só este documento
+  os citava, já atualizado). O cânone vive no Atlas e neste documento.
+
+**Código morto removido:**
+
+- `build.mjs`: `minWgsl` (zero blocos `/*wgsl*/` no repo — era identidade),
+  `minWgslBlocks` (atribuído e nunca lido), `import url` +
+  `url.pathToFileURL(process.cwd())` (resultado descartado).
+- `world.js`/`GEO`: `vertScale`, `windAngleDeg`, `sunElevDeg`, `sunAzimDeg`
+  (zero leituras; sol/vento reais são `SOL_DIR` e o `vento` do `QUAL`) e
+  `moistureGain` junto do `* cfg.moistureGain` (valia 1.0, multiplicação
+  identidade). Ficou só `seed`, que é o cânone do relevo (13 leituras).
+- `world.js`/`REF_SITES`: `id`, `u`, `v`, `viewAltKm` ×8 (zero leituras;
+  `wx/wz` já trazem os literais, posição canônica preservada). Ficaram
+  `name`, `role`, `wx`, `wz`, todos lidos.
+- `main.js`: `const hud` (nunca lida), `S.qAvisoAte` (escrito, nunca lido),
+  `ATLAS_TEXTURAS_UV` e os exports mortos `gerarCanvasAtlasTexturas`/
+  campo `atlas` do retorno (quem manda nas origens UV é o `TILE` do render),
+  e o varying GLSL `vdist` (declarado/atribuído, nenhum fragmento lia).
+
+**Mantido de propósito:** canal 3 do `tMapData` (stride 4, teste guarda),
+`inst2.w` das casas (padding do atributo `vec4`), comentários históricos que
+explicam o porquê, e o nome `talaroa-webgpu` (renomear quebra a URL do Pages —
+decisão do autor, não limpeza mecânica).
+
+## Plano de fatiamento modular (clean code) — proposta, não executado
+
+Objetivo: cada arquivo com **responsabilidade única**, dependência só pra cima,
+estado compartilhado só via `S`, sem mudar comportamento. Fatiar é mecânico:
+mover bloco contíguo verbatim, testes verdes antes e depois, um corte por vez
+com aprovação do autor. **Nada abaixo foi executado** — é o plano pra aprovar.
+
+### Ordem final dos arquivos (ordem = contrato)
+
+```
+math.js → world.js → dom.js → qualidade.js → estado.js → texturas.js
+        → hud.js → render.js → controles.js → boot.js
+```
+
+Correções à tabela anterior que o código real impõe:
+
+- **`dom.js` novo** (5 linhas): dono das referências `canvas/hudMsg/fpsEl/
+  errBox`, que todo mundo usa e ninguém era dono. Sem ele, `estado.js` viraria
+  "DOM + S" e o nome mentiria.
+- **`hud.js` antes de `render.js`**: o `frame()` chama
+  `atualizarInstrumentos()` e `updateFps()` todo frame.
+- **`pintarBotoesQualidade` mora em `qualidade.js`** (só pinta
+  `#qualidade button`): fecha o ciclo qualidade↔hud sem redesenho.
+- **`texturas.js` não depende de qualidade**: quem passa `S.qualidade` é o
+  render, em tempo de chamada.
+- **Ciclo documentado, exceção consciente:** `S` nasce chamando
+  `qualidadeInicial()` (estado→qualidade) e o juiz muta `S` (qualidade→
+  estado). Em concatenação é inofensivo (só toca em tempo de chamada), mas
+  fica registrado no cabeçalho dos dois arquivos.
+
+### Cada módulo: responsabilidade, o que migra, dependências
+
+| Módulo | Responsabilidade única | Migra do `main.js` atual | Depende de |
+|---|---|---|---|
+| `math.js` *(existe)* | matemática e ruído puros | — | — |
+| `world.js` *(existe)* | mundo: relevo, rio, cor, sítios, altura do chão | — | math |
+| `dom.js` | referências DOM da casca | linhas 1–5 (sem a `hud` morta) | — |
+| `qualidade.js` | níveis, detecção, persistência, juiz de queda por FPS, pintar botões de qualidade | tabela `QUAL`/`Q_*`, detecção, juiz, listener de visibilidade, `pintarBotoesQualidade` | dom (só `#qAviso`/`#qualidade`); muta `S` em tempo de chamada |
+| `estado.js` | estado global `S` + medidor de FPS | `S`, `updateFps` | qualidade (`qualidadeInicial`), dom (`fpsEl`) |
+| `texturas.js` | atlas procedural madeira/pedra/palha/telha em canvas | IIFE selada inteira (~460 linhas, 33%) | — (só define; zero efeito de carga) |
+| `hud.js` | instrumentos e botões: bússola, medidor, ícones de sítio, erro | instrumentos, `showError`, criação dos botões 0–8/qualidade | dom, estado, world (sítios), qualidade (pintar) |
+| `render.js` | WebGL: shaders, malhas, instâncias, casas, pós, `frame()` | `initGL` inteiro (~625 linhas, 45%) | math, world, dom, qualidade, estado, texturas, hud |
+| `controles.js` | entrada: teclado, mouse, toque, joystick, pinça, subir/descer | listeners externos, joystick, botões de zoom | dom, estado, qualidade; clique de sítio chega por evento sintético de tecla |
+| `boot.js` | liga tudo: gera mundo, inicia GL, primeiro frame, erro visível | `init()` + chamada final | todas |
+
+Regras de fronteira (clean code aplicado ao nosso tamanho):
+
+- **Quem está acima não conhece quem está abaixo.** Dependência só pra cima
+  na ordem da concatenação; exceção única documentada: juiz↔`S`.
+- **Estado compartilhado só via `S`**; nada de global nova fora dele, exceto
+  constantes de configuração do próprio módulo.
+- **Cabeçalho-contrato em cada arquivo:** "define / usa / efeito de carga".
+  É o que substitui o `import` e permite auditoria externa ler um arquivo só.
+- **Snapshot × leitura viva de `QUAL` é contrato:** geometria congela na
+  abertura (`const Q = QUAL[S.qualidade]` no render); `dpr/pos/vento/...` são
+  lidos vivos por frame — é isso que a queda automática muda sem reload.
+  Nenhum corte "organiza" isso.
+- **Ordem interna do `initGL` congelada** durante o fatiamento: árvores →
+  nuvens → pássaros → pluma → casas consomem o mesmo gerador semeado;
+  reordenar muda a posição de tudo com o mesmo código.
+- **Controles internos da closure** (`mat4`, `moveCamera`, arrasto/roda/WASD
+  dentro do `initGL`) vão junto pro `render.js` no corte mecânico, marcados
+  como exceção conhecida. Extrair pra `controles.js` é passo posterior, com
+  aprovação própria, via função instaladora chamada no mesmo ponto pra não
+  mudar o timing (`S.ready`).
+
+### Por que concatenação, e não módulos ES (agora)
+
+O build junta os arquivos num escopo só dentro de uma IIFE async. Declarações
+`function` são içadas; `const/let` têm TDZ — é só isso que fixa a ordem, e a
+ordem acima respeita quem executa na carga tocando nome alheio.
+
+- **ESM solto publicado:** N requests, risco de versão misturada em cache,
+  perde o "um arquivo, zero asset". Não, em nenhum cenário.
+- **ESM + bundle esbuild:** runtime idêntico (mesmo arquivo único), build
+  pequeno de trocar, ganha tree-shaking. Mas os ciclos reais (juiz↔`S`,
+  render→hud, hud→controles por evento) viram imports circulares com TDZ nos
+  pontos sensíveis, e os testes por trecho+eval morrem com `import/export`
+  no texto. Resolver é redesenho (inversão de dependência), não fatiamento.
+- **Decisão proposta:** manter concatenação e fatiar como acima. Reavaliar
+  ESM com bundle só depois das fronteiras estáveis e ciclos documentados —
+  aí `import/export` vira tradução mecânica do que já foi provado, mantendo
+  arquivo único no Moto G52.
+
+### Ordem segura de corte, parte a parte
+
+Princípio: primeiro o selado e sem efeito de carga; por último o que registra
+listener e cria DOM. Cada corte: bloco verbatim, `FILES` do build atualizado,
+67 testes verdes, diff do build legível mostrando só relocação.
+
+0. **Baseline e harness (nenhum corte).** Congelar testes/tamanho/hash.
+   Helper de leitura nos testes concatenando arquivos na ordem do build, com
+   asserção de marcador (hoje `indexOf` que falha devolve −1 e o teste pode
+   passar pelo motivo errado). Corrigir o marcador da fatia do `frame`.
+   Aceite: mesmos 67 verdes, nenhuma linha de `src/` tocada.
+1. **`texturas.js`** — maior bloco, selado, sem dependência, zero migração de
+   teste esperada. Aceite: hash do bloco idêntico; visual tronco/telhado,
+   Baixo × Médio (tile 256 × 512).
+2. **`dom.js` + `qualidade.js` + `estado.js`** (bloco contíguo do topo).
+   Migração: testes do juiz passam a ler qualidade+estado concatenados.
+   Aceite: nível inicial certo no G52 e no PC, troca manual recarrega, queda
+   automática avisa.
+3. **`hud.js` instrumentos.** Aceite: bússola gira, medidor acompanha,
+   pino segue o dedo, sítio ativo acende, erro forçado aparece.
+4. **`render.js`** (`initGL` inteiro). Maior migração de teste — por isso
+   depois do harness. Aceite: checklist visual completo no G52 e no PC.
+5. **Botões pro `hud.js`.** Aceite: 9 botões, clique voa, arrastar a lista
+   não dispara, qualidade com estado certo.
+6. **`controles.js`** e o resto vira **`boot.js`**; `main.js` deixa de
+   existir, preservando "controles registrados antes do `init()`".
+   Aceite: arrasto, pinça sem salto, WASD/E/Q/Shift, joystick com zona
+   morta, blur não deixa câmera andando, M som, H esconde HUD, teclas 0–8
+   antes e depois do `S.ready`.
+
+**Critério de aceite honesto por corte:** relocar muda a ordem da
+concatenação, então o `index.html` não será byte-idêntico. O critério é:
+(a) hash do bloco movido idêntico; (b) diff legível só de relocação;
+(c) 67 testes verdes; (d) tamanho/gzip a poucos bytes do baseline, diferença
+explicada; (e) prova visual no Moto G52 quando o corte toca tela.
+
+**Depois do fatiamento** (cada um com aprovação própria): extrair controles
+internos da closure, dedup `TILE` × origens UV, `npm test` único, e as partes
+futuras das metas (`avatar.js`, `missoes.js`, `tempo.js`, `som.js`) entrando
+na ordem pelo efeito de carga de cada uma.

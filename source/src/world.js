@@ -1,4 +1,4 @@
-const GEO = { seed: 4700, vertScale: 4.0, windAngleDeg: 135, moistureGain: 1.0, sunElevDeg: 32, sunAzimDeg: 55 };
+const GEO = { seed: 4700 };
 const INV_SQRT2 = 0.70710678;
 // tMapData: 512x512 texels x [alt (m), umidade, rio, livre]. O canal 3 era
 // o antigo "heat" (ninguém lia): removido o cálculo, o slot fica zerado e
@@ -87,7 +87,7 @@ function generateWorld(cfg = GEO) {
             let alt = altMap[z * TMAP + x];
             let upAlt = altAt(wx + 30 * INV_SQRT2, wz + 30 * INV_SQRT2);
             let moist = 0.5 + 0.25 * Math.max(-1, Math.min(1, (alt - upAlt) / 1000)) + 0.30 * Math.exp(-(((u - 100) / 110) ** 2 + ((v - 215) / 55) ** 2)) - 0.30 * Math.exp(-(((u - 270) / 90) ** 2 + ((v - 170) / 70) ** 2));
-            moist = Math.max(0, Math.min(1, moist * cfg.moistureGain));
+            moist = Math.max(0, Math.min(1, moist));
             tMapData[i + 1] = moist;
 
             let vRift = -15 + 28 * Math.sin(u * 0.009) + 12 * Math.sin(u * 0.023 + 1.7);
@@ -183,14 +183,14 @@ function corAltitude(c, alt, wx, wz) {
 }
 
 const REF_SITES = [
-    { id: 'kura', name: 'Monte Kura', role: 'vulcão e geleiras', u: -275, v: 20, viewAltKm: 9, wx: (-275 + 20) * INV_SQRT2, wz: (20 - (-275)) * INV_SQRT2 },
-    { id: 'fenda', name: 'Fenda de Mavakura', role: 'abismo subaquático', u: 100, v: -5, viewAltKm: 6, wx: (100 + (-5)) * INV_SQRT2, wz: (-5 - 100) * INV_SQRT2 },
-    { id: 'centralis', name: 'Planalto Centralis', role: 'região de planalto', u: 70, v: -105, viewAltKm: 5, wx: (70 + (-105)) * INV_SQRT2, wz: (-105 - 70) * INV_SQRT2 },
-    { id: 'mandlav', name: 'Baías de Mandlav', role: 'arquipélago costeiro', u: -390, v: 20, viewAltKm: 4, wx: (-390 + 20) * INV_SQRT2, wz: (20 - (-390)) * INV_SQRT2 },
-    { id: 'kuralis', name: 'Várzea de Kuralis', role: 'zona úmida costeira', u: 100, v: 215, viewAltKm: 5, wx: (100 + 215) * INV_SQRT2, wz: (215 - 100) * INV_SQRT2 },
-    { id: 'suralis', name: 'Savana de Suralis', role: 'ecossistema aberto', u: 270, v: 170, viewAltKm: 5, wx: (270 + 170) * INV_SQRT2, wz: (170 - 270) * INV_SQRT2 },
-    { id: 'poente', name: 'Enseada do Poente', role: 'baía protegida', u: 125, v: -215, viewAltKm: 4, wx: (125 + (-215)) * INV_SQRT2, wz: (-215 - 125) * INV_SQRT2 },
-    { id: 'talavai', name: 'Barra do Talavai', role: 'delta fluvial', u: 480, v: -5, viewAltKm: 4, wx: (480 + (-5)) * INV_SQRT2, wz: (-5 - 480) * INV_SQRT2 }
+    { name: 'Monte Kura', role: 'vulcão e geleiras', wx: (-275 + 20) * INV_SQRT2, wz: (20 - (-275)) * INV_SQRT2 },
+    { name: 'Fenda de Mavakura', role: 'abismo subaquático', wx: (100 + (-5)) * INV_SQRT2, wz: (-5 - 100) * INV_SQRT2 },
+    { name: 'Planalto Centralis', role: 'região de planalto', wx: (70 + (-105)) * INV_SQRT2, wz: (-105 - 70) * INV_SQRT2 },
+    { name: 'Baías de Mandlav', role: 'arquipélago costeiro', wx: (-390 + 20) * INV_SQRT2, wz: (20 - (-390)) * INV_SQRT2 },
+    { name: 'Várzea de Kuralis', role: 'zona úmida costeira', wx: (100 + 215) * INV_SQRT2, wz: (215 - 100) * INV_SQRT2 },
+    { name: 'Savana de Suralis', role: 'ecossistema aberto', wx: (270 + 170) * INV_SQRT2, wz: (170 - 270) * INV_SQRT2 },
+    { name: 'Enseada do Poente', role: 'baía protegida', wx: (125 + (-215)) * INV_SQRT2, wz: (-215 - 125) * INV_SQRT2 },
+    { name: 'Barra do Talavai', role: 'delta fluvial', wx: (480 + (-5)) * INV_SQRT2, wz: (-5 - 480) * INV_SQRT2 }
 ];
 
 // --- Altura do chão (fonte única) ---
