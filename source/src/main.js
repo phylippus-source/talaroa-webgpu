@@ -62,9 +62,9 @@ function indiceVistaAtiva(cx, cz, preferida) {
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
-  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:45, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1500, sombraPassos:8, vento:0.3, casas:24 },
-  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:1800, sombraPassos:16, vento:0.7, casas:48 },
-  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2100, sombraPassos:24, vento:1.0, casas:80 }
+  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:45, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:24 },
+  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:48 },
+  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:80 }
 };
 const QORDEM = { baixo:0, medio:1, alto:2 };
 const QKEY = 'talaroa:qualidade:v1';
@@ -76,6 +76,11 @@ const QKEY = 'talaroa:qualidade:v1';
 // quem apaga é esse fade, porque a névoa atual (dens 0.00038) só cobre
 // ~25-40% a 750-1400 km e não esconde corte seco. De longe quem segura a
 // leitura da floresta é a cor de mata assada no vértice do terreno.
+// Calibração 22/12/2026: lodSome estendido (1500→1950 Baixo, idem nos
+// outros p/ manter a ordem) — no zoom máximo top-down as células ficam a
+// 1.384–1.590 da câmera e a cauda curta apagava a floresta (fração média
+// 0,009 = ilha careca); cauda longa paga só onde d>lodLonge: zoom 0,088,
+// vista geral +1,1% de instâncias, sítio idêntico.
 // Funções puras (só QUAL/smoothstep) p/ test_lod.mjs extrair e provar.
 // LOD_PURO_INICIO
 function lodFracao(dist, q) {

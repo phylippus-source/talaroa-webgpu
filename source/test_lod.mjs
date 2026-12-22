@@ -113,4 +113,19 @@ t('orcamento G52: vista geral e perto no Baixo desenham fracao contida', () => {
   assert(lodFracao(950, QUAL.alto) > geral);
 });
 
+t('calibracao: zoom maximo Baixo nao le ilha careca, geral contida', () => {
+  // Media da fracao nas 64 celulas 8x8 (centros -437,5..437,5), camera
+  // como no frame: cam = centro + dist*(cos pitch*sin yaw, sin pitch, cos pitch*cos yaw).
+  const media = (dist, pitch) => {
+    const cam = [dist * Math.cos(pitch) * Math.sin(0.78), dist * Math.sin(pitch),
+                 dist * Math.cos(pitch) * Math.cos(0.78)];
+    let soma = 0;
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++)
+      soma += lodFracao(Math.hypot(-437.5 + 125 * i - cam[0], cam[1] - 8, -437.5 + 125 * j - cam[2]), QUAL.baixo);
+    return soma / 64;
+  };
+  assert(media(1400, 1.45) >= 0.07, 'zoom maximo careca: ' + media(1400, 1.45));
+  assert(media(950, 0.85) <= 0.27, 'vista geral pesada: ' + media(950, 0.85));
+});
+
 console.log(pass + ' testes LOD verdes');
