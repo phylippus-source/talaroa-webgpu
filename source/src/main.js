@@ -12,70 +12,135 @@ function initGL(note) {
   hud.textContent = note;
   const gl = canvas.getContext('webgl2');
   if (!gl) throw new Error('sem WebGPU nem WebGL2 neste navegador');
+  let yaw = 0.78, pitch = 0.85, dist = 950;
   const vs = `#version 300 es
-  layout(location=0) in vec2 p; out vec2 uv;
-  void main(){ uv=p; gl_Position=vec4(p,0.0,1.0); }`;
+  layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
+  uniform mat4 mvp; out vec3 vcol; out float vdist;
+  void main(){ vcol=col; vec4 p=mvp*vec4(pos,1.0); vdist=p.w; gl_Position=p; }`;
   const fs = `#version 300 es
-  precision highp float; in vec2 uv; out vec4 outColor;
-  uniform sampler2D tMap; uniform vec2 center; uniform float scale; uniform float aspect;
-  vec4 sampleAt(float wx,float wz){
-    vec2 g=clamp(vec2(wx/1000.0+0.5,wz/1000.0+0.5),0.0,1.0);
-    vec4 t=texture(tMap,g);
-    return vec4(t.r*6000.0-1000.0,t.g,t.b,t.a);
-  }
+  precision highp float; in vec3 vcol; in float vdist; out vec4 o;
+  void main(){ float fog=1.0-exp(-vdist*0.00035); o=vec4(mix(vcol,vec3(0.62,0.76,0.90),fog*0.6),1.0); }`;
+  const tvs = `#version 300 es
+  layout(location=0) in vec3 pos; layout(location=1) in vec4 inst; layout(location=2) in vec3 icol;
+  uniform mat4 mvp; uniform float time; out vec3 vcol; out float vdist;
   void main(){
-    float wx=center.x+uv.x*scale*aspect;
-    float wz=center.y-uv.y*scale;
-    vec4 s=sampleAt(wx,wz); float alt=s.r;
-    if(alt<0.0){
-      float d=clamp(-alt/800.0,0.0,1.0);
-      vec3 ocean=mix(vec3(0.12,0.48,0.58),vec3(0.02,0.12,0.32),d);
-      if(alt>-60.0) ocean=mix(vec3(0.35,0.75,0.78),ocean,clamp(-alt/60.0,0.0,1.0));
-      outColor=vec4(ocean,1.0); return;
-    }
-    float e=4.0;
-    float shade=clamp(0.78+(sampleAt(wx-e,wz-e).r-sampleAt(wx+e,wz+e).r)/1400.0,0.5,1.18);
-    vec3 col=mix(vec3(0.78,0.68,0.40),vec3(0.36,0.52,0.20),clamp(s.g*1.4,0.0,1.0));
-    col=mix(col,vec3(0.05,0.32,0.14),clamp((s.g-0.55)*2.2,0.0,1.0));
-    col=mix(col,vec3(0.62,0.58,0.34),clamp((alt-900.0)/900.0,0.0,0.7));
-    col=mix(col,vec3(0.28,0.24,0.21),clamp((alt-2200.0)/1200.0,0.0,0.65));
-    col=mix(col,vec3(0.95,0.97,1.0),clamp((alt-3400.0)/700.0,0.0,1.0));
-    col=mix(col,vec3(0.15,0.45,0.75),clamp(s.b,0.0,0.85));
-    if(alt<25.0) col=mix(vec3(0.85,0.78,0.55),col,clamp(alt/25.0,0.0,1.0));
-    outColor=vec4(col*shade,1.0);
+    vec3 p=pos*inst.w;
+    p.x+=sin(time*1.3+inst.x*0.05)*pos.y*0.12*inst.w;
+    p+=inst.xyz;
+    vcol=icol; vec4 q=mvp*vec4(p,1.0); vdist=q.w; gl_Position=q;
   }`;
-  function sh(type,src){const o=gl.createShader(type);gl.shaderSource(o,src);gl.compileShader(o);
-    if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o));return o;}
-  const prog=gl.createProgram();
-  gl.attachShader(prog,sh(gl.VERTEX_SHADER,vs));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,fs));
-  gl.linkProgram(prog);
-  if(!gl.getProgramParameter(prog,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-  gl.useProgram(prog);
-  const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
-  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
-  const N=512;const bytes=new Uint8Array(N*N*4);
-  for(let i=0;i<N*N;i++){
-    bytes[i*4]=Math.max(0,Math.min(255,(tMapData[i*4]+1000)/6000*255));
-    bytes[i*4+1]=Math.max(0,Math.min(255,tMapData[i*4+1]*255));
-    bytes[i*4+2]=Math.max(0,Math.min(255,tMapData[i*4+2]*255));
-    bytes[i*4+3]=255;
+  function sh(type, src) { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }
+  function prog(v, f) { const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
+  const terrainProg = prog(vs, fs);
+  const treeProg = prog(tvs, fs);
+  const G = 256, verts = [], cols = [], idx = [];
+  const at = (x, z) => { const gx = Math.min(511, x * 2), gz = Math.min(511, z * 2); const i = (gz * 512 + gx) * 4;
+    return [tMapData[i], tMapData[i + 1], tMapData[i + 2]]; };
+  for (let z = 0; z <= G; z++) for (let x = 0; x <= G; x++) {
+    const wx = (x / G - 0.5) * 1000, wz = (z / G - 0.5) * 1000;
+    const [alt, moist, river] = at(x, z);
+    verts.push(wx, Math.max(alt, -40) * 0.012, wz);
+    let c;
+    if (alt < 0) { const d = Math.min(1, -alt / 800); c = [0.12 - 0.1 * d, 0.48 - 0.36 * d, 0.58 - 0.26 * d]; }
+    else if (alt > 3400) c = [0.95, 0.97, 1.0];
+    else if (alt > 2200) c = [0.32, 0.28, 0.24];
+    else if (river > 0.4) c = [0.15, 0.45, 0.75];
+    else c = [0.78 - 0.68 * moist, 0.68 - 0.36 * moist, 0.40 - 0.26 * moist];
+    cols.push(c[0], c[1], c[2]);
   }
-  const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,N,N,0,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
-  const uCenter=gl.getUniformLocation(prog,'center');
-  const uScale=gl.getUniformLocation(prog,'scale');
-  const uAspect=gl.getUniformLocation(prog,'aspect');
-  function frame(){
-    const dpr=Math.min(devicePixelRatio||1,2);
-    canvas.width=Math.floor(innerWidth*dpr);canvas.height=Math.floor(innerHeight*dpr);
-    gl.viewport(0,0,canvas.width,canvas.height);
-    gl.uniform2f(uCenter,centerX,centerZ);gl.uniform1f(uScale,scaleKm);gl.uniform1f(uAspect,canvas.width/canvas.height);
-    gl.drawArrays(gl.TRIANGLES,0,3);
+  for (let z = 0; z < G; z++) for (let x = 0; x < G; x++) {
+    const a = z * (G + 1) + x, b = a + 1, c2 = a + G + 1, d = c2 + 1;
+    idx.push(a, c2, b, b, c2, d);
+  }
+  function buffer(data, type) { const b = gl.createBuffer();
+    gl.bindBuffer(type || gl.ARRAY_BUFFER, b); gl.bufferData(type || gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; }
+  const vbo = buffer(new Float32Array(verts)), cbo = buffer(new Float32Array(cols));
+  const ibo = buffer(new Uint32Array(idx), gl.ELEMENT_ARRAY_BUFFER);
+  const cone = [];
+  const seg = 6;
+  for (let i = 0; i < seg; i++) {
+    const a1 = i / seg * Math.PI * 2, a2 = (i + 1) / seg * Math.PI * 2;
+    cone.push(Math.cos(a1) * 0.5, 0, Math.sin(a1) * 0.5, Math.cos(a2) * 0.5, 0, Math.sin(a2) * 0.5, 0, 1.6, 0);
+    cone.push(Math.cos(a1) * 0.18, 0, Math.sin(a1) * 0.18, Math.cos(a2) * 0.18, 0, Math.sin(a2) * 0.18, Math.cos(a1) * 0.18, 0.5, Math.sin(a1) * 0.18);
+  }
+  const treeVbo = buffer(new Float32Array(cone));
+  const COUNT = matchMedia('(pointer: coarse)').matches ? 6000 : 30000;
+  const inst = new Float32Array(COUNT * 4), icol = new Float32Array(COUNT * 3);
+  let placed = 0, guard = 0, seed = 12345;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  while (placed < COUNT && guard++ < COUNT * 30) {
+    const gx = Math.floor(rnd() * 512), gz = Math.floor(rnd() * 512);
+    const i = (gz * 512 + gx) * 4;
+    const alt = tMapData[i], moist = tMapData[i + 1];
+    if (alt < 20 || alt > 1900 || moist < 0.32 || rnd() > moist) continue;
+    const wx = (gx / 512 - 0.5) * 1000, wz = (gz / 512 - 0.5) * 1000;
+    inst.set([wx, alt * 0.012, wz, 1.2 + rnd() * 1.6], placed * 4);
+    icol.set([0.04 + rnd() * 0.08, 0.30 + rnd() * 0.22, 0.10 + rnd() * 0.08], placed * 3);
+    placed++;
+  }
+  const instBuf = buffer(inst.subarray(0, placed * 4));
+  const icolBuf = buffer(icol.subarray(0, placed * 3));
+  hud.textContent = 'Talaroa 3D — ' + placed.toLocaleString('pt-BR') + ' árvores instanciadas · arrastar orbita · roda aproxima';
+  function mat4(aspect) {
+    const f = 1 / Math.tan(0.45), near = 1, far = 4000;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const cam = [centerX + dist * cp * sy, dist * sp, centerZ + dist * cp * cy];
+    let fwd = [centerX - cam[0], -cam[1], centerZ - cam[2]];
+    const fl = Math.hypot(...fwd); fwd = fwd.map(v => v / fl);
+    let right = [fwd[2] * 0 - fwd[1] * 0 + fwd[2], 0, -fwd[0]];
+    right = [ -fwd[2], 0, fwd[0] ];
+    const rl = Math.hypot(...right) || 1; right = right.map(v => v / rl);
+    const up = [right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]];
+    const view = [
+      right[0], up[0], -fwd[0], 0, right[1], up[1], -fwd[1], 0, right[2], up[2], -fwd[2], 0,
+      -(right[0] * cam[0] + right[1] * cam[1] + right[2] * cam[2]),
+      -(up[0] * cam[0] + up[1] * cam[1] + up[2] * cam[2]),
+      fwd[0] * cam[0] + fwd[1] * cam[1] + fwd[2] * cam[2], 1];
+    const proj = [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
+    const out = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+      let s = 0; for (let k = 0; k < 4; k++) s += proj[k * 4 + r] * view[c * 4 + k];
+      out[c * 4 + r] = s;
+    }
+    return out;
+  }
+  canvas.onpointermove = e => {
+    if (!dragging) return;
+    yaw -= (e.clientX - lastX) * 0.005;
+    pitch = clamp(pitch + (e.clientY - lastY) * 0.005, 0.15, 1.45);
+    lastX = e.clientX; lastY = e.clientY;
+  };
+  canvas.onwheel = e => { e.preventDefault(); dist = clamp(dist * Math.exp(e.deltaY * 0.001), 80, 1600); };
+  function frame(now) {
+    const dpr = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.25 : 2);
+    canvas.width = Math.floor(innerWidth * dpr); canvas.height = Math.floor(innerHeight * dpr);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clearColor(0.55, 0.72, 0.88, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const m = mat4(canvas.width / canvas.height);
+    gl.useProgram(terrainProg);
+    gl.uniformMatrix4fv(gl.getUniformLocation(terrainProg, 'mvp'), false, m);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(1, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
+    gl.useProgram(treeProg);
+    gl.uniformMatrix4fv(gl.getUniformLocation(treeProg, 'mvp'), false, m);
+    gl.uniform1f(gl.getUniformLocation(treeProg, 'time'), now / 1000);
+    gl.bindBuffer(gl.ARRAY_BUFFER, treeVbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(1, 1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, icolBuf); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(2, 1);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, placed);
+    gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -85,7 +150,7 @@ async function init() {
   hud.textContent = 'Gerando a ilha…';
   await new Promise(r => setTimeout(r, 30));
   const world = generateWorld();
-  if (!navigator.gpu) { initGL('WebGL2 — panorama 3D da ilha'); return; }
+  initGL('Talaroa 3D'); return;
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) { initGL('WebGL2 — panorama 3D da ilha'); return; }
   const device = await adapter.requestDevice();
