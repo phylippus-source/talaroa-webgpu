@@ -73,7 +73,7 @@ async function init() {
   const data = new Float32Array(8);
   let frames = 0, last = performance.now();
   function frame(now) {
-    data[0] = centerX; data[1] = centerZ; data[2] = scaleKm; data[3] = canvas.width / canvas.height; data[4] = yaw; data[5] = pitch; data[6] = now / 1000;
+    data[0] = centerX; data[1] = centerZ; data[2] = scaleKm; data[3] = canvas.width / canvas.height; data[4] = yaw; data[5] = pitch; data[6] = now / 1000; data[7] = (matchMedia('(pointer: coarse)').matches || innerWidth < 760) ? 0.55 : 1.1;
     device.queue.writeBuffer(uni, 0, data);
     const enc = device.createCommandEncoder();
     const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', clearValue: { r: 0.02, g: 0.08, b: 0.16, a: 1 }, storeOp: 'store' }] });

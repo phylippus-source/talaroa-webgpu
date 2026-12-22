@@ -25,7 +25,8 @@ fn fbm(p: vec2<f32>) -> f32 {
 fn heightAt(wx: f32, wz: f32) -> f32 {
   let base = sampleAt(wx, wz).r;
   if (base <= 0.0) { return 0.0; }
-  let detail = (fbm(vec2<f32>(wx, wz) * 0.055) - 0.5) * 260.0 + (fbm(vec2<f32>(wx, wz) * 0.22) - 0.5) * 70.0;
+  var detail = (fbm(vec2<f32>(wx, wz) * 0.055) - 0.5) * 260.0;
+  if (u.pad > 0.8) { detail += (fbm(vec2<f32>(wx, wz) * 0.22) - 0.5) * 70.0; }
   return max(base + detail * clamp(base / 500.0, 0.15, 1.0), 0.0) * 0.012;
 }
 @fragment fn fs(in: VSOut) -> @location(0) vec4<f32> {
@@ -35,7 +36,7 @@ fn heightAt(wx: f32, wz: f32) -> f32 {
   let fwd = normalize(vec3<f32>(u.target.x, 0.0, u.target.y) - cam);
   let right = normalize(cross(fwd, vec3<f32>(0.0, 1.0, 0.0)));
   let up = cross(right, fwd);
-  let rd = normalize(fwd * 1.6 + right * in.uv.x * u.aspect + up * in.uv.y);
+  let rd = normalize(fwd * (1.6 / u.pad) + right * in.uv.x * u.aspect + up * in.uv.y);
   var col = mix(vec3<f32>(0.55, 0.72, 0.88), vec3<f32>(0.12, 0.30, 0.55), clamp(in.uv.y * 0.5 + 0.5, 0.0, 1.0));
   var t = 0.0; var hit = -1.0; var prevT = 0.0;
   for (var i = 0; i < 160; i++) {
@@ -44,7 +45,7 @@ fn heightAt(wx: f32, wz: f32) -> f32 {
     if (p.y < h) { hit = t; break; }
     prevT = t;
     t += max(2.0, (p.y - h) * 0.55);
-    if (t > u.dist * 3.0) { break; }
+    if (t > u.dist * (1.2 + u.pad)) { break; }
   }
   if (hit > 0.0) {
     var lo = prevT; var hi = hit;
