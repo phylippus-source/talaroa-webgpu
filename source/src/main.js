@@ -131,10 +131,10 @@ function initGL(note) {
         if (sx < 0 || sz < 0) break;
         const blocker = at(Math.floor(sx), Math.floor(sz))[0];
         const rayAlt = alt + step * (1000 / G) * 1.35;
-        if (blocker > rayAlt) { shadow = 0.45; break; }
+        if (blocker > rayAlt) { shadow = 0.20; break; }
       }
     }
-    const shade = alt < 0 ? 1 : (0.42 + 0.72 * diff) * shadow;
+    const shade = alt < 0 ? 1 : (0.30 + 0.85 * diff) * shadow;
     cols.push(c[0] * shade, c[1] * shade, c[2] * shade);
   }
   for (let z = 0; z < G; z++) for (let x = 0; x < G; x++) {
