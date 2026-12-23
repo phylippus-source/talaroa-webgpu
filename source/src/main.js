@@ -4555,14 +4555,21 @@ function initGL(note) {
   // Geometria local com nariz/frente em +x; uRumo gira p/ o heading,
   // uInclinacao rola no eixo do corpo (deriva/equilibrio), uArfagem
   // levanta o nariz subindo. Parte 1 = carga (colapsa sem carga).
-  // Orcamento: <400 tri e 1 draw por regime, so com avatar na tela.
+  // Orcamento: 1 draw por regime, so com avatar na tela. Dirigivel
+  // refeito 23/12 (autor: "visualmente feio"): ~1,5k tri no Baixo,
+  // ~2,6k no Alto — nada perto do terreno (131k tri no Baixo).
+  // Codigos de parte: 0 solido c/ veio, 1 carga (colapsa sem carga),
+  // 2-4 pas das 3 helices (giram no vertex), 5-7 disco translucido
+  // da helice, 10 envelope pintado, 11 vidro, 12 pintura lisa.
   const avatarProg = prog(`#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
   layout(location=2) in vec3 nor; layout(location=3) in float parte;
   uniform mat4 mvp; uniform vec3 uPos; uniform vec2 uRumo;
   uniform float uEscala; uniform float uInclinacao; uniform float uArfagem;
   uniform float uCarga; uniform float uContato;
+  uniform float uTempo; uniform float uGiro;
   out vec3 vcol; out vec3 vnor; out vec3 vlocal;
+  out float vparte; out float vraio;
   vec3 gira(vec3 q){
     float cp=cos(uArfagem), sp=sin(uArfagem);
     q=vec3(q.x*cp-q.y*sp, q.x*sp+q.y*cp, q.z);
@@ -4570,22 +4577,88 @@ function initGL(note) {
     q=vec3(q.x, q.y*cr-q.z*sr, q.y*sr+q.z*cr);
     return vec3(q.x*uRumo.x-q.z*uRumo.y, q.y, q.x*uRumo.y+q.z*uRumo.x);
   }
+  vec3 centroHelice(float p){
+    if (p<2.5||(p>4.5&&p<5.5)) return vec3(0.3,-6.2,7.2);
+    if (p<3.5||(p>5.5&&p<6.5)) return vec3(0.3,-6.2,-7.2);
+    return vec3(-25.9,-5.8,0.0);
+  }
   void main(){
-    vec3 q=pos*(parte>0.5?uCarga:1.0);
-    vcol=col; vnor=gira(nor); vlocal=pos;
+    vec3 q=pos*((parte>0.5&&parte<1.5)?uCarga:1.0);
+    vec3 n0=nor; vraio=0.0;
+    if (parte>1.5&&parte<7.5) {
+      vec3 c=centroHelice(parte);
+      vraio=length(pos.yz-c.yz)/1.38;
+      if (parte<4.5) { // pas giram em torno do eixo x do cubo
+        float ang=uTempo*(3.0+27.0*uGiro)+parte*2.1;
+        float ca=cos(ang), sa=sin(ang);
+        vec2 d=q.yz-c.yz;
+        q.yz=c.yz+vec2(d.x*ca-d.y*sa, d.x*sa+d.y*ca);
+        n0.yz=vec2(n0.y*ca-n0.z*sa, n0.y*sa+n0.z*ca);
+      }
+    }
+    vcol=col; vnor=gira(n0); vlocal=pos; vparte=parte;
     gl_Position=mvp*vec4(uPos+gira(q)*uEscala,1.0);
   }`, `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vlocal;
-  uniform float uGrade; uniform float uEscala; uniform float uContato; out vec4 o;
+  in float vparte; in float vraio;
+  uniform float uGrade; uniform float uEscala; uniform float uContato;
+  uniform float uGiro; out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}
   void main(){
     vec3 n=normalize(vnor);
     vec3 vw=vlocal*uEscala; // mundo: dirigivel em metros, personagem em m
-    float veio=0.92+0.08*sin(vw.x*6.0+vw.y*3.0+vw.z*4.0);
-    float tabua=0.94+0.06*step(0.5,fract(vw.y*2.2+vw.x*0.6));
-    vec3 col=iluminarHemisferio(vcol*veio*tabua,n)
+    vec3 albedo=vcol;
+    float alfa=1.0;
+    if (vparte<1.5) { // madeira/escuro/carga: veio + tabua Besiege
+      float veio=0.92+0.08*sin(vw.x*6.0+vw.y*3.0+vw.z*4.0);
+      float tabua=0.94+0.06*step(0.5,fract(vw.y*2.2+vw.x*0.6));
+      albedo*=veio*tabua;
+    }
+    if (vparte>9.5&&vparte<10.5) { // envelope: pintura do Estado
+      float lado=smoothstep(3.0,5.5,abs(vlocal.z));
+      vec3 verde=vec3(0.13,0.40,0.18), latao=vec3(0.85,0.66,0.35);
+      // faixa longitudinal verde + filete de latao, so nos flancos
+      float faixa=(1.0-smoothstep(0.45,0.8,abs(vlocal.y+0.9)))*lado;
+      albedo=mix(albedo,verde,faixa*0.92);
+      float filete=(1.0-smoothstep(0.05,0.16,abs(abs(vlocal.y+0.9)-0.85)))*lado;
+      albedo=mix(albedo,latao,filete*0.85);
+      // cocar lateral: anel verde, centro de latao
+      float d=length(vec2(vlocal.x-1.0,vlocal.y-1.7));
+      float anel=(1.0-smoothstep(2.75,2.95,d))*smoothstep(2.05,2.3,d)*lado;
+      albedo=mix(albedo,verde,anel*0.95);
+      albedo=mix(albedo,latao,(1.0-smoothstep(1.0,1.25,d))*lado*0.95);
+      // nariz e cauda verdes, costuras de painel discretas
+      albedo=mix(albedo,verde,smoothstep(29.0,36.0,vlocal.x)*0.85);
+      albedo=mix(albedo,verde,smoothstep(27.0,34.0,-vlocal.x)*0.85);
+      float ang=atan(vlocal.z,vlocal.y);
+      float costura=smoothstep(0.462,0.5,abs(fract(ang*2.8648)-0.5));
+      float anelCostura=smoothstep(0.462,0.5,
+        abs(fract((vlocal.x+37.5)/7.5)-0.5));
+      albedo*=1.0-0.05*max(costura,anelCostura);
+    }
+    if (vparte>10.5&&vparte<11.5) { // vidro: montantes + reflexo
+      float montante=smoothstep(0.42,0.5,abs(fract(vlocal.x*0.85)-0.5));
+      albedo*=1.0-0.55*montante;
+    }
+    vec3 col=iluminarHemisferio(albedo,n)
       *mix(1.0,contatoAO(vlocal.y*uEscala),uContato);
-    o=vec4(col,1.0);
+    if (vparte>9.5) { // brilho especular falso (sem camera no prog)
+      vec3 h=normalize(uSolDir+vec3(0.0,0.65,0.0));
+      float spec=pow(max(dot(n,h),0.0),vparte<11.5?42.0:24.0);
+      col+=vec3(1.0,0.95,0.82)*spec*uSolForca
+        *(vparte<10.5?0.16:vparte<11.5?0.55:0.22);
+    }
+    if (vparte>10.5&&vparte<11.5) // cabine acesa ao entardecer/noite
+      col+=vec3(1.0,0.62,0.25)*uJanela*0.30;
+    if (vparte>1.5&&vparte<4.5) alfa=mix(1.0,0.38,uGiro); // pas
+    if (vparte>4.5&&vparte<7.5) { // disco da helice
+      float anelPonta=smoothstep(0.82,0.97,vraio)
+        *(1.0-smoothstep(0.97,1.0,vraio));
+      alfa=(0.04+0.15*uGiro)*(1.0-smoothstep(0.55,1.0,vraio))
+        +0.10*uGiro*anelPonta;
+      col=mix(col,vec3(0.9,0.92,0.85),0.35);
+    }
+    o=vec4(col,alfa);
     if(uGrade>0.5) o.rgb=grade(o.rgb);
   }`);
   const avatarU = { mvp: gl.getUniformLocation(avatarProg, 'mvp'),
@@ -4596,6 +4669,8 @@ function initGL(note) {
     arfagem: gl.getUniformLocation(avatarProg, 'uArfagem'),
     carga: gl.getUniformLocation(avatarProg, 'uCarga'),
     contato: gl.getUniformLocation(avatarProg, 'uContato'),
+    tempo: gl.getUniformLocation(avatarProg, 'uTempo'),
+    giro: gl.getUniformLocation(avatarProg, 'uGiro'),
     grade: gl.getUniformLocation(avatarProg, 'uGrade'),
     solDir: gl.getUniformLocation(avatarProg, 'uSolDir'),
     tom: gl.getUniformLocation(avatarProg, 'uTom'),
@@ -4620,7 +4695,15 @@ function initGL(note) {
       face([[x0,y1,z0],[x0,y1,z1],[x1,y1,z1],[x1,y1,z0]],cor,parte);
       face([[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]],cor,parte);
     };
-    montar(face, caixa);
+    // faceN: cor e normal por vertice (envelope suave, pintura
+    // interpolada) — face() continua p/ o resto (normal da face).
+    const faceN = (pts, cores, normais, parte = 0) => {
+      for (const i of (pts.length === 4 ? [0,1,2,0,2,3] : [0,1,2])) {
+        P.push(...pts[i]); C.push(...cores[i]);
+        N.push(...normais[i]); T.push(parte);
+      }
+    };
+    montar(face, caixa, faceN);
     return { bufs: [buffer(new Float32Array(P)), buffer(new Float32Array(C)),
       buffer(new Float32Array(N)), buffer(new Float32Array(T))],
       verts: P.length / 3, tris: P.length / 9 };
@@ -4629,73 +4712,232 @@ function initGL(note) {
     MADEIRA_AV = [0.42,0.30,0.19], ESCURO_AV = [0.16,0.13,0.10],
     LATAO_AV = [0.85,0.66,0.35];
   const VIDRO_AV = [0.10,0.23,0.28], OCRE_AV = [0.78,0.52,0.20];
-  const malhaDirigivel = malhaAvatar((face, caixa) => {
-    // Redesenho 23/12 (autor: "muito fora de escala"): referencia de
-    // proporcao = modelo 3D do Zeppelin NT LZ N07 (CGTrader, unidades
-    // reais) + ficha oficial ZLT — o dirigivel moderno em producao em
-    // 2026: 75 m de comprimento, envelope Ø14,2 m (19,5 m e a largura
-    // total com lemes), altura total 17,4 m, gondola de 11,6 m, helice
-    // Ø2,7 m, lemes em Y invertido. Malha procedural em METROS reais
-    // (nariz +x, centro do envelope na origem, quilha em y=-10,3);
-    // nenhum asset externo entra no jogo. Antes: envelope 2x0,6 com
-    // gondola-barco pendurada ate -0,95 (altura/comprimento 0,63,
-    // contra 0,23 do NT) e escala que crescia com a distancia da
-    // camera — 16,5 km de comprimento na vista de Mandlav (dist 110),
-    // maior que o deck do porto (Ø17). Agora tamanho fixo de mundo
-    // (ver desenharDirigivel): 12 unidades, dentro do anel de pouso.
-    // Envelope esbelto (razao 75/14,2 = 5,3), perfil NT: nariz
-    // rombudo, Ø maximo a frente do meio, cauda longa afilada.
-    const aneis = [[37.5,0.4],[35,3.2],[30,5.4],[22,6.7],[12,7.1],
+  const malhaDirigivel = malhaAvatar((face, caixa, faceN) => {
+    // Escala (23/12, autor): Zeppelin NT LZ N07, 75 m, envelope
+    // Ø14,2 m, gondola 11,6 m, helice Ø2,7 m, lemes em Y invertido,
+    // malha procedural em metros reais (nariz +x, centro do envelope
+    // na origem, patins em y=-10,46), zero asset externo, tamanho
+    // fixo de mundo 0,16 (ver desenharDirigivel).
+    // Visual (23/12, autor: "visualmente feio"): envelope ogival
+    // suave (Catmull-Rom sobre o perfil NT, normais analiticas,
+    // pintura verde/creme + cocar no shader), gondola arredondada
+    // com vidro panoramico, lemes extrudados, nacelas em loft,
+    // helices de 3 pas girando com disco translucido. Segmentos por
+    // nivel (troca de qualidade recarrega a pagina): envelope
+    // 20x14 Baixo / 26x18 Medio / 32x24 Alto.
+    const CFG = { baixo: [20, 14], medio: [26, 18], alto: [32, 24] };
+    const [ANEIS, SEG] = CFG[S.qualidade] || CFG.baixo;
+    const mistura = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+    const norm3 = v => { const l = Math.hypot(...v) || 1;
+      return v.map(x => x / l); };
+    const sub3 = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+    const cruz3 = (a, b) => [a[1]*b[2]-a[2]*b[1],
+      a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+    // Viga orientada entre dois pontos (escoras, bracos, patins).
+    const viga = (p0, p1, esp, cor, parte = 0) => {
+      const d = norm3(sub3(p1, p0));
+      let u = cruz3(d, [0, 0, 1]);
+      if (Math.hypot(...u) < 0.01) u = cruz3(d, [0, 1, 0]);
+      u = norm3(u); const v = cruz3(d, u), h = esp / 2;
+      const canto = (p, su, sv) => [p[0]+u[0]*h*su+v[0]*h*sv,
+        p[1]+u[1]*h*su+v[1]*h*sv, p[2]+u[2]*h*su+v[2]*h*sv];
+      const lados = [[1,1,1,-1,u], [1,-1,-1,-1,v],
+        [-1,-1,-1,1,u.map(x => -x)], [-1,1,1,1,v.map(x => -x)]];
+      for (const [au, av, bu, bv, n] of lados)
+        faceN([canto(p0,au,av), canto(p0,bu,bv),
+               canto(p1,bu,bv), canto(p1,au,av)],
+          [cor, cor, cor, cor], [n, n, n, n], parte);
+    };
+    // --- Envelope: perfil NT interpolado, normal analitica ---
+    const perfil = [[37.5,0.4],[35,3.2],[30,5.4],[22,6.7],[12,7.1],
       [0,7.0],[-12,6.4],[-22,5.2],[-30,3.6],[-35,1.9],[-37.5,0.5]];
-    const SEG = 8;
-    for (let r = 0; r < aneis.length - 1; r++)
+    const raioEm = x => {
+      let i = 0;
+      while (i < perfil.length - 2 && x < perfil[i + 1][0]) i++;
+      const p1 = perfil[i], p2 = perfil[i + 1];
+      const p0 = perfil[Math.max(0, i - 1)];
+      const p3 = perfil[Math.min(perfil.length - 1, i + 2)];
+      const t = clamp((p1[0] - x) / (p1[0] - p2[0]), 0, 1), t2 = t * t;
+      const r = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t +
+        (2*p0[1] - 5*p1[1] + 4*p2[1] - p3[1]) * t2 +
+        (-p0[1] + 3*p1[1] - 3*p2[1] + p3[1]) * t2 * t);
+      return Math.max(0.25, r);
+    };
+    const TOPO = [0.96,0.91,0.75], FLANCO = [0.89,0.85,0.67],
+      VENTRE = [0.22,0.45,0.23];
+    const pontoEnv = (x, a) => {
+      const r = raioEm(x), ca = Math.cos(a), sa = Math.sin(a);
+      const dr = (raioEm(x + 0.4) - raioEm(x - 0.4)) / 0.8;
+      return { p: [x, ca * r, sa * r],
+        n: norm3([-dr, ca, sa]),
+        cor: ca > 0 ? mistura(FLANCO, TOPO, ca)
+                     : mistura(FLANCO, VENTRE, Math.min(1, -ca * 1.5)) };
+    };
+    const xs = [];
+    for (let i = 0; i < ANEIS; i++)
+      xs.push(37.5 * Math.cos(Math.PI * (i + 0.5) / ANEIS));
+    for (let i = 0; i < ANEIS - 1; i++)
       for (let k = 0; k < SEG; k++) {
         const a0 = k / SEG * Math.PI * 2, a1 = (k + 1) / SEG * Math.PI * 2;
-        const [x0, r0] = aneis[r], [x1, r1] = aneis[r + 1];
-        face([[x0,Math.cos(a0)*r0,Math.sin(a0)*r0],
-              [x0,Math.cos(a1)*r0,Math.sin(a1)*r0],
-              [x1,Math.cos(a1)*r1,Math.sin(a1)*r1],
-              [x1,Math.cos(a0)*r1,Math.sin(a0)*r1]],
-          r === 4 || r === 8 ? VERDE_AV : CREME_AV); // faixa central + cauda
+        const q = [pontoEnv(xs[i], a0), pontoEnv(xs[i], a1),
+                   pontoEnv(xs[i + 1], a1), pontoEnv(xs[i + 1], a0)];
+        faceN(q.map(o => o.p), q.map(o => o.cor), q.map(o => o.n), 10);
       }
-    // Lemes em Y invertido do NT (largura total 19,5 m: pontas em
-    // z=+-9,75), trapezoides finos com leme verde na borda de fuga.
-    const leme = (pts, cor) => { face(pts, cor); face([...pts].reverse(), cor); };
-    leme([[-36,1.5,0],[-25,2.5,0],[-28,7.6,0],[-34,7.6,0]], CREME_AV); // dorsal
-    leme([[-34,7.6,0],[-28,7.6,0],[-27,5.4,0],[-33,5.2,0]], VERDE_AV);
+    for (const [xPonta, xAnel, corPonta] of
+        [[37.5, xs[0], LATAO_AV], [-37.5, xs[ANEIS - 1], VERDE_AV]])
+      for (let k = 0; k < SEG; k++) {
+        const a0 = k / SEG * Math.PI * 2, a1 = (k + 1) / SEG * Math.PI * 2;
+        const q0 = pontoEnv(xAnel, a0), q1 = pontoEnv(xAnel, a1);
+        faceN([[xPonta,0,0], q0.p, q1.p], [corPonta, q0.cor, q1.cor],
+          [norm3([Math.sign(xPonta),0,0]), q0.n, q1.n], 10);
+      }
+    caixa(37.7, 0, 0, 0.9, 0.34, 0.34, LATAO_AV, 12); // espigao de amarracao
+    // --- Lemes em Y invertido, extrudados com espessura ---
+    const leme3d = (pts, cor) => {
+      const n = norm3(cruz3(sub3(pts[1], pts[0]), sub3(pts[3], pts[0])));
+      const off = s => pts.map(p => [p[0]+n[0]*0.11*s,
+        p[1]+n[1]*0.11*s, p[2]+n[2]*0.11*s]);
+      const frente = off(1), tras = off(-1);
+      faceN(frente, [cor,cor,cor,cor], [n,n,n,n], 12);
+      const nn = n.map(x => -x);
+      faceN([...tras].reverse(), [cor,cor,cor,cor], [nn,nn,nn,nn], 12);
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        const en = norm3(cruz3(sub3(pts[j], pts[i]), n));
+        faceN([frente[i], frente[j], tras[j], tras[i]],
+          [LATAO_AV,LATAO_AV,LATAO_AV,LATAO_AV], [en,en,en,en], 12);
+      }
+    };
+    // dorsal: raiz creme + ponta verde (largura total c/ diagonais
+    // 19,5 m: pontas em z=+-9,75, como no NT)
+    leme3d([[-24,3.0,0],[-27.5,5.6,0],[-33,5.4,0],[-36.5,1.0,0]], CREME_AV);
+    leme3d([[-27.5,5.6,0],[-29,7.9,0],[-34.5,7.9,0],[-33,5.4,0]], VERDE_AV);
     for (const sz of [-1, 1]) {
-      leme([[-36,-1.5,sz*2.2],[-25,-2.5,sz*3.4],
-            [-28,-7.4,sz*9.75],[-34,-7.4,sz*9.75]], CREME_AV); // diagonal
-      leme([[-34,-7.4,sz*9.75],[-28,-7.4,sz*9.75],
-            [-27,-5.2,sz*7.6],[-33,-5.0,sz*7.6]], VERDE_AV);
+      leme3d([[-24,-3.0,sz*2.6],[-27.5,-5.2,sz*6.4],
+              [-33,-5.0,sz*6.2],[-36.5,-1.0,sz*1.2]], CREME_AV);
+      leme3d([[-27.5,-5.2,sz*6.4],[-29,-7.4,sz*9.75],
+              [-34.5,-7.4,sz*9.75],[-33,-5.0,sz*6.2]], VERDE_AV);
     }
-    // Gondola do NT: cabine de 11,6 m colada sob o envelope dianteiro
-    // (centro x=+12), faixa de vidro panoramica, carenagem de ligacao.
-    caixa(12,-9.0,0, 11.6,2.6,2.8, CREME_AV); // cabine
-    caixa(13.5,-8.7,0, 8.5,1.0,2.92, VIDRO_AV); // vidro
-    caixa(12,-7.55,0, 9.0,0.55,2.2, VERDE_AV); // carenagem/teto
-    caixa(18.2,-9.1,0, 1.6,2.0,2.2, CREME_AV); // proa da cabine
-    caixa(12,-10.15,0, 9.0,0.35,2.0, ESCURO_AV); // quilha (fundo -10,3)
-    caixa(12,-7.82,0, 11.8,0.18,3.0, LATAO_AV); // friso de latao
-    for (const sx of [8,16]) for (const sz of [-1.0,1.0])
-      caixa(sx,-7.3,sz, 0.35,1.4,0.35, ESCURO_AV); // tirantes curtos
-    // Motores laterais em bracos (NT: helice vetorial Ø2,7 m) +
-    // motor de cauda. Cruz de pas fixa (sem giro: 1 draw, Besiege).
+    // --- Loft generico ao longo de x (gondola, vidro, nacelas) ---
+    const loft = (secoes, seg, corEm, parte) => {
+      // secoes: [x, meiaLargura, yTopo, yFundo]; secao supereliptica
+      const ponto = (s, a) => {
+        const [x, ml, yt, yf] = s, cy = (yt + yf) / 2, ry = (yt - yf) / 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const z = ml * Math.sign(ca) * Math.pow(Math.abs(ca), 0.65);
+        const y = cy + ry * Math.sign(sa) * Math.pow(Math.abs(sa), 0.8);
+        return { p: [x, y, z],
+          n: norm3([0, sa / Math.max(ry, 0.01), ca / Math.max(ml, 0.01)]),
+          cor: corEm(sa, x) };
+      };
+      for (let i = 0; i < secoes.length - 1; i++)
+        for (let k = 0; k < seg; k++) {
+          const a0 = k / seg * Math.PI * 2, a1 = (k + 1) / seg * Math.PI * 2;
+          const q = [ponto(secoes[i], a0), ponto(secoes[i], a1),
+                     ponto(secoes[i + 1], a1), ponto(secoes[i + 1], a0)];
+          faceN(q.map(o => o.p), q.map(o => o.cor), q.map(o => o.n), parte);
+        }
+      for (const [s, sinal] of [[secoes[0], 1],
+          [secoes[secoes.length - 1], -1]])
+        for (let k = 0; k < seg; k++) {
+          const a0 = k / seg * Math.PI * 2, a1 = (k + 1) / seg * Math.PI * 2;
+          const q0 = ponto(s, a0), q1 = ponto(s, a1);
+          const centro = [s[0], (s[2] + s[3]) / 2, 0];
+          faceN([centro, q0.p, q1.p],
+            [corEm(0, s[0]), q0.cor, q1.cor],
+            [[sinal,0,0], q0.n, q1.n], parte);
+        }
+    };
+    // Gondola NT de 11,6 m sob o envelope dianteiro (x 17,8..6,2):
+    // casco creme, ventre verde, faixa de vidro panoramica por cima.
+    loft([[17.8,0.55,-7.9,-9.6],[17.0,1.28,-7.55,-10.05],
+          [14.5,1.45,-7.45,-10.25],[9.5,1.45,-7.45,-10.25],
+          [7.0,1.28,-7.6,-10.0],[6.2,0.6,-8.0,-9.5]], 12,
+      sa => sa < -0.45 ? mistura(CREME_AV, VERDE_AV,
+              Math.min(1, (-sa - 0.45) * 2.2)) : CREME_AV, 12);
+    loft([[17.3,0.72,-8.0,-9.15],[16.6,1.36,-7.95,-9.2],
+          [14.5,1.5,-7.9,-9.25],[9.5,1.5,-7.9,-9.25],
+          [7.6,1.36,-7.95,-9.2],[6.8,0.8,-8.05,-9.1]], 12,
+      () => VIDRO_AV, 11); // vidro (montantes e brilho no shader)
+    loft([[16.5,0.7,-6.85,-7.7],[14.5,1.05,-6.8,-7.75],
+          [9.5,1.05,-6.8,-7.75],[7.5,0.7,-6.9,-7.7]], 10,
+      () => VERDE_AV, 12); // carenagem gondola-envelope
+    caixa(12,-7.82,0, 11.8,0.16,3.02, LATAO_AV, 12); // friso de latao
+    for (const sz of [-1, 1]) { // escoras gondola -> envelope
+      viga([15,-7.7,sz*1.15], [15,-5.1,sz*4.7], 0.3, ESCURO_AV);
+      viga([8,-7.7,sz*1.15], [8,-5.3,sz*4.55], 0.3, ESCURO_AV);
+      viga([16.8,-8.6,sz*0.9], [19,-5.6,sz*3.9], 0.2, ESCURO_AV);
+      // patins de pouso
+      viga([16.4,-10.38,sz*0.95], [7.2,-10.38,sz*0.95], 0.16, ESCURO_AV);
+      viga([15.2,-10.15,sz*0.95], [15.2,-10.38,sz*0.95], 0.16, ESCURO_AV);
+      viga([8.4,-10.15,sz*0.95], [8.4,-10.38,sz*0.95], 0.16, ESCURO_AV);
+    }
+    // --- Motores: nacela em loft + bracos + helice de 3 pas ---
+    const helice = (cubo, partePa, parteDisco) => {
+      for (let b = 0; b < 3; b++) {
+        const a = b * Math.PI * 2 / 3 + 0.5;
+        const dir = [0, Math.cos(a), Math.sin(a)];
+        const tan = [0, -Math.sin(a), Math.cos(a)];
+        const pt = (r, w) => [cubo[0], cubo[1]+dir[1]*r+tan[1]*w,
+          cubo[2]+dir[2]*r+tan[2]*w];
+        const est = [[0.22,0.17],[0.85,0.21],[1.35,0.09]];
+        for (let i = 0; i < 2; i++) {
+          const [r0, w0] = est[i], [r1, w1] = est[i + 1];
+          const cor0 = MADEIRA_AV, cor1 = i === 1 ? LATAO_AV : MADEIRA_AV;
+          for (const s of [1, -1])
+            faceN([pt(r0,-w0*s), pt(r0,w0*s), pt(r1,w1*s), pt(r1,-w1*s)],
+              [cor0, cor0, cor1, cor1],
+              [[-s,0,0],[-s,0,0],[-s,0,0],[-s,0,0]], partePa);
+        }
+      }
+      caixa(cubo[0]+0.12, cubo[1], cubo[2], 0.55,0.5,0.5, LATAO_AV, 12);
+      const SEG_D = 20; // disco translucido (desenhado por ultimo)
+      for (let k = 0; k < SEG_D; k++) {
+        const a0 = k / SEG_D * Math.PI * 2, a1 = (k + 1) / SEG_D * Math.PI * 2;
+        const p = a => [cubo[0], cubo[1]+Math.cos(a)*1.38,
+          cubo[2]+Math.sin(a)*1.38];
+        faceN([cubo, p(a0), p(a1)],
+          [[0.85,0.88,0.8],[0.85,0.88,0.8],[0.85,0.88,0.8]],
+          [[-1,0,0],[-1,0,0],[-1,0,0]], parteDisco);
+      }
+    };
     for (const sz of [-1, 1]) {
-      caixa(2,-6.2,sz*5.0, 0.5,0.4,4.6, ESCURO_AV); // braco
-      caixa(2,-6.2,sz*7.2, 3.2,1.1,1.1, MADEIRA_AV); // nacela
-      caixa(0.2,-6.2,sz*7.2, 0.18,2.7,0.45, MADEIRA_AV); // pa vertical
-      caixa(0.2,-6.2,sz*7.2, 0.18,0.45,2.7, MADEIRA_AV); // pa horizontal
-      caixa(0.35,-6.2,sz*7.2, 0.5,0.5,0.5, LATAO_AV); // cubo
+      viga([2,-5.3,sz*4.3], [2,-6.2,sz*6.9], 0.45, ESCURO_AV); // braco
+      viga([5.5,-7.9,sz*1.3], [2,-6.5,sz*6.8], 0.2, ESCURO_AV); // tirante
+      viga([2,-4.6,sz*5.2], [2,-6.0,sz*6.9], 0.18, ESCURO_AV);
     }
-    caixa(-24,-5.8,0, 3.0,1.0,1.0, MADEIRA_AV); // nacela de cauda
-    caixa(-25.8,-5.8,0, 0.18,2.7,0.45, MADEIRA_AV);
-    caixa(-25.8,-5.8,0, 0.18,0.45,2.7, MADEIRA_AV);
-    // Carga do Estado sob a popa da gondola (parte 1: some sem carga),
-    // no gancho de carga do NT — caixa ocre com cintas, visivel de lado.
+    // Carga do Estado sob a popa da gondola (parte 1: some sem
+    // carga), caixa ocre com tampa, cintas e cantos de latao.
     caixa(4.5,-9.4,0, 3.4,1.7,2.4, OCRE_AV, 1);
-    caixa(3.6,-9.4,0, 0.4,1.8,2.5, ESCURO_AV, 1);
-    caixa(5.4,-9.4,0, 0.4,1.8,2.5, ESCURO_AV, 1);
+    caixa(4.5,-8.48,0, 3.55,0.22,2.55, MADEIRA_AV, 1); // tampa
+    caixa(3.6,-9.4,0, 0.4,1.78,2.5, ESCURO_AV, 1);
+    caixa(5.4,-9.4,0, 0.4,1.78,2.5, ESCURO_AV, 1);
+    caixa(4.5,-9.4,0, 3.5,0.34,2.5, ESCURO_AV, 1); // cinta horizontal
+    for (const sx of [2.95,6.05]) for (const sz of [-1.05,1.05])
+      caixa(sx,-10.05,sz, 0.34,0.5,0.34, LATAO_AV, 1);
+    viga([6.2,-9.7,0], [4.8,-8.55,0], 0.18, ESCURO_AV, 1); // gancho
+    // Nacelas e helices por ultimo (disco translucido fecha o draw).
+    const nacelaLoft = (cx, cy, cz) => {
+      const aneisN = [[1.9,0.16],[1.2,0.52],[0.2,0.62],[-0.9,0.5],[-1.55,0.24]];
+      const seg = 10;
+      const ponto = (s, a) => {
+        const ca = Math.cos(a), sa = Math.sin(a);
+        return { p: [cx+s[0], cy+sa*s[1], cz+ca*s[1]],
+          n: norm3([-0.25, sa, ca]),
+          cor: sa < -0.3 ? MADEIRA_AV : VERDE_AV };
+      };
+      for (let i = 0; i < aneisN.length - 1; i++)
+        for (let k = 0; k < seg; k++) {
+          const a0 = k / seg * Math.PI * 2, a1 = (k + 1) / seg * Math.PI * 2;
+          const q = [ponto(aneisN[i], a0), ponto(aneisN[i], a1),
+                     ponto(aneisN[i + 1], a1), ponto(aneisN[i + 1], a0)];
+          faceN(q.map(o => o.p), q.map(o => o.cor), q.map(o => o.n), 12);
+        }
+    };
+    nacelaLoft(2, -6.2, 7.2); helice([0.3,-6.2,7.2], 2, 5);
+    nacelaLoft(2, -6.2, -7.2); helice([0.3,-6.2,-7.2], 3, 6);
+    viga([-22,-4.4,0], [-24,-5.7,0], 0.35, ESCURO_AV); // suporte cauda
+    nacelaLoft(-24.2, -5.8, 0); helice([-25.9,-5.8,0], 4, 7);
   });
   // Plataformas de pouso dos portos-porta (conserto 23/12): deck
   // octogonal em terra firme com anel de latao, mastro de amarracao
@@ -4747,7 +4989,7 @@ function initGL(note) {
     caixa(-0.36,1.48,0, 0.34,0.07,0.48, MADEIRA_AV, 1);
   });
   function desenharAvatar(malha, mvp, pos, rumo, escala, inclinacao,
-      arfagem, carga, gGrade, tinta, contato = 0) {
+      arfagem, carga, gGrade, tinta, contato = 0, tempo = 0, giro = 0) {
     gl.useProgram(avatarProg);
     gl.uniformMatrix4fv(avatarU.mvp, false, mvp);
     gl.uniform3fv(avatarU.pos, pos);
@@ -4757,6 +4999,8 @@ function initGL(note) {
     gl.uniform1f(avatarU.arfagem, arfagem);
     gl.uniform1f(avatarU.carga, carga > 0 ? 1 : 0);
     gl.uniform1f(avatarU.contato, contato);
+    gl.uniform1f(avatarU.tempo, tempo);
+    gl.uniform1f(avatarU.giro, giro);
     gl.uniform1f(avatarU.grade, gGrade);
     setTinta(avatarU, tinta);
     const comps = [3, 3, 3, 1];
@@ -4788,17 +5032,25 @@ function initGL(note) {
     // mais com a distancia da camera. Antes: clamp(dist*0.075,2.4,16)
     // dava 16,5 de comprimento e 10,3 de altura em Mandlav (dist 110).
     const escala = 0.16;
-    // Centro sobe escala*10,3 (quilha local -10,3 m) + 0,18 p/ a
-    // quilha pousar no deck da plataforma (topo gy+0,9, altMin 60 m
-    // x ALT_TO_Y = 0,72). Fisica/altitude intocadas.
+    // Centro sobe escala*10,46 (patins locais -10,46 m) + 0,18 p/
+    // pousar no deck da plataforma (topo gy+0,9, altMin 60 m x
+    // ALT_TO_Y = 0,72). Fisica/altitude intocadas.
     const y = groundHeight(a.wx, a.wz) + a.altM * ALT_TO_Y +
-      escala * 10.3 + 0.18 +
+      escala * 10.46 + 0.18 +
       Math.sin(tempo * 0.7) * 0.06 * (a.pousado ? 0.3 : 1);
     if (planos && !esferaVisivel(planos, a.wx, y, a.wz, escala * 40)) return;
+    // Helices: marcha lenta pousado, giro cheio em cruzeiro. BLEND
+    // so neste draw (disco translucido desenhado por ultimo na
+    // malha; resto opaco com alfa 1).
+    const giro = a.pousado ? 0.12
+      : clamp(0.35 + Math.hypot(a.vx, a.vz) * 0.08, 0, 1);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     desenharAvatar(malhaDirigivel, mvp, [a.wx, y, a.wz], a.rumo, escala,
       a.rolagem || 0,
       clamp(a.vAlt * 0.0022, -0.14, 0.14) + (a.arfagemCarga || 0),
-      a.cargaKg, gGrade, tinta);
+      a.cargaKg, gGrade, tinta, 0, tempo, giro);
+    gl.disable(gl.BLEND);
   }
   let baseCam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }; // p/ o raio do ceu procedural
   function mat4(aspect) {

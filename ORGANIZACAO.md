@@ -1897,3 +1897,22 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   Joystick (dono+reserva), pinca e camera seguem por pointerId.
   Sem verificacao visual; aceite no G52: polegar esquerdo empurra o
   joystick pra frente + polegar direito segura subir, os dois juntos.
+- **Dirigível bonito (23/12, autor: movimentação aprovada, objeto
+  feio):** mesma escala Zeppelin NT (75 m, Ø14,2, gôndola 11,6,
+  lemes Y invertido, escala fixa 0,16, física/pouso intocados),
+  visual refeito: envelope ogival suave (Catmull-Rom sobre o perfil
+  NT, normais analíticas, 20x14 Baixo / 26x18 Médio / 32x24 Alto),
+  pintura verde/creme com faixa longitudinal, filete de latão,
+  cocar lateral, nariz/cauda verdes e costuras de painel no shader;
+  gôndola arredondada em loft com vidro panorâmico (montantes,
+  reflexo, cabine acesa com uJanela), carenagem, escoras e patins;
+  lemes extrudados com borda de latão; nacelas em loft, braços e
+  tirantes; hélices de 3 pás girando no vertex shader (marcha lenta
+  pousado, giro por velocidade) com disco translúcido e anel de
+  ponta; carga do Estado com tampa, cintas e cantos de latão.
+  Códigos de parte no avatarProg: 0 veio, 1 carga, 2-4 pás, 5-7
+  disco, 10 envelope, 11 vidro, 12 pintura lisa (veio/tabua não
+  risca mais o envelope). ~1,7k tri Baixo / 2,1k Médio / 2,7k Alto,
+  1 draw, BLEND só nesse draw. Caixa envolvente conferida em Node:
+  x -37,5..38,2, y -10,46..7,90, z ±9,81, sem NaN. Sem verificação
+  visual; aceite no G52 em Mandlav pousado e voando.
