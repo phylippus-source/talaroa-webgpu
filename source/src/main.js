@@ -3357,6 +3357,7 @@ function initGL(note) {
 async function init() {
   hudMsg.textContent = 'Gerando a ilha…';
   await new Promise(r => setTimeout(r, 30));
+  if (typeof loadHeightmap === 'function') await loadHeightmap();
   generateWorld();
   initGL('Talaroa 3D');
 }

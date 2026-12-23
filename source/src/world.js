@@ -4,6 +4,28 @@ const INV_SQRT2 = 0.70710678;
 // o antigo "heat" (ninguém lia): removido o cálculo, o slot fica zerado e
 // livre para uso futuro sem mudar o stride que main/testes assumem.
 let tMapData = new Float32Array(512 * 512 * 4);
+let _hmImg = null;
+
+async function loadHeightmap() {
+    if (typeof TALAROA_HM_B64 === 'undefined' || !TALAROA_HM_B64) return false;
+    try {
+        const res = await fetch('data:image/png;base64,' + TALAROA_HM_B64);
+        const blob = await res.blob();
+        const bmp = await createImageBitmap(blob);
+        const c = document.createElement('canvas');
+        c.width = 512; c.height = 512;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(bmp, 0, 0, 512, 512);
+        const px = ctx.getImageData(0, 0, 512, 512).data;
+        const out = new Uint8Array(512 * 512);
+        for (let i = 0; i < 512 * 512; i++) out[i] = px[i * 4];
+        _hmImg = out;
+        return true;
+    } catch (e) {
+        console.warn('Heightmap load fallback to procedural:', e);
+        return false;
+    }
+}
 
 function bay(u, v, uc, vc, ru, rv, k) {
     return k * Math.exp(-(((u - uc) / ru) ** 2 + ((v - vc) / rv) ** 2));
@@ -23,36 +45,47 @@ function generateWorld(cfg = GEO) {
             u = (wx - wz) * INV_SQRT2;
             v = (wx + wz) * INV_SQRT2;
 
-            du = 40 * (fbm2(u * 0.01, v * 0.01, 4, cfg.seed) - 0.5);
-            dv = 40 * (fbm2(u * 0.01 + 50, v * 0.01 + 50, 4, cfg.seed + 7) - 0.5);
+            if (_hmImg) {
+                const hv = _hmImg[z * TMAP + x] / 255;
+                if (hv <= 0.035) {
+                    alt = -735 + (hv / 0.035) * 735;
+                } else {
+                    // Direct linear height mapping — preserves full relief from the Nano Banana heightmap
+                    alt = ((hv - 0.035) / 0.965) * 4700;
+                    alt += (fbm2(u * 0.07, v * 0.07, 4, cfg.seed + 17) - 0.5) * 90 * smoothstep(60, 600, alt);
+                }
+            } else {
+                du = 40 * (fbm2(u * 0.01, v * 0.01, 4, cfg.seed) - 0.5);
+                dv = 40 * (fbm2(u * 0.01 + 50, v * 0.01 + 50, 4, cfg.seed + 7) - 0.5);
 
-            d = Math.sqrt(((u + du) / 550) ** 2 + ((v + dv) / 300) ** 2);
-            d += bay(u, v, -390, 20, 90, 75, 0.28) + bay(u, v, 125, -215, 85, 60, 0.24) + bay(u, v, 480, -5, 80, 70, 0.26) - bay(u, v, 190, 255, 90, 45, 0.28);
+                d = Math.sqrt(((u + du) / 550) ** 2 + ((v + dv) / 300) ** 2);
+                d += bay(u, v, -390, 20, 90, 75, 0.28) + bay(u, v, 125, -215, 85, 60, 0.24) + bay(u, v, 480, -5, 80, 70, 0.26) - bay(u, v, 190, 255, 90, 45, 0.28);
 
-            mask = smoothstep(1.30, 0.90, d);
-            alt = -735 + 1000 * mask;
+                mask = smoothstep(1.30, 0.90, d);
+                alt = -735 + 1000 * mask;
 
-            if (alt > 0) {
-                alt += (fbm2(u * 0.02, v * 0.02, 5, cfg.seed + 3) - 0.5) * 500;
-                let vOuter = 120 + 55 * (fbm2(u * 0.006, 3.7, 4, cfg.seed + 21) - 0.5) * 2;
-                alt += 3000 * Math.exp(-(((v - vOuter) / 45) ** 2)) * smoothstep(-420, -250, u) * smoothstep(540, 380, u) * (0.75 + 0.25 * ridged2(u * 0.03, v * 0.03, 4, cfg.seed + 5));
-                let vInner = -165 + 45 * (fbm2(u * 0.007 + 9, 8.1, 4, cfg.seed + 23) - 0.5) * 2;
-                alt += 1700 * Math.exp(-(((v - vInner) / 35) ** 2)) * smoothstep(-300, -100, u) * smoothstep(420, 250, u);
-                alt += 700 * Math.exp(-(((u - 70) / 110) ** 2 + ((v + 105) / 45) ** 2));
-                let r2 = (u + 275) ** 2 + (v - 20) ** 2;
-                alt += 5200 * Math.exp(-r2 / (2 * 17 * 17)) - 260 * Math.exp(-r2 / (2 * 2.5 * 2.5));
-                alt += 650 * ridged2(u * 0.045, v * 0.045, 5, cfg.seed + 11) * Math.exp(-(((v - vOuter) / 70) ** 2));
-                alt += 420 * ridged2(u * 0.06 + 30, v * 0.06, 5, cfg.seed + 13) * Math.exp(-(((v - vInner) / 55) ** 2));
-                alt += 260 * (fbm2(u * 0.08, v * 0.08, 5, cfg.seed + 17) - 0.5) * smoothstep(0, 900, alt);
-                alt += 90 * (fbm2(u * 0.22, v * 0.22, 4, cfg.seed + 19) - 0.5);
-                alt += 340 * ridged2(u * 0.035 + 40, v * 0.035, 5, cfg.seed + 29) * smoothstep(200, 1200, alt);
-                alt += 150 * (fbm2(u * 0.12 + 70, v * 0.12, 5, cfg.seed + 31) - 0.5) * smoothstep(0, 600, alt);
-                alt -= 120 * Math.pow(ridged2(u * 0.05 + 90, v * 0.05, 4, cfg.seed + 37), 3) * smoothstep(300, 1500, alt);
-                let vRift = -15 + 28 * Math.sin(u * 0.009) + 12 * Math.sin(u * 0.023 + 1.7);
-                let W = smoothstep(-290, -250, u) * smoothstep(530, 490, u);
-                let floor = 350 * (1 - smoothstep(-280, 500, u));
-                let carve = Math.exp(-(((v - vRift) / 22) ** 2)) * W;
-                alt = Math.max(0, alt * (1 - carve * 0.15) + floor * carve);
+                if (alt > 0) {
+                    alt += (fbm2(u * 0.02, v * 0.02, 5, cfg.seed + 3) - 0.5) * 500;
+                    let vOuter = 120 + 55 * (fbm2(u * 0.006, 3.7, 4, cfg.seed + 21) - 0.5) * 2;
+                    alt += 3000 * Math.exp(-(((v - vOuter) / 45) ** 2)) * smoothstep(-420, -250, u) * smoothstep(540, 380, u) * (0.75 + 0.25 * ridged2(u * 0.03, v * 0.03, 4, cfg.seed + 5));
+                    let vInner = -165 + 45 * (fbm2(u * 0.007 + 9, 8.1, 4, cfg.seed + 23) - 0.5) * 2;
+                    alt += 1700 * Math.exp(-(((v - vInner) / 35) ** 2)) * smoothstep(-300, -100, u) * smoothstep(420, 250, u);
+                    alt += 700 * Math.exp(-(((u - 70) / 110) ** 2 + ((v + 105) / 45) ** 2));
+                    let r2 = (u + 275) ** 2 + (v - 20) ** 2;
+                    alt += 5200 * Math.exp(-r2 / (2 * 17 * 17)) - 260 * Math.exp(-r2 / (2 * 2.5 * 2.5));
+                    alt += 650 * ridged2(u * 0.045, v * 0.045, 5, cfg.seed + 11) * Math.exp(-(((v - vOuter) / 70) ** 2));
+                    alt += 420 * ridged2(u * 0.06 + 30, v * 0.06, 5, cfg.seed + 13) * Math.exp(-(((v - vInner) / 55) ** 2));
+                    alt += 260 * (fbm2(u * 0.08, v * 0.08, 5, cfg.seed + 17) - 0.5) * smoothstep(0, 900, alt);
+                    alt += 90 * (fbm2(u * 0.22, v * 0.22, 4, cfg.seed + 19) - 0.5);
+                    alt += 340 * ridged2(u * 0.035 + 40, v * 0.035, 5, cfg.seed + 29) * smoothstep(200, 1200, alt);
+                    alt += 150 * (fbm2(u * 0.12 + 70, v * 0.12, 5, cfg.seed + 31) - 0.5) * smoothstep(0, 600, alt);
+                    alt -= 120 * Math.pow(ridged2(u * 0.05 + 90, v * 0.05, 4, cfg.seed + 37), 3) * smoothstep(300, 1500, alt);
+                    let vRift = -15 + 28 * Math.sin(u * 0.009) + 12 * Math.sin(u * 0.023 + 1.7);
+                    let W = smoothstep(-290, -250, u) * smoothstep(530, 490, u);
+                    let floor = 350 * (1 - smoothstep(-280, 500, u));
+                    let carve = Math.exp(-(((v - vRift) / 22) ** 2)) * W;
+                    alt = Math.max(0, alt * (1 - carve * 0.15) + floor * carve);
+                }
             }
 
             altMap[z * TMAP + x] = alt;
@@ -90,16 +123,23 @@ function generateWorld(cfg = GEO) {
             moist = Math.max(0, Math.min(1, moist));
             tMapData[i + 1] = moist;
 
-            let vRift = -15 + 28 * Math.sin(u * 0.009) + 12 * Math.sin(u * 0.023 + 1.7);
-            let sig = 2.5 + 6 * smoothstep(0, 520, u);
-            let edge = smoothstep(-260, -240, u) * smoothstep(530, 500, u);
-            let river = Math.exp(-(((v - vRift) / sig) ** 2)) * edge;
-            for (let t = 0; t < 7; t++) {
-                let u0 = -220 + t * 105;
-                let side = t % 2 === 0 ? 1 : -1;
-                let vTrib = vRift + side * Math.max(0, (u0 + 60 - u)) * 0.9 + 14 * Math.sin(u * 0.03 + t * 2.1);
-                let along = smoothstep(u0 - 190, u0 - 120, u) * smoothstep(u0 + 90, u0 + 30, u);
-                river = Math.max(river, Math.exp(-(((v - vTrib) / 3.6) ** 2)) * along * 0.85);
+            let river = 0;
+            if (_hmImg) {
+                // On the real Nano Banana heightmap, do NOT stamp the old procedural river lines
+                // across mountain cliffs — only allow water subtly in true very-low basins/deltas.
+                river = alt >= 0 && alt < 18 ? (1 - alt / 18) * 0.65 : 0;
+            } else {
+                let vRift = -15 + 28 * Math.sin(u * 0.009) + 12 * Math.sin(u * 0.023 + 1.7);
+                let sig = 2.5 + 6 * smoothstep(0, 520, u);
+                let edge = smoothstep(-260, -240, u) * smoothstep(530, 500, u);
+                river = Math.exp(-(((v - vRift) / sig) ** 2)) * edge;
+                for (let t = 0; t < 7; t++) {
+                    let u0 = -220 + t * 105;
+                    let side = t % 2 === 0 ? 1 : -1;
+                    let vTrib = vRift + side * Math.max(0, (u0 + 60 - u)) * 0.9 + 14 * Math.sin(u * 0.03 + t * 2.1);
+                    let along = smoothstep(u0 - 190, u0 - 120, u) * smoothstep(u0 + 90, u0 + 30, u);
+                    river = Math.max(river, Math.exp(-(((v - vTrib) / 3.6) ** 2)) * along * 0.85);
+                }
             }
             if (alt < 0) river = 0;
             tMapData[i + 2] = river;
