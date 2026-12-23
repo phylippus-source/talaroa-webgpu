@@ -1798,3 +1798,13 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   do céu + bounce do chão, no lugar do ambiente cinza neutro;
   chão do recorte ganha modulação solar (com `uAmbiente` mantido:
   a fórmula crua do auditor acendia o chão à meia-noite).
+
+- **Sombras e contato (C1-5):** AO analítico por altura local
+  (0,68→1,0 em 1,25 m) em casa/prop/personagem, faixa adjacente a
+  lote/calçada 0,84 e dapple de penumbra no chão de mata, nos 3
+  níveis. Baixo: blob instanciado (casa/árvore/agro/personagem,
+  alfa 0,28·sol, polygonOffset, zero FBO). Médio/Alto: shadow map
+  ortogonal local 1024/2048 (±140/220 m, snap por texel, PCF 1/5
+  taps, bias do auditor), depth aproximando a transformação de cor
+  (sem palafita/detalhe). `USAR_SOMBRA=false` reverte. Sem
+  verificação visual; aceite ?hora=16.5 na vista 2.

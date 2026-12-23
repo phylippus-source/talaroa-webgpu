@@ -500,9 +500,9 @@ function passoPe(a, entrada, dt) {
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
-  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:40, luz:0.5, terreno:0.7 },
-  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:90, luz:0.8, terreno:0.9 },
-  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:148, luz:1.0, terreno:1.0 }
+  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:40, luz:0.5, terreno:0.7, sombraMapa:0, sombraRaio:0 },
+  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:90, luz:0.8, terreno:0.9, sombraMapa:1024, sombraRaio:140 },
+  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:148, luz:1.0, terreno:1.0, sombraMapa:2048, sombraRaio:220 }
 };
 const QORDEM = { baixo:0, medio:1, alto:2 };
 const QKEY = 'talaroa:qualidade:v1';
@@ -1866,6 +1866,12 @@ function initGL(note) {
   const SOL_DIR = [-0.458, 0.815, -0.356]; // normalize(-0.45,0.8,-0.35)
   // Locations da tinta por programa + set unico: todo useProgram passa
   // por setTinta(U, tinta) e nenhum sistema le a hora por conta propria.
+  const locsSombra = p => ({
+    sombraTex: gl.getUniformLocation(p, 'uSombraTex'),
+    sombraMat: gl.getUniformLocation(p, 'uSombraMat'),
+    sombraForca: gl.getUniformLocation(p, 'uSombraForca'),
+    sombraTexel: gl.getUniformLocation(p, 'uSombraTexel'),
+    sombraTaps: gl.getUniformLocation(p, 'uSombraTaps') });
   const locsTinta = p => ({ ambiente: gl.getUniformLocation(p, 'uAmbiente'),
     horizonte: gl.getUniformLocation(p, 'uHorizonte'),
     zenite: gl.getUniformLocation(p, 'uZenite'),
@@ -1935,6 +1941,36 @@ function initGL(note) {
     vec3 luar = vec3(0.68, 0.78, 0.96) * ndlLua;
     vec3 baseNoite = uAmbiente * 0.22 * uNoite;
     return albedo * (ceuFill + bounce + sol + luar + baseNoite);
+  }
+  // Oclusao de contato analitica (auditoria Gemini C1-5): junta com o
+  // solo escurece nos 3 niveis, custo ~0 (1 smoothstep). vLocalY =
+  // altura do vertice sobre a base da instancia, em metros.
+  float contatoAO(float yLocal){
+    return mix(0.68, 1.0, smoothstep(0.0, 1.25, yLocal));
+  }`;
+  // Shadow map local (C1-5, so Medio/Alto; Baixo usa blob instanciado
+  // e uSombraForca=0 corta tudo no gate uniforme). 1 tap Medio, cruz
+  // PCF 5 taps Alto. Bias do auditor contra acne/peter-panning.
+  const GLSL_SOMBRA_LOCAL = `
+  uniform sampler2D uSombraTex; uniform mat4 uSombraMat;
+  uniform float uSombraForca; uniform float uSombraTexel;
+  uniform float uSombraTaps;
+  float sombraLocal(vec3 wpos, vec3 n){
+    if (uSombraForca < 0.01) return 0.0;
+    vec4 sp = uSombraMat * vec4(wpos, 1.0);
+    vec3 pc = sp.xyz / sp.w * 0.5 + 0.5;
+    if (pc.x < 0.0 || pc.x > 1.0 || pc.y < 0.0 || pc.y > 1.0 ||
+        pc.z > 1.0) return 0.0;
+    float bias = max(0.004 * (1.0 - max(dot(n, uSolDir), 0.0)), 0.0012);
+    vec2 offs[5] = vec2[5](vec2(0.0), vec2(1.0, 0.0), vec2(-1.0, 0.0),
+      vec2(0.0, 1.0), vec2(0.0, -1.0));
+    float soma = 0.0;
+    for (int i = 0; i < 5; i++) {
+      if (i > 0 && uSombraTaps < 1.5) break;
+      soma += step(pc.z - bias,
+        texture(uSombraTex, pc.xy + offs[i] * uSombraTexel).r);
+    }
+    return soma / (uSombraTaps > 1.5 ? 5.0 : 1.0) * uSombraForca;
   }`;
   const GLSL_NEVOA = `${GLSL_HORIZONTE}
   uniform vec3 uCamPos; uniform vec2 uNevoaFaixa;
@@ -3100,7 +3136,7 @@ function initGL(note) {
   uniform float uEpoca;
   uniform vec3 uCamLocal; uniform vec2 uNevoaLocal; uniform vec2 uCentroLocal;
   out vec4 o;
-  ${GLSL_HORIZONTE}${GLSL_GRADE}
+  ${GLSL_HORIZONTE}${GLSL_SOMBRA_LOCAL}${GLSL_GRADE}
   float hashR(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   void main(){
     vec2 p=vpos.xz;
@@ -3125,6 +3161,7 @@ function initGL(note) {
     // de mascaraRuaRecorte/RECORTE_GRADE do world.js.
     vec2 dRua=abs(mod(p+32.0,64.0)-32.0);
     float bordaTalhao=smoothstep(164.0,176.0,max(abs(p.x),abs(p.y)));
+    float mataFator=0.0; // p/ dapple de penumbra (C1-5) fora do if
     float forcaTalhao=mix(bordaTalhao,
       1.0-smoothstep(950.0,1650.0,raioAncora),foraAutoral)
       *(0.22+0.78*smoothstep(0.18,0.55,uEpoca))*(1.0-agua);
@@ -3143,7 +3180,7 @@ function initGL(note) {
         *(1.0-smoothstep(950.0,1650.0,raioAncora));
       vec3 corMata=vec3(0.13,0.30,0.13)
         *(0.85+0.30*hashR(floor(p*0.5))*max(detalhe,0.4));
-      col=mix(col,corMata,mata*0.75);
+      col=mix(col,corMata,mata*0.75); mataFator=mata;
       vec2 dCanal=abs(mod(p+16.0,32.0)-16.0);
       float canal=1.0-smoothstep(1.0,1.7,min(dCanal.x,dCanal.y));
       float margem=(1.0-smoothstep(1.7,2.6,min(dCanal.x,dCanal.y)))-canal;
@@ -3201,6 +3238,16 @@ function initGL(note) {
     float borda=1.0-smoothstep(0.35,1.0,min(dCel.x,dCel.y));
     col=mix(col,vec3(0.10,0.52,0.44),borda*0.16
       *(1.0-smoothstep(420.0,760.0,distCam)));
+    // C1-5: faixa adjacente a lote/calcada escurece (contato com
+    // muro/casa) e o chao de mata ganha dapple claro/escuro organico
+    // (penumbra de dossel sem FBO, mesmo padrao sin do feixe).
+    float faixaAdj=clamp(lote*(1.0-foraAutoral)+calcada,0.0,1.0);
+    col*=mix(1.0,0.84,faixaAdj*detalhe*(1.0-rua));
+    float lacLocal=smoothstep(0.05,0.95,0.5+0.5*sin(
+      dot(p,vec2(0.83,0.55))*1.35
+      +sin(dot(p,vec2(-0.55,0.83))*0.42)*1.9));
+    col*=mix(1.0,0.62+0.38*lacLocal,mataFator*0.85);
+    col*=1.0-0.45*sombraLocal(vpos,vec3(0.0,1.0,0.0))*uSolForca;
     // Modulacao solar do chao (auditoria Gemini C1-3): altura do sol e
     // tint quente acendem o chao no crepusculo em vez de so a nevoa
     // mudar. uAmbiente fica: sem ele a formula do auditor dava
@@ -3230,7 +3277,7 @@ function initGL(note) {
     centroLocal: gl.getUniformLocation(recProg, 'uCentroLocal'),
     solDir: gl.getUniformLocation(recProg, 'uSolDir'),
     tom: gl.getUniformLocation(recProg, 'uTom'),
-    ...locsTinta(recProg) };
+    ...locsSombra(recProg), ...locsTinta(recProg) };
   // MVP local (metros): mesma convencao do mat4 do mapa via
   // posicaoCameraLocal; near/far em metros, FOV herdado do mapa p/ o
   // enquadramento nao pular na troca. Colisao fina (frente 5): piso da
@@ -3302,6 +3349,7 @@ function initGL(note) {
   layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2; layout(location=5) in float aMod;
   uniform mat4 mvp; uniform float uEpoca; uniform float uQual;
   out vec2 vuv; out vec3 vnor; out vec3 vpos; out vec3 vtom; out float vnovo;
+  out float vLocalY;
   out vec3 vjanela;
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
@@ -3347,7 +3395,7 @@ function initGL(note) {
        &&fract(hash*7.31+0.13)>0.72) tint*=vec3(0.72,0.80,0.92); // zinco
     if(uEpoca<0.30) tint*=vec3(0.92,0.85,0.75);
     if(uEpoca>0.85&&fract(hash*9.17+0.41)>0.55) tint*=vec3(0.95,1.02,1.08);
-    vtom=tint*inst2.z; vpos=p;
+    vtom=tint*inst2.z; vpos=p; vLocalY=q.y*inst2.x;
     vnovo=(1.0-smoothstep(0.97,1.0,obra))*step(0.5,aMod);
     // cantoJanela idem casa-simbolo: uv do atributo ja e do atlas,
     // janela em x[0.31,0.47] y[0.775,0.975].
@@ -3358,12 +3406,14 @@ function initGL(note) {
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
   precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in vec3 vtom; in float vnovo;
-  in vec3 vjanela;
+  in vec3 vjanela; in float vLocalY;
   uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
-  ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
+  ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_SOMBRA_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
   void main(){
     vec3 n=normalize(vnor);
-    vec3 col=iluminarHemisferio(texture(uAtlas,vuv).rgb*vtom*(1.0+0.10*vnovo),n);
+    vec3 col=iluminarHemisferio(texture(uAtlas,vuv).rgb*vtom*(1.0+0.10*vnovo),n)
+      *contatoAO(vLocalY)
+      *(1.0-0.45*sombraLocal(vpos,n)*uSolForca);
     float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*smoothstep(0.45,0.43,vjanela.x)
       *smoothstep(0.795,0.815,vjanela.y)*smoothstep(0.955,0.935,vjanela.y);
     col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92);
@@ -3375,7 +3425,7 @@ function initGL(note) {
   layout(location=0) in vec3 pos; layout(location=1) in vec3 col; layout(location=2) in vec3 nor;
   layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2; layout(location=5) in float aTipo;
   uniform mat4 mvp; uniform float uEpoca; uniform float uTempo;
-  out vec3 vcol; out vec3 vnor; out vec3 vpos;
+  out vec3 vcol; out vec3 vnor; out vec3 vpos; out float vLocalY;
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
     float tipo=inst2.y, hash=inst2.w;
@@ -3396,15 +3446,16 @@ function initGL(note) {
     vcol=col*inst2.z;
     if (tipo>-0.5 && tipo<0.5 && pos.y>2.0) // copa varia por arvore
       vcol=mix(vcol, vcol*vec3(1.18,1.04,0.55), fract(hash*7.7)*0.7);
-    vpos=p;
+    vpos=p; vLocalY=q.y;
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
-  precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vlocal; in vec3 vpos;
+  precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vpos; in float vLocalY;
   uniform float uGrade; out vec4 o;
-  ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
+  ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_SOMBRA_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
   void main(){
     vec3 n=normalize(vnor);
-    o=saidaLocal(iluminarHemisferio(vcol,n),vpos);
+    o=saidaLocal(iluminarHemisferio(vcol,n)*contatoAO(vLocalY)
+      *(1.0-0.45*sombraLocal(vpos,n)*uSolForca),vpos);
     if(o.a<0.004) discard;
     if(uGrade>0.5) o.rgb=grade(o.rgb);
   }`);
@@ -3418,7 +3469,7 @@ function initGL(note) {
     solDir: gl.getUniformLocation(p, 'uSolDir'),
     tom: gl.getUniformLocation(p, 'uTom'),
     epoca: gl.getUniformLocation(p, 'uEpoca'),
-    ...locsTinta(p) });
+    ...locsSombra(p), ...locsTinta(p) });
   const casaLocalU = { ...uniformsLocal(casaLocalProg),
     atlas: gl.getUniformLocation(casaLocalProg, 'uAtlas'),
     qual: gl.getUniformLocation(casaLocalProg, 'uQual') };
@@ -3827,7 +3878,7 @@ function initGL(note) {
       gl.uniform2f(U.nevoaLocal, faixaLocal[0], faixaLocal[1]);
       gl.uniform2f(U.centroLocal, S.recorte.centroLocal.x,
         S.recorte.centroLocal.z);
-      setTinta(U, tinta);
+      setTinta(U, tinta); setSombra(U);
       gl.uniform1f(U.epoca, S.epoca);
     };
     comum(propProg, propU);
@@ -3858,12 +3909,298 @@ function initGL(note) {
   // Desenha as celulas prontas por cima do mapa (crossfade por alfa).
   // Depth limpo antes: o depth do mapa e em km, nao comparavel com o
   // local em metros; dentro do recorte quem ordena e o depth local.
-  function desenharRecorte(aspect, gGrade, tinta, tempo) {
+  // Sombras do recorte (auditoria Gemini C1-5), escada por nivel:
+  // Baixo = blob instanciado (quad eliptico deslocado contra o sol,
+  // zero FBO); Medio/Alto = shadow map ortogonal local (1024/2048,
+  // +-140/220 m, snap por texel, 1/5 taps PCF). USAR_SOMBRA=false
+  // reverte tudo (blob some, uSombraForca=0). Depth aproxima a
+  // transformacao dos shaders de cor (sem palafita/detalhe): sombra
+  // le silhueta, nao junta fina.
+  const USAR_SOMBRA = true;
+  const sombraEstado = { mat: new Float32Array([1,0,0,0, 0,1,0,0,
+      0,0,1,0, 0,0,0,1]), forca: 0, texel: 1 / 1024, taps: 1 };
+  const setSombra = U => {
+    gl.uniform1i(U.sombraTex, 3);
+    gl.uniformMatrix4fv(U.sombraMat, false, sombraEstado.mat);
+    gl.uniform1f(U.sombraForca, sombraEstado.forca);
+    gl.uniform1f(U.sombraTexel, sombraEstado.texel);
+    gl.uniform1f(U.sombraTaps, sombraEstado.taps);
+  };
+  const sombraDummy = (() => { // textura completa p/ unidade 3 no Baixo
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT16, 1, 1, 0,
+      gl.DEPTH_COMPONENT, gl.UNSIGNED_SHORT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    return t;
+  })();
+  let sombraFbo = null, sombraTex = null, sombraTam = 0;
+  const blobProg = prog(`#version 300 es
+  layout(location=0) in vec2 quad;
+  layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2;
+  uniform mat4 mvp; uniform vec3 uSolDir;
+  uniform float uRaioBase; uniform float uAltBase;
+  uniform vec4 uCentroRaio; // w>0: blob unico (personagem)
+  out vec2 vuv;
+  void main(){
+    vec3 centro; float raio; float alt;
+    if (uCentroRaio.w > 0.5) {
+      centro = uCentroRaio.xyz; raio = uCentroRaio.w; alt = 1.7;
+    } else {
+      centro = inst.xyz; raio = uRaioBase * inst2.x;
+      alt = uAltBase * inst2.x;
+    }
+    vec2 desl = -uSolDir.xz / max(uSolDir.y, 0.35) * alt * 0.45;
+    vec3 p = vec3(centro.x + desl.x + quad.x * raio, centro.y + 0.05,
+      centro.z + desl.y + quad.y * raio);
+    vuv = quad * 0.5 + 0.5;
+    gl_Position = mvp * vec4(p, 1.0);
+  }`, `#version 300 es
+  precision highp float; in vec2 vuv; uniform float uAlfaBlob; out vec4 o;
+  void main(){
+    float a = uAlfaBlob * smoothstep(0.5, 0.12, length(vuv - 0.5));
+    if (a < 0.004) discard;
+    o = vec4(vec3(0.04, 0.08, 0.14), a);
+  }`);
+  const blobU = { mvp: gl.getUniformLocation(blobProg, 'mvp'),
+    solDir: gl.getUniformLocation(blobProg, 'uSolDir'),
+    raioBase: gl.getUniformLocation(blobProg, 'uRaioBase'),
+    altBase: gl.getUniformLocation(blobProg, 'uAltBase'),
+    centroRaio: gl.getUniformLocation(blobProg, 'uCentroRaio'),
+    alfaBlob: gl.getUniformLocation(blobProg, 'uAlfaBlob') };
+  const blobQuad = buffer(new Float32Array(
+    [-1,-1, 1,-1, -1,1, 1,1]));
+  function desenharBlobsLocal(mvp, tinta, alfa) {
+    if (!USAR_SOMBRA || QORDEM[S.qualidade] > 0 ||
+        tinta.solForca <= 0.05) return; // so Baixo; Medio/Alto: mapa
+    gl.useProgram(blobProg);
+    gl.uniformMatrix4fv(blobU.mvp, false, mvp);
+    gl.uniform3fv(blobU.solDir, tinta.solDir);
+    gl.uniform1f(blobU.alfaBlob, 0.28 * tinta.solForca * alfa);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, blobQuad);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.enableVertexAttribArray(3); gl.enableVertexAttribArray(4);
+    gl.vertexAttribDivisor(3, 1); gl.vertexAttribDivisor(4, 1);
+    gl.uniform4f(blobU.centroRaio, 0, 0, 0, 0);
+    for (const [inst, raio, alt] of [[casaLocalInst, 4.6, 5.0],
+        [instArvore, 2.9, 7.7], [instAgro, 6.0, 9.0]]) {
+      if (!inst.n) continue;
+      gl.uniform1f(blobU.raioBase, raio);
+      gl.uniform1f(blobU.altBase, alt);
+      gl.bindBuffer(gl.ARRAY_BUFFER, inst.i1);
+      gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, inst.i2);
+      gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 0, 0);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, inst.n);
+    }
+    if (S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
+      const local = mundoParaLocal(S.centerX, S.centerZ);
+      const y = alturaChaoLocalM(local.x, local.z, datumRecorteM);
+      gl.uniform4f(blobU.centroRaio, local.x, y, local.z, 0.55);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1);
+    }
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.depthMask(true);
+    gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4);
+    gl.vertexAttribDivisor(3, 0); gl.vertexAttribDivisor(4, 0);
+    if (alfa >= 0.999) gl.disable(gl.BLEND);
+  }
+  const GLSL_DEPTH_FS = `#version 300 es
+  precision highp float; void main(){}`;
+  const depthCasaProg = prog(`#version 300 es
+  layout(location=0) in vec3 pos;
+  layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2;
+  layout(location=5) in float aMod;
+  uniform mat4 mvp; uniform float uEpoca;
+  void main(){
+    float c = cos(inst.w), sn = sin(inst.w);
+    float obra = clamp((uEpoca - inst2.w * 0.55) / 0.45, 0.0, 1.0);
+    float modulo = floor(aMod + 0.001);
+    float g; vec3 ancora;
+    if (modulo < 0.5)      { g = smoothstep(0.00, 0.25, obra); ancora = vec3(0.0); }
+    else if (modulo < 1.5) { g = smoothstep(0.22, 0.58, obra); ancora = vec3(0.0, 0.7, 0.0); }
+    else if (modulo < 2.5) { g = smoothstep(0.55, 0.82, obra); ancora = vec3(0.0, 2.7, 0.0); }
+    else if (modulo > 5.5) { g = modulo < 6.5 ? smoothstep(0.00, 0.25, obra)
+        : smoothstep(0.80, 1.00, obra); ancora = vec3(0.0); }
+    else { g = smoothstep(0.80, 1.00, obra);
+      ancora = vec3(modulo < 3.5 ? 3.4 : modulo < 4.5 ? 4.35 : 4.6, 0.0, 0.0); }
+    vec3 q = (ancora + (pos - ancora) * g) * inst2.x;
+    vec3 p = vec3(q.x * c + q.z * sn, q.y, -q.x * sn + q.z * c) + inst.xyz;
+    gl_Position = mvp * vec4(p, 1.0);
+  }`, GLSL_DEPTH_FS);
+  const depthPropProg = prog(`#version 300 es
+  layout(location=0) in vec3 pos;
+  layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2;
+  layout(location=5) in float aTipo;
+  uniform mat4 mvp; uniform float uEpoca;
+  void main(){
+    float c = cos(inst.w), sn = sin(inst.w);
+    float tipo = inst2.y;
+    float obra = clamp((uEpoca - inst2.w * 0.55) / 0.45, 0.0, 1.0);
+    float g = tipo < -0.5 ? 1.0
+      : tipo < 0.5 ? mix(0.30, 1.0, smoothstep(0.10, 0.95, obra))
+      : tipo < 2.5 ? smoothstep(0.72, 1.0, obra)
+      : smoothstep(0.45, 0.85, obra);
+    if (aTipo >= 0.0 && abs(aTipo - tipo) > 0.5) g = 0.0;
+    float xz = tipo > -0.5 && tipo < 0.5 ? mix(0.45, 1.0, g) : step(0.001, g);
+    vec3 q = vec3(pos.x * xz, pos.y * g, pos.z * xz) * inst2.x;
+    vec3 p = vec3(q.x * c + q.z * sn, q.y, -q.x * sn + q.z * c) + inst.xyz;
+    gl_Position = mvp * vec4(p, 1.0);
+  }`, GLSL_DEPTH_FS);
+  const depthAvatarProg = prog(`#version 300 es
+  layout(location=0) in vec3 pos; layout(location=3) in float parte;
+  uniform mat4 mvp; uniform vec3 uPos; uniform vec2 uRumo;
+  uniform float uCarga;
+  void main(){
+    vec3 q = pos * (parte > 0.5 ? uCarga : 1.0);
+    vec3 p = vec3(q.x * uRumo.x - q.z * uRumo.y, q.y,
+      q.x * uRumo.y + q.z * uRumo.x) + uPos;
+    gl_Position = mvp * vec4(p, 1.0);
+  }`, GLSL_DEPTH_FS);
+  const depthCasaU = { mvp: gl.getUniformLocation(depthCasaProg, 'mvp'),
+    epoca: gl.getUniformLocation(depthCasaProg, 'uEpoca') };
+  const depthPropU = { mvp: gl.getUniformLocation(depthPropProg, 'mvp'),
+    epoca: gl.getUniformLocation(depthPropProg, 'uEpoca') };
+  const depthAvatarU = {
+    mvp: gl.getUniformLocation(depthAvatarProg, 'mvp'),
+    pos: gl.getUniformLocation(depthAvatarProg, 'uPos'),
+    rumo: gl.getUniformLocation(depthAvatarProg, 'uRumo'),
+    carga: gl.getUniformLocation(depthAvatarProg, 'uCarga') };
+  function prepararSombraLocal(tinta, alvoFbo) {
+    sombraEstado.forca = 0;
+    const qual = QUAL[S.qualidade];
+    if (!USAR_SOMBRA || !qual.sombraMapa || S.recorte.t <= 0.5 ||
+        tinta.solForca <= 0.05 || tinta.solDir[1] <= 0.1) return;
+    const tam = qual.sombraMapa, raio = qual.sombraRaio;
+    if (sombraTam !== tam) {
+      if (sombraFbo) gl.deleteFramebuffer(sombraFbo);
+      if (sombraTex) gl.deleteTexture(sombraTex);
+      sombraTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, sombraTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT16, tam, tam, 0,
+        gl.DEPTH_COMPONENT, gl.UNSIGNED_SHORT, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      sombraFbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sombraFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT,
+        gl.TEXTURE_2D, sombraTex, 0);
+      gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !==
+          gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, alvoFbo);
+        sombraTam = 0; return; // GPU recusou: sem sombra, sem fingir
+      }
+      sombraTam = tam;
+    }
+    const centro = [S.recorte.centroLocal.x,
+      alturaChaoLocalM(S.recorte.centroLocal.x,
+        S.recorte.centroLocal.z, datumRecorteM),
+      S.recorte.centroLocal.z];
+    const sol = tinta.solDir;
+    const olho = [centro[0] + sol[0] * raio * 1.5,
+      centro[1] + sol[1] * raio * 1.5, centro[2] + sol[2] * raio * 1.5];
+    let fwd = [-sol[0], -sol[1], -sol[2]];
+    let right = [fwd[2], 0, -fwd[0]]; // cross(up, fwd) simplificado
+    const rl = Math.hypot(...right) || 1;
+    right = right.map(v => v / rl);
+    const up = [right[1] * fwd[2] - right[2] * fwd[1],
+      right[2] * fwd[0] - right[0] * fwd[2],
+      right[0] * fwd[1] - right[1] * fwd[0]];
+    const view = [right[0], up[0], -fwd[0], 0, right[1], up[1], -fwd[1], 0,
+      right[2], up[2], -fwd[2], 0,
+      -(right[0] * olho[0] + right[1] * olho[1] + right[2] * olho[2]),
+      -(up[0] * olho[0] + up[1] * olho[1] + up[2] * olho[2]),
+      fwd[0] * olho[0] + fwd[1] * olho[1] + fwd[2] * olho[2], 1];
+    // Snap por texel: centro em espaco da luz arredondado ao texel,
+    // translacao da view corrigida — sombra nao treme ao andar.
+    const texelM = 2 * raio / tam;
+    const cx = view[0] * centro[0] + view[4] * centro[1] +
+      view[8] * centro[2] + view[12];
+    const cy = view[1] * centro[0] + view[5] * centro[1] +
+      view[9] * centro[2] + view[13];
+    view[12] += Math.round(cx / texelM) * texelM - cx;
+    view[13] += Math.round(cy / texelM) * texelM - cy;
+    const near = raio * 0.5, far = raio * 2.8;
+    const proj = [1 / raio, 0, 0, 0, 0, 1 / raio, 0, 0,
+      0, 0, -2 / (far - near), 0,
+      0, 0, -(far + near) / (far - near), 1];
+    const luz = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+      let soma = 0;
+      for (let k = 0; k < 4; k++) soma += proj[k * 4 + r] * view[c * 4 + k];
+      luz[c * 4 + r] = soma;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sombraFbo);
+    gl.viewport(0, 0, tam, tam);
+    gl.disable(gl.BLEND); gl.depthMask(true); gl.depthFunc(gl.LESS);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(depthPropProg);
+    gl.uniformMatrix4fv(depthPropU.mvp, false, luz);
+    gl.uniform1f(depthPropU.epoca, S.epoca);
+    for (const [malha, inst] of [[malhaCercas, malhaCercas.inst],
+        [malhaArvore, instArvore], [malhaAgro, instAgro],
+        [malhaMobA, instMobA], [malhaMobB, instMobB]]) {
+      if (!inst.n) continue;
+      ligarMalhaLocal(malha, inst);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, malha.verts, inst.n);
+    }
+    gl.useProgram(depthCasaProg);
+    gl.uniformMatrix4fv(depthCasaU.mvp, false, luz);
+    gl.uniform1f(depthCasaU.epoca, S.epoca);
+    ligarMalhaLocal({ bufs: [casaVbo, casaUvbo, casaNbo, casaModbo],
+      comps: [3, 2, 3, 1], verts: casaPos.length / 3 }, casaLocalInst);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, casaIbo);
+    gl.drawElementsInstanced(gl.TRIANGLES, casaIdx.length,
+      gl.UNSIGNED_SHORT, 0, casaLocalInst.n);
+    if (S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
+      const local = mundoParaLocal(S.centerX, S.centerZ);
+      const y = alturaChaoLocalM(local.x, local.z, datumRecorteM);
+      gl.useProgram(depthAvatarProg);
+      gl.uniformMatrix4fv(depthAvatarU.mvp, false, luz);
+      gl.uniform3f(depthAvatarU.pos, local.x, y, local.z);
+      gl.uniform2f(depthAvatarU.rumo, Math.sin(S.avatar.peRumo),
+        Math.cos(S.avatar.peRumo));
+      gl.uniform1f(depthAvatarU.carga, S.avatar.cargaKg > 0 ? 1 : 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, malhaPersonagem.bufs[0]);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, malhaPersonagem.bufs[3]);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(3, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, malhaPersonagem.verts);
+    }
+    gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4);
+    gl.disableVertexAttribArray(5);
+    gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, alvoFbo);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    sombraEstado.mat = luz;
+    sombraEstado.forca = 1;
+    sombraEstado.texel = 1 / tam;
+    sombraEstado.taps = QORDEM[S.qualidade] > 1 ? 5 : 1;
+  }
+  function desenharRecorte(aspect, gGrade, tinta, tempo, alvoFbo = null) {
     if (!S.recorte) return;
     const alfa = alfaRecorte(S.recorte.t);
     if (alfa <= 0.01 || !recSlots.some(s => s.pronta)) return;
     const { mvp, camPos } = mvpRecorte(aspect);
     const faixaLocal = faixaNevoaLocalM(S.recorte.distLocalM);
+    prepararSombraLocal(tinta, alvoFbo); // Medio/Alto; Baixo: forca=0
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D,
+      sombraEstado.forca > 0 ? sombraTex : sombraDummy);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     // Alfa cheio (t>=0,72): BLEND desligado — no Adreno o blend tela
     // cheia forca leitura-modificacao-escrita do framebuffer a toa.
@@ -3878,7 +4215,7 @@ function initGL(note) {
     gl.uniform3fv(recU.camLocal, camPos);
     gl.uniform2f(recU.nevoaLocal, faixaLocal[0], faixaLocal[1]);
     gl.uniform2f(recU.centroLocal, S.recorte.centroLocal.x, S.recorte.centroLocal.z);
-    setTinta(recU, tinta);
+    setTinta(recU, tinta); setSombra(recU);
     gl.bindBuffer(gl.ARRAY_BUFFER, recVbo);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
@@ -3892,13 +4229,14 @@ function initGL(note) {
       gl.drawElements(gl.TRIANGLES, recTrisCelula * 3, gl.UNSIGNED_INT,
         s * recTrisCelula * 3 * 4);
     }
+    desenharBlobsLocal(mvp, tinta, alfa); // Baixo: apos chao, antes casas/arvores
     desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo);
     if (S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
       const local = mundoParaLocal(S.centerX, S.centerZ);
       const y = alturaChaoLocalM(local.x, local.z, datumRecorteM);
       desenharAvatar(malhaPersonagem, mvp, [local.x, y, local.z],
         S.avatar.peRumo, 1, S.avatar.peInclinacao || 0,
-        S.avatar.peArfagem || 0, S.avatar.cargaKg, gGrade, tinta);
+        S.avatar.peArfagem || 0, S.avatar.cargaKg, gGrade, tinta, 1);
     }
     gl.disable(gl.BLEND);
   }
@@ -3913,7 +4251,7 @@ function initGL(note) {
   layout(location=2) in vec3 nor; layout(location=3) in float parte;
   uniform mat4 mvp; uniform vec3 uPos; uniform vec2 uRumo;
   uniform float uEscala; uniform float uInclinacao; uniform float uArfagem;
-  uniform float uCarga;
+  uniform float uCarga; uniform float uContato;
   out vec3 vcol; out vec3 vnor; out vec3 vlocal;
   vec3 gira(vec3 q){
     float cp=cos(uArfagem), sp=sin(uArfagem);
@@ -3928,13 +4266,14 @@ function initGL(note) {
     gl_Position=mvp*vec4(uPos+gira(q)*uEscala,1.0);
   }`, `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vlocal;
-  uniform float uGrade; out vec4 o;
+  uniform float uGrade; uniform float uEscala; uniform float uContato; out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}
   void main(){
     vec3 n=normalize(vnor);
     float veio=0.92+0.08*sin(vlocal.x*46.0+vlocal.y*23.0+vlocal.z*31.0);
     float tabua=0.94+0.06*step(0.5,fract(vlocal.y*7.0+vlocal.x*2.0));
-    vec3 col=iluminarHemisferio(vcol*veio*tabua,n);
+    vec3 col=iluminarHemisferio(vcol*veio*tabua,n)
+      *mix(1.0,contatoAO(vlocal.y*uEscala),uContato);
     o=vec4(col,1.0);
     if(uGrade>0.5) o.rgb=grade(o.rgb);
   }`);
@@ -3945,6 +4284,7 @@ function initGL(note) {
     inclinacao: gl.getUniformLocation(avatarProg, 'uInclinacao'),
     arfagem: gl.getUniformLocation(avatarProg, 'uArfagem'),
     carga: gl.getUniformLocation(avatarProg, 'uCarga'),
+    contato: gl.getUniformLocation(avatarProg, 'uContato'),
     grade: gl.getUniformLocation(avatarProg, 'uGrade'),
     solDir: gl.getUniformLocation(avatarProg, 'uSolDir'),
     tom: gl.getUniformLocation(avatarProg, 'uTom'),
@@ -4078,7 +4418,7 @@ function initGL(note) {
     caixa(-0.36,1.48,0, 0.34,0.07,0.48, MADEIRA_AV, 1);
   });
   function desenharAvatar(malha, mvp, pos, rumo, escala, inclinacao,
-      arfagem, carga, gGrade, tinta) {
+      arfagem, carga, gGrade, tinta, contato = 0) {
     gl.useProgram(avatarProg);
     gl.uniformMatrix4fv(avatarU.mvp, false, mvp);
     gl.uniform3fv(avatarU.pos, pos);
@@ -4087,6 +4427,7 @@ function initGL(note) {
     gl.uniform1f(avatarU.inclinacao, inclinacao);
     gl.uniform1f(avatarU.arfagem, arfagem);
     gl.uniform1f(avatarU.carga, carga > 0 ? 1 : 0);
+    gl.uniform1f(avatarU.contato, contato);
     gl.uniform1f(avatarU.grade, gGrade);
     setTinta(avatarU, tinta);
     const comps = [3, 3, 3, 1];
@@ -4647,7 +4988,7 @@ function initGL(note) {
     }
     gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
     } // fim do mapa-mundo (pulado no recorte pleno)
-    desenharRecorte(canvas.width / canvas.height, gGrade, tinta, tempoSeg); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
+    desenharRecorte(canvas.width / canvas.height, gGrade, tinta, tempoSeg, usePost ? fbo : null); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
     if (recortePleno) desenharCeu(); // ceu apos o recorte opaco: preenche alem da borda do chao
     if (usePost) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
