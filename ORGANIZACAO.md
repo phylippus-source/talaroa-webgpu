@@ -840,3 +840,96 @@ hexagonal** (>0,6: telha na maioria, parede de pedra numa parte) →
 era ao ajustar. Padrão época 1 mistura alvenaria/Tupã sobre a tipologia.
 Risco: transição palafita→chão é degrau por casa (limiar do hash), não
 morph contínuo; slider por sítio continua sendo a Escala do Tempo cheia.
+
+## Recorte 1:1 — frente 1: matemática de coordenadas/transição (23/12/2026)
+
+Desenho aprovado pelo autor: dois regimes com zoom contínuo estilo Google
+Earth — mapa-mundo (casa-símbolo ~6,6 km, sobrevoo) e recorte 1:1 (casa
+~8 m, rua, lote) — troca escondida na névoa, centro autoral em Kuralis +
+grade procedural de células vizinhas, sem parede invisível. Esta frente
+entrega **só a matemática + integração mínima demonstrável**; geometria
+1:1, terreno local, rua e movimento no recorte são as frentes seguintes.
+
+### Contrato (o que as frentes 2–5 consomem — não reinventar)
+
+Tudo em `world.js`, bloco puro entre sentinelas `RECORTE_PURO_INICIO/FIM`
+(sem DOM/WebGL), e o estado do frame em `S.recorte` (`main.js`).
+
+- **Âncora:** centro da vila de Kuralis, `ANCORA_RECORTE = REF_SITES[4] +
+  (10, 14)` km (≈ 232,74; 95,32) — o mesmo centro das casas/vistas/
+  máscara da fibra. `REF_SITES[4]` cru é o ponto da várzea, não a vila.
+- **Unidades e eixos:** mapa = `wx/wz` em **km**, Y do render =
+  `alt(m) * ALT_TO_Y`; recorte = `x/z` em **metros locais**, Y local =
+  metros acima do datum da âncora. Eixos locais **paralelos** aos do
+  mundo (x = +wx leste, z = +wz sul, sem rotação): conversão é
+  translação + ×1000, centro da tela corresponde nos dois regimes sem
+  pulo lateral. Origem local (0,0) = âncora.
+- **Conversões (inversas exatas):** `mundoParaLocal(wx,wz) -> {x,z}` (m),
+  `localParaMundo(x,z) -> {wx,wz}` (km),
+  `deltaLocalParaMundo(dxM,dzM) -> {dwx,dwz}` (km; é como andar no
+  recorte escreve de volta em `S.centerX/Z`).
+- **Células:** `RECORTE.celulaM = 512`. `celulaRecorte(x,z) -> {cx,cz,
+  origemX,origemZ,dx,dz,autoral}`; célula autoral (0,0) **centrada** na
+  âncora ([−256,256) m), vizinhas −1..1, e a função vale p/ qualquer
+  x/z (floor) — sem parede. O 3×3 carregado é ao redor de
+  `S.recorte.celulaCentro`, não fixo na âncora: descer a 10 km dela cai
+  em célula procedural distante, coerente com a geografia literal.
+  Semente procedural por célula (frente da grade): derivar de `cx,cz`
+  com `hash2`, nunca de RNG sequencial.
+- **Datum vertical:** `altAncoraRecorteM()` = altitude real da âncora
+  (≈ 338,3 m), amostrar **uma vez** depois do `generateWorld` e congelar
+  — reamostrar por frame faz o chão pular. `alturaLocalM(wx,wz,datum)`
+  dá o Y local do chão do mapa (texel de ~1,95 km ⇒ ~plano dentro do
+  recorte; micro-relevo/rua soma sobre o datum, sem mexer nele).
+- **Transição:** `estadoTransicaoRecorte(dist, centerX, centerZ)` →
+  `{t, tDist, gate, veu, pesoMapa, pesoRecorte, ancora,
+  distCentroAncoraKm, centroLocal, celulaCentro, distLocalM}`.
+  `t` ∈ [0,1] (0 mapa, 1 recorte) = rampa em **log(dist)** entre
+  `distInicio=48` km e `distFim=14` km (vista da vila a 56 fica intacta;
+  `DIST_MIN=12` já é recorte pleno) × **gate radial** do centro da
+  câmera à âncora (cheio ≤ 10 km, zero ≥ 34 km): descer longe de
+  Kuralis não troca de regime e andar pra fora baixo desfaz a troca
+  suave. `veu = 4t(1−t)` (pico no meio, zero nos regimes puros) é o
+  parâmetro do crossfade. `distLocalM` interpola em log de 640 m
+  (bairro, célula inteira) a 26 m (rua) pelo `tDist`.
+- **Câmera local:** `posicaoCameraLocal(estado, yaw, pitch, alvoYM=0) ->
+  {alvo, pos}` em metros, **mesma convenção do `mat4`** do mapa
+  (`pos = alvo + dist*[cos(pitch)sin(yaw), sin(pitch),
+  cos(pitch)cos(yaw)]`): mesmo yaw/pitch/centro = mesmo enquadramento.
+  MVP/near/far do recorte são da frente de render (near/far em metros
+  locais, não os 0,02–1/4000 do mapa).
+- **Movimento (frente da câmera):** velocidade do centro via
+  `passoCentroRecorteKm(velocidadeCamera(S.dist, shift), S.recorte)`
+  (km/s; interpola em log até 0,6·distLocalM m/s — t=0 devolve a do mapa
+  intacta, t=1 andar na rua move o centro 0,026 km por 26 m) e
+  deslocamento escrito com `deltaLocalParaMundo`. Zoom abaixo da rua
+  (distLocalM < 26) é extensão futura do parâmetro de zoom com t=1
+  saturado — não mexer nos limiares 48/14 pra isso.
+- **Névoa/crossfade (uniform):** `uRecorte = (t, veu)` e
+  `uAncora = (wx, wz)` declarados no `GLSL_NEVOA` compartilhado e
+  setados por frame nos programas de terreno/árvore/casa. `nevoa()`
+  engrossa a densidade por `1 + 36·veu` e `faixaNevoaRecorte(dist,
+  estado, faixaNevoa(dist))` aperta a faixa no meio da troca (fora dela
+  devolve a base intacta). Geometria local que reusar `nevoa()` passa
+  `uCamPos`/`uNevoaFaixa` **nas unidades da cena** (metros); `uRecorte`
+  é o mesmo nos dois regimes. `fadeSimbolo(wpos)` no GLSL espelha
+  `RECORTE.fadeSimboloKm = [18, 44]` km.
+
+### Integração demonstrável desta frente (sem geometria 1:1 ainda)
+
+Descendo na vista 2 (Vila de Kuralis, dist 56) e aproximando: a partir
+de dist 48 o HUD mostra `recorte N%` junto do FPS; no meio da troca
+(dist ≈ 26) a névoa engrossa (véu) e casa/árvore-símbolo perto da
+âncora dissolvem p/ a cor do horizonte (teto 0,88, terreno nunca apaga
+— continuidade do chão); em dist ≤ 14 os símbolos centrais viraram
+fantasma de névoa e o estado é recorte pleno, pronto p/ a geometria
+das próximas frentes entrar por cima. Longe de Kuralis, nada muda em
+nenhuma distância. Sem draw call novo, sem custo no Baixo além de
+uniforms por frame e aritmética por pixel já paga na névoa.
+
+Risco conhecido: véu/fade fortes ou fracos demais só o olho no Moto G52
+julga — números de ajuste são `RECORTE.distInicio/distFim/raioCheioKm/
+raioZeroKm/fadeSimboloKm` (`world.js`), o `36.0` do véu e o `0.88` do
+fade (`main.js`). Suíte segue 26 verdes (sem teste novo: regra da poda;
+invariantes da matemática conferidos em verificação ad-hoc — endpoints,
+monotonicidade, gate, ida-volta, células, câmera, faixa e passo).

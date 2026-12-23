@@ -490,7 +490,8 @@ const S = {
   pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null, joyReserva: null,
   audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
   camPos: [0, 700, 0], vistaAtiva: 7, qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qQuedas: 0,
-  epoca: epocaInicial(), epocaAnim: false // Escala do Tempo (item 4/5): época global da construção
+  epoca: epocaInicial(), epocaAnim: false, // Escala do Tempo (item 4/5): época global da construção
+  recorte: null // recorte 1:1 (frente 1): estadoTransicaoRecorte por frame no frame(), t=0 mapa / 1 recorte
 };
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
@@ -500,7 +501,8 @@ function updateFps(now) {
   const elapsed = now - S.fpsWindowStart;
   if (elapsed >= 333) {
     S.fps = Math.round(S.fpsFrames * 1000 / elapsed);
-    if (fpsEl) fpsEl.textContent = '· ' + S.fps + ' FPS · ' + QUAL[S.qualidade].rotulo;
+    if (fpsEl) fpsEl.textContent = '· ' + S.fps + ' FPS · ' + QUAL[S.qualidade].rotulo +
+      (S.recorte && S.recorte.t > 0.01 ? ' · recorte ' + Math.round(S.recorte.t * 100) + '%' : '');
     if (elapsed < 2000) avaliarQueda(now); // janela longa = aba oculta: exibe, mas não julga
     S.fpsFrames = 0; S.fpsWindowStart = now;
   }
@@ -1065,6 +1067,17 @@ function initGL(note) {
   const GLSL_NEVOA = `${GLSL_HORIZONTE}
   uniform vec3 uCamPos; uniform vec2 uNevoaFaixa;
   uniform float uLuz; uniform float uTempo;
+  // Recorte 1:1 (frente 1): uRecorte=(t, veu) do estadoTransicaoRecorte,
+  // uAncora=centro de Kuralis em km do mapa. Quem desenha geometria local
+  // (metros) reusa nevoa() com uCamPos/uNevoaFaixa NAS UNIDADES DA CENA;
+  // uRecorte e o mesmo nos dois regimes. fadeSimbolo espelha
+  // RECORTE.fadeSimboloKm (18-44 km): casa/arvore-simbolo perto da ancora
+  // dissolve p/ a cor do horizonte conforme t sobe; terreno nunca apaga
+  // (continuidade do chao entre regimes).
+  uniform vec2 uRecorte; uniform vec2 uAncora;
+  float fadeSimbolo(vec3 wpos){
+    return uRecorte.x * (1.0 - smoothstep(18.0, 44.0, distance(wpos.xz, uAncora)));
+  }
   // Lacunas da copa: projeta o ponto ao longo do sol ate um plano de
   // copa (y=10) e le faixas onduladas nesse plano — o padrao desliza
   // com a altura na direcao do sol, que e o que faz o feixe inclinar
@@ -1085,6 +1098,7 @@ function initGL(note) {
     vec3 dir = vd / max(dist, 0.001);
     float dens = 0.00038 * mix(1.0, 0.35, smoothstep(0.0, 55.0, wpos.y));
     dens *= exp(-uCamPos.y * 0.0006);
+    dens *= 1.0 + uRecorte.y * 36.0; // veu do meio da troca: esconde a mudanca de escala
     float f = 1.0 - exp(-dist * dens);
     f *= smoothstep(uNevoaFaixa.x, uNevoaFaixa.y, dist); // faixa = faixaNevoa(S.dist)
     f = min(f, 0.92);
@@ -1273,6 +1287,7 @@ function initGL(note) {
   void main(){
     vec3 col=vcol;
     if(modo>0.5 && vtronco>0.5) col=amostraAtlas(vec2(0.0,0.5),vuv,vec2(2.0,1.0))*vcol*1.5;
+    if(modo>0.5) col=mix(col,corHorizonte(0.2),fadeSimbolo(vpos)*0.88);
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
     o=vec4(col,alpha);
@@ -1341,7 +1356,8 @@ function initGL(note) {
   const terrainU = { mvp: gl.getUniformLocation(terrainProg, 'mvp'), detail: gl.getUniformLocation(terrainProg, 'detail'), time: gl.getUniformLocation(terrainProg, 'time'), vento: gl.getUniformLocation(terrainProg, 'vento'),
     camPos: gl.getUniformLocation(terrainProg, 'uCamPos'), solDir: gl.getUniformLocation(terrainProg, 'uSolDir'), grade: gl.getUniformLocation(terrainProg, 'uGrade'), nevoaFaixa: gl.getUniformLocation(terrainProg, 'uNevoaFaixa'),
     luz: gl.getUniformLocation(terrainProg, 'uLuz'), tempo: gl.getUniformLocation(terrainProg, 'uTempo'), tom: gl.getUniformLocation(terrainProg, 'uTom'),
-    terreno: gl.getUniformLocation(terrainProg, 'uTerreno') };
+    terreno: gl.getUniformLocation(terrainProg, 'uTerreno'),
+    recorte: gl.getUniformLocation(terrainProg, 'uRecorte'), ancora: gl.getUniformLocation(terrainProg, 'uAncora') };
   const atlasTex = criarAtlasTexturas(gl, S.qualidade);
   const atlasTexel = 1 / tamanhoAtlasTexturas(S.qualidade);
   const detailTex = (() => {
@@ -1405,7 +1421,8 @@ function initGL(note) {
     vento: gl.getUniformLocation(treeProg, 'vento'), modo: gl.getUniformLocation(treeProg, 'modo'), nevoaFaixa: gl.getUniformLocation(treeProg, 'uNevoaFaixa'),
     luz: gl.getUniformLocation(treeProg, 'uLuz'), tempo: gl.getUniformLocation(treeProg, 'uTempo'), tom: gl.getUniformLocation(treeProg, 'uTom'),
     lod: gl.getUniformLocation(treeProg, 'uLod'), lodTipo: gl.getUniformLocation(treeProg, 'uLodTipo'),
-    atlas: gl.getUniformLocation(treeProg, 'uAtlas'), atlasTexel: gl.getUniformLocation(treeProg, 'uAtlasTexel') };
+    atlas: gl.getUniformLocation(treeProg, 'uAtlas'), atlasTexel: gl.getUniformLocation(treeProg, 'uAtlasTexel'),
+    recorte: gl.getUniformLocation(treeProg, 'uRecorte'), ancora: gl.getUniformLocation(treeProg, 'uAncora') };
   const skyU = { grade: gl.getUniformLocation(skyProg, 'uGrade'),
     fwd: gl.getUniformLocation(skyProg, 'uFwd'), right: gl.getUniformLocation(skyProg, 'uRight'), up: gl.getUniformLocation(skyProg, 'uUp'),
     aspect: gl.getUniformLocation(skyProg, 'uAspect'), tanFov: gl.getUniformLocation(skyProg, 'uTanFov'),
@@ -1741,6 +1758,7 @@ function initGL(note) {
   void main(){
     float diff=max(0.0,dot(normalize(vnor),normalize(vec3(-0.45,0.8,-0.35))));
     vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
+    col=mix(col,corHorizonte(0.2),fadeSimbolo(vpos)*0.88); // simbolo cede ao recorte
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
     o=vec4(col,1.0);
@@ -1749,7 +1767,8 @@ function initGL(note) {
     camPos: gl.getUniformLocation(casaProg,'uCamPos'), solDir: gl.getUniformLocation(casaProg,'uSolDir'),
     grade: gl.getUniformLocation(casaProg,'uGrade'), lod: gl.getUniformLocation(casaProg,'uLod'), nevoaFaixa: gl.getUniformLocation(casaProg,'uNevoaFaixa'),
     luz: gl.getUniformLocation(casaProg,'uLuz'), tempo: gl.getUniformLocation(casaProg,'uTempo'), tom: gl.getUniformLocation(casaProg,'uTom'),
-    epoca: gl.getUniformLocation(casaProg,'uEpoca'), qual: gl.getUniformLocation(casaProg,'uQual') };
+    epoca: gl.getUniformLocation(casaProg,'uEpoca'), qual: gl.getUniformLocation(casaProg,'uQual'),
+    recorte: gl.getUniformLocation(casaProg,'uRecorte'), ancora: gl.getUniformLocation(casaProg,'uAncora') };
   const TILE = { madeira:[0,0.5], pedra:[0.5,0.5], palha:[0,0] };
   const casaPos=[], casaUv=[], casaNor=[], casaMod=[];
   function casaFace(pts, tile, sub, modulo) {
@@ -2180,6 +2199,7 @@ function initGL(note) {
   }
   function frame(now) {
     requestAnimationFrame(frame);
+    S.recorte = estadoTransicaoRecorte(S.dist, S.centerX, S.centerZ); // frente 1: t/veu do frame
     updateFps(now);
     moveCamera(now);
     atualizarInstrumentos();
@@ -2196,7 +2216,7 @@ function initGL(note) {
     gl.clearColor(0.70 + 0.03 * tom, 0.84 + 0.02 * tom, 0.92 - 0.02 * tom, 1); // = base do corHorizonte
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const m = mat4(canvas.width / canvas.height);
-    const faixa = faixaNevoa(S.dist);
+    const faixa = faixaNevoaRecorte(S.dist, S.recorte, faixaNevoa(S.dist));
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(skyProg);
     gl.uniform1f(skyU.grade, gGrade);
@@ -2216,6 +2236,7 @@ function initGL(note) {
     gl.uniform3fv(terrainU.camPos, S.camPos); gl.uniform3fv(terrainU.solDir, SOL_DIR); gl.uniform1f(terrainU.grade, gGrade); gl.uniform2f(terrainU.nevoaFaixa, faixa[0], faixa[1]);
     gl.uniform1f(terrainU.luz, luz); gl.uniform1f(terrainU.tempo, tempoSeg); gl.uniform1f(terrainU.tom, tom);
     gl.uniform1f(terrainU.terreno, QUAL[S.qualidade].terreno); // vivo: queda automatica contem o detalhe
+    gl.uniform2f(terrainU.recorte, S.recorte.t, S.recorte.veu); gl.uniform2f(terrainU.ancora, ANCORA_RECORTE.wx, ANCORA_RECORTE.wz);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
@@ -2246,6 +2267,7 @@ function initGL(note) {
     gl.uniform3fv(treeU.camPos, S.camPos); gl.uniform3fv(treeU.solDir, SOL_DIR); gl.uniform1f(treeU.grade, gGrade); gl.uniform2f(treeU.nevoaFaixa, faixa[0], faixa[1]);
     gl.uniform1f(treeU.luz, luz); gl.uniform1f(treeU.tempo, tempoSeg); gl.uniform1f(treeU.tom, tom);
     gl.uniform1f(treeU.modo, 1); gl.uniform1f(treeU.vento, QUAL[S.qualidade].vento);
+    gl.uniform2f(treeU.recorte, S.recorte.t, S.recorte.veu); gl.uniform2f(treeU.ancora, ANCORA_RECORTE.wx, ANCORA_RECORTE.wz);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
     gl.uniform1i(treeU.atlas, 2); gl.uniform1f(treeU.atlasTexel, atlasTexel);
     gl.bindBuffer(gl.ARRAY_BUFFER, treeVbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
@@ -2301,6 +2323,7 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER,casaModbo); gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5,1,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(5,0);
     gl.uniform1f(casaU.epoca,S.epoca); // epoca global da construcao (item 4/5)
     gl.uniform1f(casaU.qual,QORDEM[S.qualidade]); // detalhe da casa colapsa no Baixo (orcamento G52)
+    gl.uniform2f(casaU.recorte,S.recorte.t,S.recorte.veu); gl.uniform2f(casaU.ancora,ANCORA_RECORTE.wx,ANCORA_RECORTE.wz);
     // Culling de CPU por centro de vila: unico que zera o custo das casas
     // (early-out no shader so poupa raster). Raro de disparar — casa e
     // barata — mas vista do outro lado da ilha nao paga vertice a toa.

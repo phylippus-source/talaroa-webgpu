@@ -350,3 +350,126 @@ function groundHeight(wx, wz) {
 function cameraFloorY(wx, wz, margin = CAM_MARGIN_Y) {
     return groundHeight(wx, wz) + margin;
 }
+
+// --- Recorte 1:1: matemática de coordenadas/transição (frente 1, 23/12/2026) ---
+// Dois regimes, um ponto de verdade: o mapa-mundo (wx/wz em km, Y do render
+// = alt(m)*ALT_TO_Y, casa-símbolo ~6,6 km) e o recorte 1:1 (x/z em METROS
+// locais, casa ~8 m, rua e lote). A âncora é o centro da vila de Kuralis
+// (REF_SITES[4] + (10,14) km — o mesmo centro das casas/vistas/máscara da
+// fibra; REF_SITES[4] cru é o ponto da várzea, não o centro da vila).
+// Eixos locais PARALELOS aos do mundo (x local = +wx = leste, z local =
+// +wz = sul, sem rotação): conversão é translação + ×1000, então o centro
+// da tela corresponde nos dois regimes sem pulo lateral — quem gira é o
+// yaw da câmera, igual nos dois (posicaoCameraLocal usa a convenção do
+// mat4). Origem local (0,0) = âncora; célula autoral (0,0) centrada nela
+// ([-256,256) m), vizinhas procedurais em cx/cz -1..1 e além sem parede:
+// celulaRecorte vale p/ qualquer x/z (floor), o 3x3 é só o raio carregado.
+// Y local = metros acima do datum da âncora (altAncoraRecorteM, amostrado
+// UMA vez depois do generateWorld e congelado por quem consome — reamostrar
+// por frame faria o chão pular). Sem DOM/WebGL: tudo puro/testável.
+// RECORTE_PURO_INICIO
+const RECORTE = {
+  celulaM: 512,          // lado da célula (autoral 512x512 m, 3x3 = 1536 m)
+  distInicio: 48,        // dist do mapa (km) onde a transição começa (t=0)
+  distFim: 14,           // dist do mapa onde o recorte manda (t=1; DIST_MIN=12)
+  raioCheioKm: 10,       // centro da câmera a <=10 km da âncora: gate cheio
+  raioZeroKm: 34,        // centro a >=34 km: sem recorte (outra vila/costa)
+  distLocalInicioM: 640, // câmera local em tDist=0: bairro/célula inteira
+  distLocalFimM: 26,     // câmera local em tDist=1: rua, casa de 8 m na tela
+  fadeSimboloKm: [18, 44] // símbolos somem perto da âncora (raio da vila=44)
+};
+const ANCORA_RECORTE = { wx: REF_SITES[4].wx + 10, wz: REF_SITES[4].wz + 14 };
+const ancoraRecorte = () => ({ wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz });
+// Mundo (km) -> local (m) e volta: inversas exatas (erro só de float).
+const mundoParaLocal = (wx, wz) => ({
+  x: (wx - ANCORA_RECORTE.wx) * 1000, z: (wz - ANCORA_RECORTE.wz) * 1000 });
+const localParaMundo = (x, z) => ({
+  wx: ANCORA_RECORTE.wx + x / 1000, wz: ANCORA_RECORTE.wz + z / 1000 });
+// Célula de um ponto local: cx/cz inteiros (0,0 = autoral), origem = canto
+// mínimo em metros locais, dx/dz = posição dentro da célula em [0,512).
+function celulaRecorte(x, z) {
+  const c = RECORTE.celulaM;
+  const cx = Math.floor((x + c / 2) / c), cz = Math.floor((z + c / 2) / c);
+  const origemX = cx * c - c / 2, origemZ = cz * c - c / 2;
+  return { cx, cz, origemX, origemZ, dx: x - origemX, dz: z - origemZ,
+           autoral: cx === 0 && cz === 0 };
+}
+// Datum vertical: altitude real (m) da âncora. Só depois do generateWorld.
+const altAncoraRecorteM = () => sampleTMap(ANCORA_RECORTE.wx, ANCORA_RECORTE.wz).alt;
+// Y local (m acima do datum) do chão do mapa num ponto do mundo. O tMap tem
+// texel de ~1,95 km: dentro do recorte isto é ~plano — micro-relevo/rua é
+// da frente do terreno local, que soma sobre este datum sem mexer nele.
+const alturaLocalM = (wx, wz, altAncoraM) => sampleTMap(wx, wz).alt - altAncoraM;
+// Fator de transição t em [0,1]: 0 = mapa-mundo, 1 = recorte. Rampa em
+// log(dist) (zoom é multiplicativo: mesma sensação por oitava) entre
+// distInicio e distFim, multiplicada pelo gate radial do centro da câmera
+// à âncora — descer longe de Kuralis não troca de regime, e andar pra fora
+// baixo desfaz a troca suave (sem parede invisível, sem estado preso).
+function fatorTransicaoRecorte(dist, distCentroAncoraKm) {
+  const d = isFinite(dist) && dist > 0 ? dist : RECORTE.distInicio;
+  const tDist = 1 - smoothstep(Math.log(RECORTE.distFim),
+    Math.log(RECORTE.distInicio), Math.log(d));
+  const dc = isFinite(distCentroAncoraKm) ? Math.max(0, distCentroAncoraKm) : Infinity;
+  const gate = 1 - smoothstep(RECORTE.raioCheioKm, RECORTE.raioZeroKm, dc);
+  return { t: clamp(tDist * gate, 0, 1), tDist, gate };
+}
+// Estado completo da transição p/ um frame (S.recorte no main.js). veu =
+// 4t(1-t): pico no meio da troca, zero nos dois regimes puros — é ele que
+// engrossa a névoa e esconde a troca de escala. distLocalM interpola em
+// log entre bairro e rua pelo tDist (zoom), não pelo gate (posição).
+function estadoTransicaoRecorte(dist, centerX, centerZ) {
+  const cx = isFinite(centerX) ? centerX : ANCORA_RECORTE.wx;
+  const cz = isFinite(centerZ) ? centerZ : ANCORA_RECORTE.wz;
+  const distCentroAncoraKm = Math.hypot(cx - ANCORA_RECORTE.wx, cz - ANCORA_RECORTE.wz);
+  const { t, tDist, gate } = fatorTransicaoRecorte(dist, distCentroAncoraKm);
+  const centroLocal = mundoParaLocal(cx, cz);
+  return {
+    t, tDist, gate, veu: clamp(4 * t * (1 - t), 0, 1),
+    pesoMapa: 1 - t, pesoRecorte: t,
+    ancora: ancoraRecorte(), distCentroAncoraKm, centroLocal,
+    celulaCentro: celulaRecorte(centroLocal.x, centroLocal.z),
+    distLocalM: RECORTE.distLocalInicioM *
+      Math.pow(RECORTE.distLocalFimM / RECORTE.distLocalInicioM, tDist)
+  };
+}
+// Câmera do recorte (metros locais) com a MESMA convenção do mat4 do mapa:
+// pos = alvo + distLocal*[cos(pitch)sin(yaw), sin(pitch), cos(pitch)cos(yaw)].
+// Mesmo yaw/pitch/centro correspondente = mesmo enquadramento, sem pulo.
+function posicaoCameraLocal(estado, yaw, pitch, alvoYM = 0) {
+  const alvo = [estado.centroLocal.x, alvoYM, estado.centroLocal.z];
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const d = estado.distLocalM;
+  return { alvo, pos: [alvo[0] + d * cp * Math.sin(yaw), alvo[1] + d * sp,
+                       alvo[2] + d * cp * Math.cos(yaw)] };
+}
+// Faixa de névoa durante a troca: aperta em direção a [0,12*dist, 0,9*dist]
+// com força 0,72*veu (a densidade em si sobe no GLSL via uRecorte.y).
+// Fora da transição devolve a faixa base intacta. Aceita t ou o estado.
+function faixaNevoaRecorte(dist, estadoOuT, faixaBase) {
+  const t = typeof estadoOuT === 'number' ? estadoOuT : estadoOuT.t;
+  const veu = typeof estadoOuT === 'number'
+    ? clamp(4 * t * (1 - t), 0, 1) : estadoOuT.veu;
+  if (!(veu > 0) || !isFinite(dist)) return faixaBase;
+  const k = 0.72 * veu, d = Math.max(1, dist);
+  return [mix(faixaBase[0], Math.max(2, d * 0.12), k),
+          mix(faixaBase[1], Math.max(16, d * 0.9), k)];
+}
+// Deslocamento local (m) -> deslocamento do centro no mapa (km): é como o
+// movimento no recorte escreve de volta em S.centerX/Z sem pulo — andar
+// 26 m na rua move o centro do mapa 0,026 km, e subir de volta encontra o
+// mesmo ponto. O 3x3 carregado é ao redor de celulaCentro (não fixo na
+// âncora): descer a 10 km dela cai em célula procedural distante, coerente
+// com a geografia literal; a autoral (0,0) é onde a vista da vila desce.
+const deltaLocalParaMundo = (dxM, dzM) => ({ dwx: dxM / 1000, dwz: dzM / 1000 });
+// Velocidade do centro (km/s no mapa) durante a troca: interpola em log
+// entre a velocidade do mapa (velocidadeCamera do main.js, passada por
+// quem chama p/ não duplicar a fórmula) e a do recorte (0,6*distLocalM
+// m/s, mesma proporção da câmera do mapa, convertido p/ km/s). t=0 devolve
+// a do mapa intacta; t=1, andar na rua não atravessa a vila num frame.
+function passoCentroRecorteKm(velMapaKmS, estado) {
+  const velLocalKmS = estado.distLocalM * 0.6 / 1000;
+  if (!(estado.t > 0)) return velMapaKmS;
+  return Math.exp(mix(Math.log(Math.max(velMapaKmS, 1e-9)),
+    Math.log(velLocalKmS), estado.t));
+}
+// RECORTE_PURO_FIM
