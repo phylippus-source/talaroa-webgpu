@@ -229,9 +229,9 @@ const passoRoda = (deltaY, deltaMode, ctrl) =>
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
-  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:24, luz:0.5, terreno:0.7 },
-  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:48, luz:0.8, terreno:0.9 },
-  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:80, luz:1.0, terreno:1.0 }
+  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:40, luz:0.5, terreno:0.7 },
+  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:90, luz:0.8, terreno:0.9 },
+  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:148, luz:1.0, terreno:1.0 }
 };
 const QORDEM = { baixo:0, medio:1, alto:2 };
 const QKEY = 'talaroa:qualidade:v1';
@@ -380,21 +380,42 @@ function estagioCasa(hash, epoca) {
   const p = progressoCasa(hash, epoca);
   return p <= 0 ? 0 : p < 0.25 ? 1 : p < 0.58 ? 2 : p < 0.82 ? 3 : p < 1 ? 4 : 5;
 }
-// Anexo da casa pronta: varanda (lean-to) ou silo do Distrito da Fibra,
-// descorrelacionado do hash de início (casa antiga não é sempre a mesma).
-function varianteAnexo(hash) {
+// Tipologia por bioma (frente 1 das casas, 23/12/2026): 5 tipos no MESMO
+// mesh, morph no vertex shader (escala XZ + altura por faixa fundacao/
+// parede/telhado) — silhueta legivel sem mesh novo: 0 Kuralis varzea
+// (referencia + silo da fibra frequente), 1 Centralis serrana (bloco
+// baixo de pedra, telha), 2 Suralis savana (larga, baixa, palha, varanda-
+// sombra), 3 Vale Talavai/Tepuni (estreita, alta, telhado ingreme sobre
+// arrimo), 4 Porto Marciano (palafita suspensa na foz). Tipo empacotado
+// em inst2.y = tipo + (telha ? 0,5 : 0), exato em float32, sem atributo
+// novo. MORPH = [sx, sz, fFundacao, fParede, fTelhado, beiral].
+const MORPH_CASA = [
+  [1.00, 1.00, 1.00, 1.00, 1.00, 1.00],
+  [0.86, 0.92, 1.40, 0.85, 0.62, 0.94],
+  [1.25, 1.15, 0.50, 0.80, 0.70, 1.08],
+  [0.92, 0.85, 1.50, 1.15, 1.20, 0.96],
+  [0.95, 0.90, 2.29, 0.95, 1.10, 1.10]
+];
+const TOPO_CASA = [4.90, 4.04, 3.49, 5.99, 5.92]; // altura pronta por tipo
+// Anexo por tipo [limite varanda, limite silo] sobre v do hash: silo e da
+// fibra (Kuralis), varanda-sombra e da savana/foz, Centralis quase nada.
+const ANEXO_CASA = [[0.35,0.80],[0.30,0.30],[0.60,0.60],[0.45,0.55],[0.55,0.55]];
+function varianteAnexo(hash, tipo) {
   const v = (hash * 13.73 + 0.37) % 1;
-  return v < 0.42 ? 'varanda' : v < 0.58 ? 'silo' : null;
+  const lim = ANEXO_CASA[tipo | 0] || ANEXO_CASA[0];
+  return v < lim[0] ? 'varanda' : v < lim[1] ? 'silo' : null;
 }
 // Topo da casa (sem escala) p/ a colisão de telhado acompanhar a obra:
 // terreno não colide, fundação é degrau, parede sem telhado é mais baixa,
 // pronta volta aos 4,9 de sempre. Anexo colide à parte (pisoCasas).
-function alturaCasa(hash, epoca) {
+function alturaCasa(hash, epoca, tipo) {
   const p = progressoCasa(hash, epoca);
   if (p <= 0) return 0;
-  let topo = 0.7 * crescimentoModulo(p, 0);
-  if (crescimentoModulo(p, 1) > 0) topo = Math.max(topo, 0.7 + 2.0 * crescimentoModulo(p, 1));
-  if (crescimentoModulo(p, 2) > 0) topo = Math.max(topo, 2.7 + 2.2 * crescimentoModulo(p, 2));
+  const m = MORPH_CASA[tipo | 0] || MORPH_CASA[0];
+  const yF = 0.7 * m[2], yP = yF + 2.0 * m[3];
+  let topo = yF * crescimentoModulo(p, 0);
+  if (crescimentoModulo(p, 1) > 0) topo = Math.max(topo, yF + (yP - yF) * crescimentoModulo(p, 1));
+  if (crescimentoModulo(p, 2) > 0) topo = Math.max(topo, yP + (TOPO_CASA[tipo | 0] - yP) * crescimentoModulo(p, 2));
   return topo;
 }
 // CONSTRUCAO_PURO_FIM
@@ -1623,12 +1644,12 @@ function initGL(note) {
   layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec3 nor;
   layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2; layout(location=5) in float aMod;
   uniform mat4 mvp; uniform vec3 uCamPos; uniform vec4 uLod; uniform float uEpoca; uniform float uQual;
-  out vec2 vuv; out vec3 vnor; out vec3 vpos; out float vtom; out float vnovo;
+  out vec2 vuv; out vec3 vnor; out vec3 vpos; out vec3 vtom; out float vnovo;
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
     float distCasa = distance(inst.xyz, uCamPos);
     if (distCasa >= uLod.w) { // culling: alem do alcance, nem rasteriza
-      vuv=vec2(0.0); vnor=vec3(0.0,1.0,0.0); vpos=inst.xyz; vtom=1.0; vnovo=0.0;
+      vuv=vec2(0.0); vnor=vec3(0.0,1.0,0.0); vpos=inst.xyz; vtom=vec3(1.0); vnovo=0.0;
       gl_Position=vec4(0.0,0.0,-2.0,1.0); return;
     }
     float hash=inst2.w;
@@ -1643,25 +1664,53 @@ function initGL(note) {
     if (modulo<0.5)      { g=smoothstep(0.00,0.25,obra); ancora=vec3(0.0,0.0,0.0); }
     else if (modulo<1.5) { g=smoothstep(0.22,0.58,obra); ancora=vec3(0.0,0.7,0.0); }
     else if (modulo<2.5) { g=smoothstep(0.55,0.82,obra); ancora=vec3(0.0,2.7,0.0); }
-    else { // anexo: varanda (3) ou silo (4), variante pelo hash (varianteAnexo)
+    // Tipologia por bioma: tipo empacotado em inst2.y (tipo + telha/2).
+    float tipo=floor(inst2.y+0.001);
+    vec2 limAnexo = tipo<0.5?vec2(0.35,0.80):tipo<1.5?vec2(0.30,0.30):
+      tipo<2.5?vec2(0.60,0.60):tipo<3.5?vec2(0.45,0.55):vec2(0.55,0.55);
+    if (modulo>2.5) { // anexo: varanda (3) ou silo (4), variante por tipo
       float v=fract(hash*13.73+0.37);
-      float quer = modulo<3.5 ? step(v,0.4199) : step(0.42,v)*step(v,0.5799);
+      float quer = modulo<3.5 ? step(v,limAnexo.x-0.0001)
+        : step(limAnexo.x,v)*step(v,limAnexo.y-0.0001);
       g=smoothstep(0.80,1.00,obra)*quer;
       ancora=vec3(modulo<3.5?3.4:4.35,0.0,0.0);
     }
     g*=1.0-detalhe;
+    // Palafita (tipo 4): fundacao solida some, postes+laje (aMod 0,25)
+    // aparecem; nos outros tipos os postes colapsam.
+    float palafita=step(3.5,tipo);
+    if (modulo<0.5) g*= fract(aMod)>0.1 ? palafita : 1.0-palafita;
     vec3 q=ancora+(pos-ancora)*g; // g=0 colapsa no ancora: modulo ausente
+    // Morph da tipologia: escala XZ + altura por faixa (MORPH_CASA).
+    vec3 morph = tipo<0.5?vec3(1.0,1.0,1.0):tipo<1.5?vec3(0.86,0.92,1.40):
+      tipo<2.5?vec3(1.25,1.15,0.50):tipo<3.5?vec3(0.92,0.85,1.50):vec3(0.95,0.90,2.29);
+    vec3 alturas = tipo<0.5?vec3(1.0,1.0,1.0):tipo<1.5?vec3(0.85,0.62,0.94):
+      tipo<2.5?vec3(0.80,0.70,1.08):tipo<3.5?vec3(1.15,1.20,0.96):vec3(0.95,1.10,1.10);
+    float yF=0.7*morph.z, yP=yF+2.0*alturas.x;
+    float faixaY = q.y<0.7?morph.z:q.y<2.7?alturas.x:alturas.y;
+    q.y = q.y<0.7 ? q.y*morph.z : q.y<2.7 ? yF+(q.y-0.7)*alturas.x
+          : yP+(q.y-2.7)*alturas.y;
+    q.x*=morph.x; q.z*=morph.y*(modulo>1.5&&modulo<2.5?alturas.z:1.0);
     vec3 p=q*inst2.x;
     float impCasa = smoothstep(uLod.x, uLod.y, distCasa);
     p.y *= mix(1.0, 0.45, impCasa); p.xz *= mix(1.0, 1.25, impCasa);
     p=vec3(p.x*c+p.z*sn, p.y, -p.x*sn+p.z*c)+inst.xyz;
-    vnor=vec3(nor.x*c+nor.z*sn, nor.y, -nor.x*sn+nor.z*c);
-    vuv=uv; if(uv.y<0.5) vuv.x+=inst2.y*0.5; // palha(0) -> telha(1)
-    vtom=inst2.z; vpos=p;
+    vec3 nLoc=normalize(vec3(nor.x/morph.x, nor.y/max(faixaY,0.2), nor.z/morph.y));
+    vnor=vec3(nLoc.x*c+nLoc.z*sn, nLoc.y, -nLoc.x*sn+nLoc.z*c);
+    vuv=uv;
+    float telha=step(0.25,fract(inst2.y));
+    if(uv.y<0.5) vuv.x+=telha*0.5; // palha -> telha
+    // Material por tipo sem atlas novo: Centralis parede de pedra,
+    // Marciano deck de madeira (remap de quadrante do atlas).
+    if(tipo>0.5&&tipo<1.5&&modulo>0.5&&modulo<1.5&&uv.y>=0.5&&uv.x<0.5) vuv.x+=0.5;
+    if(tipo>3.5&&modulo>2.5&&modulo<3.5&&uv.y>=0.5&&uv.x>=0.5) vuv.x-=0.5;
+    vec3 tint = tipo<0.5?vec3(1.05,0.98,0.88):tipo<1.5?vec3(1.08,1.00,0.82):
+      tipo<2.5?vec3(1.12,1.05,0.90):tipo<3.5?vec3(0.96,1.00,1.02):vec3(0.88,0.92,0.95);
+    vtom=tint*inst2.z; vpos=p;
     vnovo=(1.0-smoothstep(0.97,1.0,obra))*step(0.5,aMod); // madeira nova, mais clara
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
-  precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in float vtom; in float vnovo;
+  precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in vec3 vtom; in float vnovo;
   uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
   ${GLSL_NEVOA}${GLSL_GRADE}
   void main(){
@@ -1744,15 +1793,39 @@ function initGL(note) {
     casaFace([[4.35+Math.cos(a1)*1.38,4.4,Math.sin(a1)*1.38],
               [4.35+Math.cos(a0)*1.38,4.4,Math.sin(a0)*1.38],[4.35,5.95,0]],'palha',E,4);
   }
+  // Palafita do tipo 4 (aMod 0,25): 4 postes + laje de deck; nos outros
+  // tipos colapsa no shader e a fundacao solida aparece.
+  for (const sx of [-1,1]) for (const sz of [-1,1]) {
+    const x=sx*2.4, z=sz*1.8;
+    const fz=[[x-0.14,0,z+sz*0.14],[x+0.14,0,z+sz*0.14],[x+0.14,0.7,z+sz*0.14],[x-0.14,0.7,z+sz*0.14]];
+    casaFace(sz>0?fz:fz.reverse(),'madeira',[0.4,0,0.6,1],0.25);
+    const fx=[[x+sx*0.14,0,z-0.14],[x+sx*0.14,0,z+0.14],[x+sx*0.14,0.7,z+0.14],[x+sx*0.14,0.7,z-0.14]];
+    casaFace(sx>0?fx.reverse():fx,'madeira',[0.4,0,0.6,1],0.25);
+  }
+  casaFace([[-3.2,0.7,-2.7],[-3.2,0.7,2.7],[3.2,0.7,2.7],[3.2,0.7,-2.7]],'madeira',E,0.25);
   const casaVbo=buffer(new Float32Array(casaPos)), casaUvbo=buffer(new Float32Array(casaUv)),
         casaNbo=buffer(new Float32Array(casaNor)), casaModbo=buffer(new Float32Array(casaMod));
-  const casaInst=[], casaInst2=[], centrosVila=[];
-  for (const [site,dx,dz,meta,raio,declMax] of [[REF_SITES[4],10,14,48,44,0.7],[REF_SITES[3],8,4,32,34,0.55]]) {
-    const cx=site.wx+dx, cz=site.wz+dz; centrosVila.push([cx, cz]); let feitas=0, tent=0;
+  const casaInst=[], casaInst2=[], centrosVila=[], casaTipo=[], casaVila=[];
+  // Vilas por bioma (frente 1): [cx, cz, meta, raio, declMax, tipo,
+  // altMin, altMax, rioMax]. Kuralis/Mandlav primeiro, nas posicoes de
+  // sempre; Centralis nasce alto (alt mediana ~1400), Suralis desce a
+  // costa SE seca, Vale no eixo do Talavai, Marciano na borda da foz.
+  const VILAS_CASA = [
+    [REF_SITES[4].wx+10, REF_SITES[4].wz+14, 48, 44, 0.70, 0, 8, 650, 0.25],
+    [REF_SITES[3].wx+8,  REF_SITES[3].wz+4,  32, 34, 0.55, 0, 8, 650, 0.25],
+    [REF_SITES[2].wx,    REF_SITES[2].wz,    20, 30, 1.20, 1, 900, 1900, 0.25],
+    [REF_SITES[5].wx+57, REF_SITES[5].wz-14, 16, 36, 0.70, 2, 8, 650, 0.25],
+    [-145, 124, 16, 30, 0.90, 3, 300, 900, 0.25],
+    [REF_SITES[7].wx-25, REF_SITES[7].wz+25, 16, 28, 0.70, 4, -30, 120, 0.60]
+  ];
+  const TELHA_CASA = [0.45, 0.90, 0.00, 0.70, 0.20]; // prob. telha por tipo
+  const ESCALA_CASA = [[0.85,0.40],[0.95,0.35],[0.80,0.25],[0.85,0.40],[0.85,0.40]];
+  VILAS_CASA.forEach(([cx,cz,meta,raio,declMax,tipo,altMin,altMax,rioMax], vila) => {
+    centrosVila.push([cx, cz]); let feitas=0, tent=0;
     while (feitas<meta && tent++<meta*300) {
       const ang=rnd()*Math.PI*2, r=raio*Math.sqrt(rnd());
       const wx=cx+Math.cos(ang)*r, wz=cz+Math.sin(ang)*r, t=sampleTMap(wx,wz);
-      if (t.alt<8 || t.alt>650 || t.river>0.25) continue;
+      if (t.alt<altMin || t.alt>altMax || t.river>rioMax) continue;
       if (mascaraFibra(t.alt, t.moist, wx, wz) > 0.5) continue; // casa nao nasce em talhao (ultimo uso do RNG: nada desloca depois)
       const declive=Math.max(Math.abs(groundHeight(wx+3,wz)-groundHeight(wx-3,wz)),
                              Math.abs(groundHeight(wx,wz+3)-groundHeight(wx,wz-3)));
@@ -1763,17 +1836,19 @@ function initGL(note) {
       if (perto) continue;
       const rot=Math.atan2(cx-wx,cz-wz)+(rnd()-0.5)*0.6;
       casaInst.push(wx,groundHeight(wx,wz)-0.35,wz,rot);
-      // inst2.w era padding: agora e o hash da posicao (estagio/variante
-      // da obra). Sem RNG novo aqui — a ordem de nascimento nao muda.
-      casaInst2.push(0.85+rnd()*0.4, rnd()<0.55?0:1, 0.90+rnd()*0.18, hashCasa(wx, wz));
+      // inst2: escala, tipo+(telha?0,5:0), tom, hash da posicao.
+      const esc=ESCALA_CASA[tipo];
+      casaInst2.push(esc[0]+rnd()*esc[1], tipo+(rnd()<TELHA_CASA[tipo]?0.5:0),
+        0.90+rnd()*0.18, hashCasa(wx, wz));
+      casaTipo.push(tipo); casaVila.push(vila);
       feitas++;
     }
-  }
+  });
   // Anexo nao invade o vizinho: espacamento minimo e 8 km e a ponta do
   // anexo chega a ~5x escala do centro. Se aponta p/ outra casa, troca o
   // hash pelo vizinho de grade sem anexo (estagio quase nao muda, sem RNG).
   for (let i = 0; i < casaInst.length / 4; i++) {
-    if (!varianteAnexo(casaInst2[i * 4 + 3])) continue;
+    if (!varianteAnexo(casaInst2[i * 4 + 3], casaTipo[i])) continue;
     const rot = casaInst[i * 4 + 3], escala = casaInst2[i * 4];
     const tipX = casaInst[i * 4] + Math.cos(rot) * 5.0 * escala;
     const tipZ = casaInst[i * 4 + 2] - Math.sin(rot) * 5.0 * escala;
@@ -1784,8 +1859,23 @@ function initGL(note) {
     }
     if (invade) for (let k = 1; k < 256; k++) {
       const h2 = ((casaInst2[i * 4 + 3] * 256 + k) % 256) / 256;
-      if (!varianteAnexo(h2)) { casaInst2[i * 4 + 3] = h2; break; }
+      if (!varianteAnexo(h2, casaTipo[i])) { casaInst2[i * 4 + 3] = h2; break; }
     }
+  }
+  // Interleave ponderado: o draw e prefixo (QUAL.casas), entao a ordem
+  // de spawn esconderia as vilas novas fora do Alto. Cotas por ciclo
+  // [Kuralis 4, Mandlav 2, demais 1] — toda vila aparece em todo nivel
+  // e Kuralis continua a vila maior no Baixo (16 de 40).
+  {
+    const filas=VILAS_CASA.map((_,v)=>casaVila.map((vv,i)=>vv===v?i:-1).filter(i=>i>=0));
+    const cotas=[4,2,1,1,1,1], ordem=[];
+    while (ordem.length<casaTipo.length)
+      filas.forEach((fila,v)=>{ for(let k=0;k<cotas[v]&&fila.length;k++) ordem.push(fila.shift()); });
+    const perm=(arr,n)=>ordem.flatMap(i=>arr.slice(i*n,i*n+n));
+    const i1=perm(casaInst,4), i2=perm(casaInst2,4), tp=ordem.map(i=>casaTipo[i]);
+    casaInst.length=0; casaInst.push(...i1);
+    casaInst2.length=0; casaInst2.push(...i2);
+    casaTipo.length=0; casaTipo.push(...tp);
   }
   const casaInstBuf=buffer(new Float32Array(casaInst)), casaInst2Buf=buffer(new Float32Array(casaInst2));
   const casaTotal=casaInst.length/4;
@@ -1808,7 +1898,8 @@ function initGL(note) {
     let teto = -Infinity;
     const total = Math.min(QUAL[S.qualidade].casas, casaTotal);
     for (let i = 0; i < total; i++) {
-      const escala = casaInst2[i * 4], hash = casaInst2[i * 4 + 3];
+      const escala = casaInst2[i * 4], hash = casaInst2[i * 4 + 3], tipo = casaTipo[i];
+      const morph = MORPH_CASA[tipo];
       const obra = progressoCasa(hash, S.epoca);
       if (obra <= 0) continue; // so terreno: nada p/ colidir
       const dx = wx - casaInst[i * 4], dz = wz - casaInst[i * 4 + 2];
@@ -1817,19 +1908,19 @@ function initGL(note) {
       const c = Math.cos(casaInst[i * 4 + 3]), sn = Math.sin(casaInst[i * 4 + 3]);
       const lx = (c * dx - sn * dz) / escala, lz = (sn * dx + c * dz) / escala;
       teto = Math.max(teto, pisoComBorda(base,
-        base + alturaCasa(hash, S.epoca) * escala,
-        distForaRetangulo(lx, lz, 3.4, 2.85), 1.4));
+        base + alturaCasa(hash, S.epoca, tipo) * escala,
+        distForaRetangulo(lx, lz, 3.4 * morph[0], 2.85 * morph[1]), 1.4));
       const gAnexo = crescimentoModulo(obra, 3);
       if (gAnexo > 0) {
-        const variante = varianteAnexo(hash);
+        const variante = varianteAnexo(hash, tipo);
         if (variante === 'varanda')
           teto = Math.max(teto, pisoComBorda(base,
             base + (0.5 + 2.15 * gAnexo) * escala,
-            distForaRetangulo(lx - 3.75, lz, 1.15, 2.05), 1.0));
+            distForaRetangulo(lx - 3.75 * morph[0], lz, 1.15 * morph[0], 2.05 * morph[1]), 1.0));
         else if (variante === 'silo')
           teto = Math.max(teto, pisoComBorda(base,
             base + 5.95 * gAnexo * escala,
-            Math.hypot(lx - 4.35, lz) - 1.45, 1.0));
+            Math.hypot(lx - 4.35 * morph[0], lz) - 1.45, 1.0));
       }
     }
     return teto;

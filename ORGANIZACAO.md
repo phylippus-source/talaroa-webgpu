@@ -783,3 +783,26 @@ medida no código antes de qualquer geometria nova:
   2.400 da câmera pula o draw inteiro — único culling que zera custo;
   o early-out no shader (lodSome × 1,6) quase nunca dispara e fica como
   proteção. Sem LOD de fração p/ casa: sumir casa individual lê como bug.
+
+## Casas frente 1: tipologia por bioma (23/12/2026)
+
+5 tipos no mesmo mesh instanciado, morph no vertex shader (escala XZ +
+altura por faixa), tipo empacotado em `inst2.y = tipo + telha/2`, sem
+atributo nem draw call novo. Mesh 98 → 116 tri (postes/laje da palafita),
+dentro do teto de 180.
+
+- **0 Kuralis** várzea: referência atual, silo da fibra em ~45%.
+- **1 Centralis** serrana: bloco baixo de pedra (parede remap p/ pedra),
+  telha 90%, vila nova no planalto (alt 900–1900).
+- **2 Suralis** savana: larga e baixa, palha 100%, varanda-sombra 60%,
+  vila na costa SE seca.
+- **3 Vale Talavai/Tepuni**: estreita e alta, telhado 49° sobre arrimo,
+  vila no eixo do vale.
+- **4 Porto Marciano**: palafita suspensa (postes + deck de madeira,
+  fundação sólida some), vila na borda da foz (alt −30–120).
+- Mandlav segue tipo 0 costeiro. Total 148 instâncias, QUAL.casas
+  40/90/148 com interleave ponderado (cotas 4/2/1/1/1/1 por ciclo):
+  toda vila aparece em todo nível, Kuralis é 16 das 40 do Baixo.
+- Colisão acompanha o tipo (`alturaCasa`/`pisoCasas` com morph).
+  Risco: impostor de longe achata os 5 tipos na mesma mancha — tipologia
+  lê de perto/médio; encosta em Centralis/Vale pode flutuar um canto.
