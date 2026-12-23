@@ -491,7 +491,8 @@ const S = {
   audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
   camPos: [0, 700, 0], vistaAtiva: 7, qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qQuedas: 0,
   epoca: epocaInicial(), epocaAnim: false, // Escala do Tempo (item 4/5): época global da construção
-  recorte: null // recorte 1:1 (frente 1): estadoTransicaoRecorte por frame no frame(), t=0 mapa / 1 recorte
+  recorte: null, // recorte 1:1 (frente 1): estadoTransicaoRecorte por frame no frame(), t=0 mapa / 1 recorte
+  recorteCelulas: null // frente 2: {prontas, desejadas, fila, centro} do streaming 3x3 (HUD lê)
 };
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
@@ -502,7 +503,8 @@ function updateFps(now) {
   if (elapsed >= 333) {
     S.fps = Math.round(S.fpsFrames * 1000 / elapsed);
     if (fpsEl) fpsEl.textContent = '· ' + S.fps + ' FPS · ' + QUAL[S.qualidade].rotulo +
-      (S.recorte && S.recorte.t > 0.01 ? ' · recorte ' + Math.round(S.recorte.t * 100) + '%' : '');
+      (S.recorte && S.recorte.t > 0.01 ? ' · recorte ' + Math.round(S.recorte.t * 100) + '%' +
+        (S.recorteCelulas ? ' · células ' + S.recorteCelulas.prontas + '/' + S.recorteCelulas.desejadas : '') : '');
     if (elapsed < 2000) avaliarQueda(now); // janela longa = aba oculta: exibe, mas não julga
     S.fpsFrames = 0; S.fpsWindowStart = now;
   }
@@ -2012,6 +2014,258 @@ function initGL(note) {
     }
     return teto;
   }
+  // Recorte 1:1 (frente 2): grade 3x3 de células de 512 m + chão local.
+  // Slots fixos (9) com buffers pré-alocados no orçamento do nível da
+  // abertura (orcamentoRecorte): descarregar = liberar slot, nunca
+  // deletar/realocar buffer. Geração amortizada: no máximo
+  // vertsFrame vértices por frame (nível vivo; a 1ª célula da fila sempre
+  // gera, garantia de progresso se a queda ao vivo encolher o ritmo) —
+  // na prática 1 célula/frame nos 3 níveis, centro primeiro, 3x3 cheio
+  // em ~9 frames durante a descida, sem travar o G52. Datum congelado
+  // aqui (initGL roda depois do generateWorld): reamostrar faria pular.
+  const datumRecorteM = altAncoraRecorteM();
+  const orcRecorte = orcamentoRecorte(S.qualidade);
+  const recSeg = orcRecorte.seg, recVertsCelula = orcRecorte.vertsCelula;
+  const recTrisCelula = orcRecorte.trisCelula;
+  const recSlots = Array.from({ length: orcRecorte.celulas },
+    () => ({ chave: null, cx: 0, cz: 0, pronta: false }));
+  const recMapa = new Map(); // chave 'cx,cz' -> índice do slot
+  const recScratchPos = new Float32Array(recVertsCelula * 3);
+  const recScratchCol = new Float32Array(recVertsCelula * 3);
+  const recAlturas = new Float32Array(recVertsCelula);
+  const recVbo = buffer(new Float32Array(orcRecorte.vertsChao * 3));
+  const recCbo = buffer(new Float32Array(orcRecorte.vertsChao * 3));
+  const recIbo = (() => {
+    const idxRec = new Uint32Array(orcRecorte.trisChao * 3);
+    let n = 0;
+    for (let s = 0; s < orcRecorte.celulas; s++) {
+      const base = s * recVertsCelula;
+      for (let z = 0; z < recSeg; z++) for (let x = 0; x < recSeg; x++) {
+        const a = base + z * (recSeg + 1) + x, b = a + 1, c2 = a + recSeg + 1, d = c2 + 1;
+        idxRec[n++] = a; idxRec[n++] = c2; idxRec[n++] = b;
+        idxRec[n++] = b; idxRec[n++] = c2; idxRec[n++] = d;
+      }
+    }
+    return buffer(idxRec, gl.ELEMENT_ARRAY_BUFFER);
+  })();
+  // Chão local: vértice = alturaChaoLocalM (datum + relevo do mapa +
+  // micro-relevo) e cor base do bioma no ponto correspondente (continuidade
+  // com o mapa), shade pela inclinação da grade e tint sutil da semente da
+  // célula (patchwork leve = streaming legível; frente 4 pode apagar).
+  // Rua/calçada/lote/borda de célula são por pixel no fragmento (grade de
+  // 64 m não resolve em vértice de 16 m no Baixo).
+  function gerarCelulaRecorte(cel, slot) {
+    const passo = RECORTE.celulaM / recSeg, lado = recSeg + 1;
+    for (let iz = 0; iz < lado; iz++) for (let ix = 0; ix < lado; ix++) {
+      const x = cel.origemX + ix * passo, z = cel.origemZ + iz * passo;
+      recAlturas[iz * lado + ix] = alturaChaoLocalM(x, z, datumRecorteM);
+    }
+    const tint = 0.97 + 0.06 * hashCelulaRecorte(cel.cx, cel.cz, 1);
+    // Cor do bioma uma vez por célula (centro): bioma varia em km, não em
+    // 512 m — amostrar por vértice custava ~60% da geração no G52 à toa.
+    // Variação fina vem do shade/noise por vértice e do bloco no fragmento.
+    const wc = localParaMundo(cel.origemX + RECORTE.celulaM / 2,
+      cel.origemZ + RECORTE.celulaM / 2);
+    const sc = sampleTMap(wc.wx, wc.wz);
+    const c = corTerrenoBase(sc.alt, sc.moist, sc.river, wc.wx, wc.wz);
+    let n = 0;
+    for (let iz = 0; iz < lado; iz++) for (let ix = 0; ix < lado; ix++) {
+      const x = cel.origemX + ix * passo, z = cel.origemZ + iz * passo;
+      const i = iz * lado + ix;
+      const dhdx = (recAlturas[iz * lado + Math.min(recSeg, ix + 1)]
+        - recAlturas[iz * lado + Math.max(0, ix - 1)]) / (2 * passo);
+      const dhdz = (recAlturas[Math.min(recSeg, iz + 1) * lado + ix]
+        - recAlturas[Math.max(0, iz - 1) * lado + ix]) / (2 * passo);
+      const shade = clamp(0.88 + 0.35 * clamp(
+        -dhdx * SOL_DIR[0] - dhdz * SOL_DIR[2], -0.6, 0.6), 0.68, 1.10)
+        * tint * (0.94 + 0.12 * noise2(x * 0.08, z * 0.08, 1357));
+      recScratchPos[n] = x; recScratchPos[n + 1] = recAlturas[i]; recScratchPos[n + 2] = z;
+      recScratchCol[n] = c[0] * shade * 1.04;
+      recScratchCol[n + 1] = c[1] * shade * 1.08;
+      recScratchCol[n + 2] = c[2] * shade;
+      n += 3;
+    }
+    const off = slot * recVertsCelula * 3 * 4;
+    gl.bindBuffer(gl.ARRAY_BUFFER, recVbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, off, recScratchPos);
+    gl.bindBuffer(gl.ARRAY_BUFFER, recCbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, off, recScratchCol);
+  }
+  // Um passo de streaming por frame. Fora da transição (t~0) não gera nada
+  // e mantém o cache quente (voltar à vila é instantâneo); dentro, o plano
+  // puro decide manter/descarregar/fila ao redor da célula do centro.
+  function atualizarStreamingRecorte() {
+    const prontas = () => recSlots.filter(s => s.pronta).length;
+    if (!S.recorte || S.recorte.t <= 0.01) {
+      S.recorteCelulas = { prontas: prontas(), desejadas: orcRecorte.celulas,
+        fila: 0, centro: null };
+      return;
+    }
+    const plano = planoStreamingRecorte(S.recorte.celulaCentro, recMapa.keys());
+    for (const chave of plano.descarregar) {
+      const slot = recMapa.get(chave);
+      recSlots[slot] = { chave: null, cx: 0, cz: 0, pronta: false };
+      recMapa.delete(chave);
+    }
+    const vertsFrame = orcamentoRecorte(S.qualidade).vertsFrame; // vivo
+    let gerados = 0;
+    for (const cel of plano.fila) {
+      if (gerados > 0 && gerados + recVertsCelula > vertsFrame) break;
+      const slot = recSlots.findIndex(s => !s.chave);
+      if (slot < 0) break; // sem slot livre: 3x3 já ocupa os 9 (não acontece)
+      recSlots[slot] = { chave: cel.chave, cx: cel.cx, cz: cel.cz, pronta: false };
+      recMapa.set(cel.chave, slot);
+      gerarCelulaRecorte(cel, slot);
+      recSlots[slot].pronta = true;
+      gerados += recVertsCelula;
+    }
+    const restantes = plano.fila.filter(c => !recMapa.has(c.chave)).length;
+    S.recorteCelulas = { prontas: prontas(), desejadas: orcRecorte.celulas,
+      fila: restantes,
+      centro: [S.recorte.celulaCentro.cx, S.recorte.celulaCentro.cz] };
+  }
+  // Programa do chão local: névoa em METROS com o horizonte compartilhado
+  // (corHorizonte casa com céu/mapa), rua placeholder por pixel e alfa do
+  // crossfade. Não reusa nevoa(): constantes dela são km + feixe da fatia.
+  const recProg = prog(`#version 300 es
+  layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
+  uniform mat4 mvp; out vec3 vcol; out vec3 vpos;
+  void main(){ vcol=col; vpos=pos; gl_Position=mvp*vec4(pos,1.0); }`,
+  `#version 300 es
+  precision highp float; in vec3 vcol; in vec3 vpos;
+  uniform float uGrade; uniform float uAlfa; uniform float uVeu;
+  uniform vec3 uCamLocal; uniform vec2 uNevoaLocal; uniform vec2 uCentroLocal;
+  out vec4 o;
+  ${GLSL_HORIZONTE}${GLSL_GRADE}
+  float hashR(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  void main(){
+    vec2 p=vpos.xz;
+    float distCam=length(vpos-uCamLocal);
+    float detalhe=1.0-smoothstep(180.0,460.0,distCam); // longe: sem shimmer
+    // Quarteirao: variacao estavel por bloco de 64 m + grao fino contido.
+    vec2 bloco=floor((p+32.0)/64.0);
+    vec3 col=vcol*(0.90+0.20*hashR(bloco));
+    col*=1.0+(hashR(floor(p*2.0))-0.5)*0.10*detalhe;
+    // Lotes de 16 m dentro do quarteirao (placeholder p/ a frente 3).
+    vec2 dLote=abs(mod(p+8.0,16.0)-8.0);
+    float lote=1.0-smoothstep(0.10,0.38,min(dLote.x,dLote.y));
+    col*=1.0-0.13*lote*detalhe;
+    // Rua de 64 em 64 (8 m) + avenidas em cruz na ancora (14 m): espelho
+    // de mascaraRuaRecorte/RECORTE_GRADE do world.js.
+    vec2 dRua=abs(mod(p+32.0,64.0)-32.0);
+    float rua=max(1.0-smoothstep(4.0,4.7,dRua.x),1.0-smoothstep(4.0,4.7,dRua.y));
+    float avenida=max(1.0-smoothstep(7.0,7.8,abs(p.x)),1.0-smoothstep(7.0,7.8,abs(p.y)));
+    rua=max(rua,avenida);
+    float calcada=max(smoothstep(3.7,4.3,dRua.x)*(1.0-smoothstep(5.3,6.1,dRua.x)),
+                      smoothstep(3.7,4.3,dRua.y)*(1.0-smoothstep(5.3,6.1,dRua.y)));
+    calcada=max(calcada,max(smoothstep(6.7,7.3,abs(p.x))*(1.0-smoothstep(8.4,9.2,abs(p.x))),
+                            smoothstep(6.7,7.3,abs(p.y))*(1.0-smoothstep(8.4,9.2,abs(p.y)))));
+    col=mix(col,vec3(0.60,0.56,0.46),calcada*(1.0-rua)*0.85);
+    col=mix(col,vec3(0.34,0.28,0.20),rua*0.92); // terra batida compactada
+    // Faixa central tracejada das avenidas.
+    float faixa=max((1.0-smoothstep(0.14,0.30,abs(p.y)))*step(mod(p.x,6.0),3.0),
+                    (1.0-smoothstep(0.14,0.30,abs(p.x)))*step(mod(p.y,6.0),3.0));
+    col=mix(col,vec3(0.85,0.82,0.70),faixa*avenida*0.75*detalhe);
+    // Praca central da ancora (raio 32 m): pedra clara, anel de borda.
+    float rPraca=length(p);
+    col=mix(col,vec3(0.66,0.62,0.52),(1.0-smoothstep(30.0,34.0,rPraca))*0.80);
+    col*=1.0-0.18*(1.0-smoothstep(0.4,1.2,abs(rPraca-32.0)));
+    // Borda da celula (512 m): linha teal discreta = streaming legivel.
+    vec2 dCel=abs(mod(p+256.0,512.0)-256.0);
+    float borda=1.0-smoothstep(0.35,1.0,min(dCel.x,dCel.y));
+    col=mix(col,vec3(0.10,0.52,0.44),borda*0.45*(1.0-smoothstep(420.0,760.0,distCam)));
+    // Nevoa em metros + veu da troca (esconde a materializacao do chao).
+    vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
+    float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.92;
+    f=mix(f,0.92,uVeu*0.45);
+    col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f);
+    if(uGrade>0.5) col=grade(col);
+    // Alfa do crossfade x fade radial na borda do 3x3 (sem parede: o chao
+    // dissolve p/ o mapa e materializa a frente ao andar).
+    float alfa=uAlfa*(1.0-smoothstep(640.0,780.0,length(p-uCentroLocal)));
+    if(alfa<0.004) discard;
+    o=vec4(col,alfa);
+  }`);
+  const recU = { mvp: gl.getUniformLocation(recProg, 'mvp'),
+    grade: gl.getUniformLocation(recProg, 'uGrade'),
+    alfa: gl.getUniformLocation(recProg, 'uAlfa'),
+    veu: gl.getUniformLocation(recProg, 'uVeu'),
+    camLocal: gl.getUniformLocation(recProg, 'uCamLocal'),
+    nevoaLocal: gl.getUniformLocation(recProg, 'uNevoaLocal'),
+    centroLocal: gl.getUniformLocation(recProg, 'uCentroLocal'),
+    solDir: gl.getUniformLocation(recProg, 'uSolDir'),
+    tom: gl.getUniformLocation(recProg, 'uTom') };
+  // MVP local (metros): mesma convencao do mat4 do mapa via
+  // posicaoCameraLocal; near/far em metros, FOV herdado do mapa p/ o
+  // enquadramento nao pular na troca. Piso simples da camera local
+  // (chao + 1,7 m); colisao fina e da frente da camera/movimento.
+  function mvpRecorte(aspect) {
+    const centro = S.recorte.centroLocal;
+    const alvoY = alturaChaoLocalM(centro.x, centro.z, datumRecorteM) + 1.3;
+    const cam = posicaoCameraLocal(S.recorte, S.yaw, S.pitch, alvoY);
+    cam.pos[1] = Math.max(cam.pos[1],
+      alturaChaoLocalM(cam.pos[0], cam.pos[2], datumRecorteM) + 1.7);
+    let fwd = [cam.alvo[0] - cam.pos[0], cam.alvo[1] - cam.pos[1],
+               cam.alvo[2] - cam.pos[2]];
+    const fl = Math.hypot(...fwd) || 1; fwd = fwd.map(v => v / fl);
+    let right = [-fwd[2], 0, fwd[0]];
+    const rl = Math.hypot(...right) || 1; right = right.map(v => v / rl);
+    const up = [right[1] * fwd[2] - right[2] * fwd[1],
+                right[2] * fwd[0] - right[0] * fwd[2],
+                right[0] * fwd[1] - right[1] * fwd[0]];
+    const f = 1 / Math.tan(meiaFov(S.dist, aspect));
+    const near = clamp(S.recorte.distLocalM * 0.01, 0.08, 1.5), far = 3200;
+    const view = [
+      right[0], up[0], -fwd[0], 0, right[1], up[1], -fwd[1], 0,
+      right[2], up[2], -fwd[2], 0,
+      -(right[0] * cam.pos[0] + right[1] * cam.pos[1] + right[2] * cam.pos[2]),
+      -(up[0] * cam.pos[0] + up[1] * cam.pos[1] + up[2] * cam.pos[2]),
+      fwd[0] * cam.pos[0] + fwd[1] * cam.pos[1] + fwd[2] * cam.pos[2], 1];
+    const proj = [f / aspect, 0, 0, 0, 0, f, 0, 0,
+      0, 0, (far + near) / (near - far), -1,
+      0, 0, 2 * far * near / (near - far), 0];
+    const out = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+      let s = 0; for (let k = 0; k < 4; k++) s += proj[k * 4 + r] * view[c * 4 + k];
+      out[c * 4 + r] = s;
+    }
+    return { mvp: out, camPos: cam.pos };
+  }
+  // Desenha as celulas prontas por cima do mapa (crossfade por alfa).
+  // Depth limpo antes: o depth do mapa e em km, nao comparavel com o
+  // local em metros; dentro do recorte quem ordena e o depth local.
+  function desenharRecorte(aspect, gGrade, tom) {
+    if (!S.recorte) return;
+    const alfa = alfaRecorte(S.recorte.t);
+    if (alfa <= 0.01 || !recSlots.some(s => s.pronta)) return;
+    const { mvp, camPos } = mvpRecorte(aspect);
+    const faixaLocal = faixaNevoaLocalM(S.recorte.distLocalM);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(recProg);
+    gl.uniformMatrix4fv(recU.mvp, false, mvp);
+    gl.uniform1f(recU.grade, gGrade);
+    gl.uniform1f(recU.alfa, alfa);
+    gl.uniform1f(recU.veu, S.recorte.veu);
+    gl.uniform3fv(recU.camLocal, camPos);
+    gl.uniform2f(recU.nevoaLocal, faixaLocal[0], faixaLocal[1]);
+    gl.uniform2f(recU.centroLocal, S.recorte.centroLocal.x, S.recorte.centroLocal.z);
+    gl.uniform3fv(recU.solDir, SOL_DIR); gl.uniform1f(recU.tom, tom);
+    gl.bindBuffer(gl.ARRAY_BUFFER, recVbo);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, recCbo);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(1, 0);
+    gl.disableVertexAttribArray(2);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, recIbo);
+    for (let s = 0; s < recSlots.length; s++) {
+      if (!recSlots[s].pronta) continue;
+      gl.drawElements(gl.TRIANGLES, recTrisCelula * 3, gl.UNSIGNED_INT,
+        s * recTrisCelula * 3 * 4);
+    }
+    gl.disable(gl.BLEND);
+  }
   let baseCam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }; // p/ o raio do ceu procedural
   function mat4(aspect) {
     // Alvo na altura do terreno (suavizado no moveCamera; snap na vista):
@@ -2200,6 +2454,7 @@ function initGL(note) {
   function frame(now) {
     requestAnimationFrame(frame);
     S.recorte = estadoTransicaoRecorte(S.dist, S.centerX, S.centerZ); // frente 1: t/veu do frame
+    atualizarStreamingRecorte(); // frente 2: 3x3 amortizado (antes do HUD ler as células)
     updateFps(now);
     moveCamera(now);
     atualizarInstrumentos();
@@ -2332,6 +2587,7 @@ function initGL(note) {
       gl.drawArraysInstanced(gl.TRIANGLES,0,casaPos.length/3,Math.min(QUAL[S.qualidade].casas,casaTotal));
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4); gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
+    desenharRecorte(canvas.width / canvas.height, gGrade, tom); // frente 2: chão 1:1 por cima do mapa (alfa do crossfade)
     if (usePost) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.disable(gl.DEPTH_TEST);

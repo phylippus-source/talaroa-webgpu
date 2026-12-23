@@ -473,3 +473,120 @@ function passoCentroRecorteKm(velMapaKmS, estado) {
     Math.log(velLocalKmS), estado.t));
 }
 // RECORTE_PURO_FIM
+
+// --- Recorte 1:1: grade de células + streaming (frente 2, 23/12/2026) ---
+// A máquina, sem o conteúdo final: 3x3 células de 512 m ao redor da célula
+// do centro da câmera (S.recorte.celulaCentro), carrega vizinha, descarrega
+// atrás, sem parede (celulaRecorte vale p/ qualquer x/z). Geração
+// determinística por célula: semente derivada de (cx,cz) via hash2, nunca
+// RNG sequencial — mesma célula, mesmo resultado, em qualquer ordem de
+// chegada. Centro autoral detalhado é a frente 3 e entorno procedural rico
+// é a frente 4; aqui só chão 1:1 (micro-relevo sobre o datum) + grade/rua
+// placeholder legível. Orçamento fechado por nível em ORCAMENTO_RECORTE:
+// seg/instâncias são o teto que as frentes 3-5 consomem, não sugestão.
+// RECORTE_CELULAS_PURO_INICIO
+const RECORTE_GRADE = {
+  raio: 1,          // 3x3 ao redor da célula do centro (1536x1536 m)
+  quarteiraoM: 64,  // ruas em grade de 64 m (centros em múltiplos de 64)
+  ruaMeiaM: 4,      // rua comum: 8 m de largura
+  avenidaMeiaM: 7,  // avenidas em cruz na âncora (x=0 e z=0): 14 m
+  pracaRaioM: 32    // praça central achatada na âncora (frente 3 detalha)
+};
+// Teto por nível (snapshot na abertura, como G/árvores: queda automática
+// ao vivo não reconstrói malha; só o ritmo de geração lê o nível vivo).
+// seg = segmentos por lado da célula (passo 16/10,7/8 m, todos alinham
+// com a rua de 64 m). instancias/trisInstancia = reserva das frentes 3-4
+// (casa local no teto de 180 tri já fechado p/ o G52).
+const ORCAMENTO_RECORTE = {
+  baixo: { seg: 32, vertsFrame: 1152, instancias: 160, trisInstancia: 180 },
+  medio: { seg: 48, vertsFrame: 2600, instancias: 320, trisInstancia: 180 },
+  alto:  { seg: 64, vertsFrame: 4500, instancias: 640, trisInstancia: 180 }
+};
+// Números derivados (não escritos à mão p/ não divergirem): células,
+// vértices/triângulos do chão, reserva de props e bytes de buffer
+// (posição+cor = 24 B/vértice, índice 12 B/tri, instância 32 B).
+function orcamentoRecorte(nivel) {
+  const b = ORCAMENTO_RECORTE[nivel] || ORCAMENTO_RECORTE.baixo;
+  const celulas = (2 * RECORTE_GRADE.raio + 1) ** 2;
+  const vertsCelula = (b.seg + 1) ** 2, trisCelula = 2 * b.seg * b.seg;
+  const vertsChao = celulas * vertsCelula, trisChao = celulas * trisCelula;
+  const trisProps = b.instancias * b.trisInstancia;
+  const bytesChao = vertsChao * 24 + trisChao * 12;
+  const bytesInstancias = b.instancias * 32;
+  return { ...b, celulas, vertsCelula, trisCelula, vertsChao, trisChao,
+    trisProps, trisTotal: trisChao + trisProps,
+    bytesChao, bytesInstancias, bytesTotal: bytesChao + bytesInstancias };
+}
+const chaveCelulaRecorte = (cx, cz) => cx + ',' + cz;
+// Semente estável da célula (uint32) e hash auxiliar por "sal" (variante
+// de tint/posicionamento futuro): puros em (cx,cz), ordem não importa.
+const sementeCelulaRecorte = (cx, cz) =>
+  Math.floor(hash2(cx, cz, 0x51ab3) * 4294967296) >>> 0;
+const hashCelulaRecorte = (cx, cz, sal = 0) =>
+  hash2(cx + sal * 101, cz - sal * 57, 0x51ab3 + sal * 7919);
+// As 9 células desejadas ao redor do centro, ordenadas por prioridade de
+// geração: centro primeiro, depois anel por distância (desempate estável).
+function celulasDesejadasRecorte(celulaCentro) {
+  const c = RECORTE.celulaM, r = RECORTE_GRADE.raio, lista = [];
+  for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+    const cx = celulaCentro.cx + dx, cz = celulaCentro.cz + dz;
+    lista.push({ cx, cz, chave: chaveCelulaRecorte(cx, cz),
+      origemX: cx * c - c / 2, origemZ: cz * c - c / 2,
+      autoral: cx === 0 && cz === 0, semente: sementeCelulaRecorte(cx, cz),
+      prioridade: dx * dx + dz * dz });
+  }
+  return lista.sort((a, b) => a.prioridade - b.prioridade || a.cz - b.cz || a.cx - b.cx);
+}
+// Plano de streaming p/ um frame: o que manter, o que descarregar (ficou
+// atrás, fora do 3x3) e a fila de geração em ordem de prioridade.
+// carregadas = iterável de chaves 'cx,cz' já prontas ou em slot.
+function planoStreamingRecorte(celulaCentro, carregadas) {
+  const desejadas = celulasDesejadasRecorte(celulaCentro);
+  const quer = new Set(desejadas.map(c => c.chave));
+  const tem = new Set(carregadas || []);
+  return { desejadas,
+    manter: desejadas.filter(c => tem.has(c.chave)).map(c => c.chave),
+    descarregar: [...tem].filter(k => !quer.has(k)),
+    fila: desejadas.filter(c => !tem.has(c.chave)) };
+}
+// Máscara de rua placeholder (0 fora, 1 no leito): grade global de 64 m +
+// avenidas em cruz na âncora. É função do ponto local, não da célula —
+// rua atravessa a borda da célula sem costura. O fragmento do main.js
+// espelha estas constantes p/ desenhar leito/calçada/faixa por pixel.
+function mascaraRuaRecorte(x, z) {
+  const q = RECORTE_GRADE.quarteiraoM;
+  const eixo = v => Math.abs(((v + q / 2) % q + q) % q - q / 2);
+  const rua = Math.max(1 - smoothstep(RECORTE_GRADE.ruaMeiaM, RECORTE_GRADE.ruaMeiaM + 1.6, eixo(x)),
+                       1 - smoothstep(RECORTE_GRADE.ruaMeiaM, RECORTE_GRADE.ruaMeiaM + 1.6, eixo(z)));
+  const avenida = Math.max(1 - smoothstep(RECORTE_GRADE.avenidaMeiaM, RECORTE_GRADE.avenidaMeiaM + 1.8, Math.abs(x)),
+                           1 - smoothstep(RECORTE_GRADE.avenidaMeiaM, RECORTE_GRADE.avenidaMeiaM + 1.8, Math.abs(z)));
+  return Math.max(rua, avenida);
+}
+// Micro-relevo local (m): ruído contínuo em coordenadas locais globais
+// (não por célula — sem degrau na borda), achatado no leito da rua e na
+// praça da âncora. Amplitude ~±1,9 m: lê como terreno, não como serra.
+function alturaMicroRecorte(x, z) {
+  let h = (fbm2(x * 0.0075 + 13.7, z * 0.0075 - 4.2, 3, 481516) - 0.5) * 3.2
+        + (noise2(x * 0.045, z * 0.045, 90210) - 0.5) * 0.5;
+  h *= 1 - 0.92 * mascaraRuaRecorte(x, z);
+  const praca = smoothstep(RECORTE_GRADE.pracaRaioM * 0.55,
+    RECORTE_GRADE.pracaRaioM * 2, Math.hypot(x, z));
+  return h * (0.12 + 0.88 * praca);
+}
+// Altura do chão local (m acima do datum congelado): relevo do mapa
+// amostrado no ponto correspondente + micro-relevo. Fonte única p/
+// vértice do chão, alvo/piso da câmera local e assentamento das
+// frentes 3-4 — ninguém inventa outra altura.
+function alturaChaoLocalM(x, z, altAncoraM) {
+  const w = localParaMundo(x, z);
+  return alturaLocalM(w.wx, w.wz, altAncoraM) + alturaMicroRecorte(x, z);
+}
+// Névoa do recorte em METROS (a nevoa() do mapa é em km e carrega feixe/
+// foco da fatia: reusar com metros saturava). Faixa cresce com a
+// distância local: na rua fecha ~240 m, no bairro abre até ~1100 m.
+const faixaNevoaLocalM = distLocalM => [
+  clamp(distLocalM * 1.1, 35, 420), clamp(distLocalM * 8, 240, 1100)];
+// Alfa do chão local no crossfade: nasce dentro do véu (t~0,5 é o pico
+// da névoa da troca) e está pleno antes de t=1 — sem pop nos extremos.
+const alfaRecorte = t => smoothstep(0.18, 0.72, clamp(isFinite(t) ? t : 0, 0, 1));
+// RECORTE_CELULAS_PURO_FIM

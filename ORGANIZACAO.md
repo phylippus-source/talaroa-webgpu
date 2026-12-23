@@ -933,3 +933,95 @@ raioZeroKm/fadeSimboloKm` (`world.js`), o `36.0` do véu e o `0.88` do
 fade (`main.js`). Suíte segue 26 verdes (sem teste novo: regra da poda;
 invariantes da matemática conferidos em verificação ad-hoc — endpoints,
 monotonicidade, gate, ida-volta, células, câmera, faixa e passo).
+
+## Recorte 1:1 — frente 2: grade de células + streaming (23/12/2026)
+
+A máquina de células + chão mínimo demonstrável. Centro autoral detalhado
+é a frente 3, entorno procedural rico é a frente 4 — nada disso entrou.
+Lógica pura em `world.js` entre sentinelas `RECORTE_CELULAS_PURO_*`;
+streaming/render em `main.js` (`initGL`, bloco "Recorte 1:1 (frente 2)").
+
+### Contrato (o que as frentes 3–5 consomem)
+
+- **Grade 3×3 sem parede:** células de 512 m ao redor de
+  `S.recorte.celulaCentro` (não fixas na âncora). `celulasDesejadasRecorte`
+  devolve as 9 em ordem de prioridade (centro, depois anel);
+  `planoStreamingRecorte(centro, chavesCarregadas)` decide
+  manter/descarregar (ficou atrás, fora do 3×3)/fila. Slots fixos (9) com
+  buffers pré-alocados: descarregar libera slot, nunca realoca buffer.
+  Fora da transição (`t ≤ 0,01`) não gera nada e o cache fica quente —
+  voltar à vila é instantâneo; ao descer em outro ponto, o plano troca o
+  3×3 inteiro pela fila priorizada.
+- **Determinismo por célula:** `sementeCelulaRecorte(cx,cz)` (uint32) e
+  `hashCelulaRecorte(cx,cz,sal)` derivam de `hash2(cx,cz)` — nunca RNG
+  sequencial, ordem de chegada não muda o resultado. Frente 4 posiciona
+  prop com esses hashes (sal próprio por tipo de prop).
+- **Chão 1:1:** vértice em `alturaChaoLocalM(x,z,datum)` = relevo do mapa
+  no ponto correspondente + `alturaMicroRecorte` (ruído contínuo em
+  coordenadas locais globais, ~±1,9 m, achatado em rua/praça; sem degrau
+  na borda da célula). Datum `altAncoraRecorteM()` (≈338,3 m) congelado
+  uma vez no `initGL`. É a fonte única de altura p/ assentar casa/prop
+  (frentes 3–4) e p/ alvo/piso da câmera local (frente 5).
+- **Rua placeholder = alinhamento provisório:** grade global de
+  quarteirões de 64 m (rua de 8 m nos múltiplos de 64, lotes de 16 m),
+  avenidas de 14 m em cruz na âncora (x=0, z=0) e praça de raio 32 m
+  achatada no centro — `RECORTE_GRADE`/`mascaraRuaRecorte` em `world.js`,
+  espelhados por pixel no fragmento (vértice de 16 m no Baixo não resolve
+  rua de 8 m). Frente 3 pode redesenhar a célula autoral, mas manter o
+  alinhamento nas bordas p/ a rua atravessar p/ as vizinhas sem costura;
+  frente 4 não planta prop onde `mascaraRuaRecorte > 0`. Borda de célula
+  em linha teal discreta é debug de streaming legível — sai quando o
+  conteúdo final entrar.
+- **Render/crossfade:** chão desenhado por cima do mapa com
+  `posicaoCameraLocal` (mesma convenção do `mat4`, FOV herdado, near/far
+  em metros 0,08–1,5/3200, piso simples chão+1,7 m), depth limpo antes
+  (depth do mapa é em km, incomparável), alfa `alfaRecorte(t)` =
+  smoothstep(0,18; 0,72; t) — nasce dentro do véu, pleno antes de t=1 —
+  × fade radial 640–780 m do centro (borda do 3×3 dissolve, sem parede).
+  Névoa em **metros** (`faixaNevoaLocalM`: rua 35–240 m, bairro
+  420–1100 m) com o horizonte compartilhado `corHorizonte`; **não** reusa
+  `nevoa()` do mapa (constantes em km + feixe/foco da fatia saturavam em
+  metros) — desvio consciente do contrato da frente 1, horizonte casa por
+  construção do mesmo jeito. HUD mostra `recorte N% · células X/9`
+  (`S.recorteCelulas`).
+
+### Orçamento fechado por nível (`ORCAMENTO_RECORTE`, derivados em `orcamentoRecorte`)
+
+Snapshot na abertura (como G/árvores: queda automática ao vivo não
+reconstrói malha; só o ritmo de geração lê o nível vivo). Geração
+amortizada: teto de vértices/frame = 1 célula/frame nos 3 níveis
+(centro primeiro; 3×3 cheio em ~9 frames na descida; cruzar de célula
+gera 3 novas em 3 frames, na borda enevoada). Garantia de progresso: a
+1ª célula da fila sempre gera, mesmo se a queda ao vivo encolher o teto
+abaixo de uma célula da malha snapshot. Instâncias/tri de props são
+**reserva teto** das frentes 3–4 (casa local ≤180 tri, já fechado).
+
+| Nível | seg/célula (passo) | chão 9 células | inst. reserva | tri total teto | buffers | geração/frame |
+|---|---|---|---|---|---|---|
+| Baixo (G52) | 32 (16 m) | 9.801 v / 18.432 tri | 160 (≤28.800 tri) | 47.232 | ~451 KiB | ≤1.152 v (1 célula) |
+| Médio | 48 (10,7 m) | 21.609 v / 41.472 tri | 320 (≤57.600 tri) | 99.072 | ~1.002 KiB | ≤2.600 v (1 célula) |
+| Alto | 64 (8 m) | 38.025 v / 73.728 tri | 640 (≤115.200 tri) | 188.928 | ~1.775 KiB | ≤4.500 v (1 célula) |
+
+Custo novo só com `t` subindo: até 9 draw calls (1/célula pronta) e 1
+camada de fragmento em tela cheia; em `t=0`, zero draw e zero geração.
+Cor do bioma amostrada 1×/célula (centro) — por vértice custava ~60% da
+geração à toa (bioma varia em km); variação fina é shade/noise do vértice
++ bloco/lote do fragmento.
+
+### Onde olhar / risco
+
+Vista 2 (Vila de Kuralis, dist 56) e aproximar: a partir de dist ~40 o
+HUD conta células subindo até 9/9; perto de dist 26 (véu máximo) o chão
+1:1 materializa — grade de quarteirões, avenidas em cruz, praça no centro,
+bordas teal das células; em dist 12–14, rua a 26 m locais com névoa
+fechando ~240 m. Andar baixo cruzando a borda teal: células novas entram
+à frente sem parede. Risco conhecido (só o olho no Moto G52 julga):
+alfa/véu deixando o chão fantasma ou duro demais, grade placeholder lendo
+como tabuleiro, tint por célula virando patchwork, e custo de fragmento
+em tela cheia somado ao mapa ainda desenhado atrás — números de ajuste
+são `alfaRecorte`/`faixaNevoaLocalM` (`world.js`), fade radial
+640–780 e coeficientes de rua/borda no fragmento do recorte (`main.js`).
+Suíte segue 26 verdes (sem teste novo: regra da poda; invariantes
+conferidos em verificação ad-hoc — orçamento derivado, prioridade/fila/
+descarte cruzando célula e diagonal, semente estável, máscara de rua,
+micro-relevo limitado, alfa/faixa).
