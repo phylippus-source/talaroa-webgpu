@@ -829,6 +829,25 @@ const S = {
     rolagem: 0, velRolagem: 0, compensacao: 0, massaKg: 900, arfagemCarga: 0,
     peVx: 0, peVz: 0 }
 };
+// Consome o enquadramento guardado pela troca manual de qualidade
+// (uma vez so; abertura normal nao tem nada guardado e nasce igual).
+(function restaurarCameraSessao() {
+  try {
+    const salvo = JSON.parse(sessionStorage.getItem('talaroa:camera:v1') || 'null');
+    sessionStorage.removeItem('talaroa:camera:v1');
+    if (!salvo) return;
+    if (isFinite(salvo.centerX)) S.centerX = clamp(salvo.centerX, -520, 520);
+    if (isFinite(salvo.centerZ)) S.centerZ = clamp(salvo.centerZ, -520, 520);
+    if (isFinite(salvo.yaw)) S.yaw = salvo.yaw;
+    if (isFinite(salvo.pitch)) S.pitch = clampPitch(salvo.pitch);
+    if (isFinite(salvo.dist)) S.dist = clampDist(salvo.dist);
+    if (isFinite(salvo.distTarget)) S.distTarget = clampDist(salvo.distTarget);
+    if (Number.isInteger(salvo.vistaAtiva) && VISTAS_FOCO[salvo.vistaAtiva])
+      S.vistaAtiva = salvo.vistaAtiva;
+    if (isFinite(salvo.hora)) S.hora = ((salvo.hora % 24) + 24) % 24;
+    if (isFinite(salvo.epoca)) S.epoca = clamp(salvo.epoca, 0, 1);
+  } catch (_) { /* sem storage: abertura normal */ }
+})();
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
 function updateFps(now) {
@@ -851,7 +870,19 @@ function updateFps(now) {
 
 function aplicarQualidade(nivel, origem) {
   S.qualidade = nivel; pintarBotoesQualidade();
-  if (origem === 'manual') { salvarQualidade({ manual: nivel, tetoAuto: null, ts: 0 }); location.reload(); }
+  if (origem === 'manual') {
+    salvarQualidade({ manual: nivel, tetoAuto: null, ts: 0 });
+    // Geometria so muda no reload, mas a camera nao precisa voltar pra
+    // vista geral: guarda o enquadramento (+hora/epoca) na sessao e o
+    // boot consome uma vez (restaurarCameraSessao, abaixo do S).
+    try {
+      sessionStorage.setItem('talaroa:camera:v1', JSON.stringify({
+        centerX: S.centerX, centerZ: S.centerZ, yaw: S.yaw, pitch: S.pitch,
+        dist: S.dist, distTarget: S.distTarget, vistaAtiva: S.vistaAtiva,
+        hora: S.hora, epoca: S.epoca }));
+    } catch (_) { /* sem storage: reload como antes */ }
+    location.reload();
+  }
 }
 function avaliarQueda(now) {
   if (!S.qInicio) S.qInicio = now; // 1ª janela de FPS: generateWorld/initGL já rodaram

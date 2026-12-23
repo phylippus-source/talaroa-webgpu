@@ -1749,3 +1749,9 @@ autor no Moto G52.
   do MVP column-major) e cullava esfera na frente da câmera —
   identidade mascarava, MVP transladado provou. Consertado com teste
   novo no `test_lod` (bug real, regra da poda; bateria 27→28).
+- **Troca manual de qualidade preserva a câmera:** a geometria só
+  muda no reload, mas o enquadramento voltava pra vista geral.
+  Centro/yaw/pitch/distância/vista (+hora/época) vão pra
+  `sessionStorage` antes do reload e o boot consome uma vez, com
+  clamp/validação; abertura normal nasce igual. Avatar ativo não
+  persiste (entrega já persistia; pilotar de novo é um toque).
