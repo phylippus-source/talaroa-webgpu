@@ -904,8 +904,11 @@ function atualizarInstrumentos() {
       Math.abs(c[6]-jy)<0.005 && c[7]===S.vistaAtiva &&
       Math.abs(c[8]-S.avatar.wx)<0.005 && Math.abs(c[9]-S.avatar.wz)<0.005 &&
       Math.abs(c[10]-alvoPorto.wx)<0.005 && Math.abs(c[11]-alvoPorto.wz)<0.005) return;
-  hudChave = [S.yaw, S.pitch, S.dist, S.centerX, S.centerZ, jx, jy, S.vistaAtiva,
-    S.avatar.wx, S.avatar.wz, alvoPorto.wx, alvoPorto.wz];
+  if (!hudChave) hudChave = new Array(12);
+  hudChave[0]=S.yaw; hudChave[1]=S.pitch; hudChave[2]=S.dist;
+  hudChave[3]=S.centerX; hudChave[4]=S.centerZ; hudChave[5]=jx;
+  hudChave[6]=jy; hudChave[7]=S.vistaAtiva; hudChave[8]=S.avatar.wx;
+  hudChave[9]=S.avatar.wz; hudChave[10]=alvoPorto.wx; hudChave[11]=alvoPorto.wz;
   if (rosaEl) rosaEl.setAttribute('transform', 'rotate(' + (S.yaw * 180 / Math.PI) + ')');
   if (objSetaEl) {
     // Seta do objetivo na bussola: rumo ao porto-alvo relativo ao
@@ -2987,8 +2990,13 @@ function initGL(note) {
   function atualizarStreamingRecorte() {
     const prontas = () => recSlots.filter(s => s.pronta).length;
     if (!S.recorte || S.recorte.t <= 0.01) {
-      S.recorteCelulas = { prontas: prontas(), desejadas: orcRecorte.celulas,
-        fila: 0, centro: null };
+      // Recorte fechado (cena normal do mapa): estado ja fechado nao
+      // realoca objeto nem filtra slots todo frame — prontas so muda
+      // com o streaming aberto, que reescreve o objeto ao sair daqui.
+      const atual = S.recorteCelulas;
+      if (!atual || atual.fila !== 0 || atual.centro !== null)
+        S.recorteCelulas = { prontas: prontas(), desejadas: orcRecorte.celulas,
+          fila: 0, centro: null };
       return;
     }
     const plano = planoStreamingRecorte(S.recorte.celulaCentro, recMapa.keys());
@@ -4354,20 +4362,28 @@ function initGL(note) {
   // antes toda celula com fracao LOD>0 desenhava (em Mandlav a dist 110
   // eram 48 celulas e 10.249 instancias, 75% atras/fora da tela retrato).
   // Esfera conservadora: so pula o que esta 100% fora, imagem identica.
+  const planosReuso = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
   function planosFrustum(m) {
-    const linha = i => [m[i], m[4 + i], m[8 + i], m[12 + i]];
-    const r3 = linha(3), planos = [];
-    for (let i = 0; i < 3; i++) { const ri = linha(i);
-      planos.push(r3.map((v, j) => v + ri[j]));
-      planos.push(r3.map((v, j) => v - ri[j])); }
-    return planos.map(p => { const l = Math.hypot(p[0], p[1], p[2]) || 1;
-      return [p[0] / l, p[1] / l, p[2] / l, p[3] / l]; });
+    // Mesmos 6 planos de sempre, escritos no array reusado: zero
+    // alocacao por frame (o consumidor le dentro do proprio frame).
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 4; j++) {
+        planosReuso[i * 2][j] = m[12 + j] + m[i + 4 * j];
+        planosReuso[i * 2 + 1][j] = m[12 + j] - m[i + 4 * j];
+      }
+    }
+    for (const p of planosReuso) {
+      const l = Math.hypot(p[0], p[1], p[2]) || 1;
+      p[0] /= l; p[1] /= l; p[2] /= l; p[3] /= l;
+    }
+    return planosReuso;
   }
   function esferaVisivel(planos, x, y, z, r) {
     for (const p of planos)
       if (p[0] * x + p[1] * y + p[2] * z + p[3] < -r) return false;
     return true;
   }
+  let tintaCache = null; // hora pausada + tom estavel = mesma tinta
   function frame(now) {
     requestAnimationFrame(frame);
     S.recorte = estadoTransicaoRecorte(S.dist, S.centerX, S.centerZ); // frente 1: t/veu do frame
@@ -4376,17 +4392,23 @@ function initGL(note) {
     moveCamera(now);
     atualizarSomAdaptativo(now);
     atualizarInstrumentos();
-    const dpr = Math.min(devicePixelRatio || 1, QUAL[S.qualidade].dpr);
+    const qual = QUAL[S.qualidade]; // 1 lookup/frame, nao ~20
+    const dpr = Math.min(devicePixelRatio || 1, qual.dpr);
     const cw = Math.floor(innerWidth * dpr), ch = Math.floor(innerHeight * dpr);
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     gl.viewport(0, 0, canvas.width, canvas.height);
-    const usePost = QUAL[S.qualidade].pos && ensureFbo(canvas.width, canvas.height);
+    const usePost = qual.pos && ensureFbo(canvas.width, canvas.height);
     if (usePost) gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.enable(gl.DEPTH_TEST);
     const gGrade = usePost ? 0 : 1; // grade uma vez so: cena (Baixo) ou pos
     const tom = tomUmido(S.centerX, S.centerZ); // tom quente-umido segue o centro (fatia de Kuralis)
-    const tinta = tintaDia(S.hora, tom); // dia-noite fase 1: um parametro p/ tudo
-    const luz = QUAL[S.qualidade].luz * tinta.feixe, tempoSeg = now / 1000; // feixe morre a noite
+    // Cache da tinta: ciclo pausado (padrao 14h) e tom quase igual nao
+    // realocam objeto+arrays todo frame; setTinta ja cacheava o upload.
+    if (!tintaCache || tintaCache.hora !== S.hora ||
+        Math.abs(tintaCache.tom - tom) > 0.002)
+      tintaCache = tintaDia(S.hora, tom); // dia-noite fase 1: um parametro p/ tudo
+    const tinta = tintaCache;
+    const luz = qual.luz * tinta.feixe, tempoSeg = now / 1000; // feixe morre a noite
     gl.clearColor(tinta.horizonte[0], tinta.horizonte[1], tinta.horizonte[2], 1); // = base do corHorizonte
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const m = mat4(canvas.width / canvas.height);
@@ -4403,10 +4425,10 @@ function initGL(note) {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, detailTex);
     gl.uniform1i(terrainU.detail, 1);
     gl.uniform1f(terrainU.time, now / 1000);
-    gl.uniform1f(terrainU.vento, QUAL[S.qualidade].vento); // vivo: queda automática acalma o mar sem reload
+    gl.uniform1f(terrainU.vento, qual.vento); // vivo: queda automática acalma o mar sem reload
     gl.uniform3fv(terrainU.camPos, S.camPos); setTinta(terrainU, tinta); gl.uniform1f(terrainU.grade, gGrade); gl.uniform2f(terrainU.nevoaFaixa, faixa[0], faixa[1]);
     gl.uniform1f(terrainU.luz, luz); gl.uniform1f(terrainU.tempo, tempoSeg);
-    gl.uniform1f(terrainU.terreno, QUAL[S.qualidade].terreno); // vivo: queda automatica contem o detalhe
+    gl.uniform1f(terrainU.terreno, qual.terreno); // vivo: queda automatica contem o detalhe
     gl.uniform2f(terrainU.recorte, S.recorte.t, S.recorte.veu); gl.uniform2f(terrainU.ancora, ANCORA_RECORTE.wx, ANCORA_RECORTE.wz);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
@@ -4414,7 +4436,7 @@ function initGL(note) {
     gl.vertexAttribDivisor(1, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, mbo); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(2, 0);
-    if (S.dist < QUAL[S.qualidade].patchDist) {
+    if (S.dist < qual.patchDist) {
       updatePatch(tamanhoPatch(S.dist));
       gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
@@ -4437,7 +4459,7 @@ function initGL(note) {
     gl.uniform1f(treeU.alpha, 1);
     gl.uniform3fv(treeU.camPos, S.camPos); setTinta(treeU, tinta); gl.uniform1f(treeU.grade, gGrade); gl.uniform2f(treeU.nevoaFaixa, faixa[0], faixa[1]);
     gl.uniform1f(treeU.luz, luz); gl.uniform1f(treeU.tempo, tempoSeg);
-    gl.uniform1f(treeU.modo, 1); gl.uniform1f(treeU.vento, QUAL[S.qualidade].vento);
+    gl.uniform1f(treeU.modo, 1); gl.uniform1f(treeU.vento, qual.vento);
     gl.uniform2f(treeU.recorte, S.recorte.t, S.recorte.veu); gl.uniform2f(treeU.ancora, ANCORA_RECORTE.wx, ANCORA_RECORTE.wz);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
     gl.uniform1i(treeU.atlas, 2); gl.uniform1f(treeU.atlasTexel, atlasTexel);
@@ -4445,7 +4467,7 @@ function initGL(note) {
     gl.vertexAttribDivisor(0, 0);
     gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2);
     gl.vertexAttribDivisor(1, 1); gl.vertexAttribDivisor(2, 1);
-    const qLod = QUAL[S.qualidade];
+    const qLod = qual;
     gl.uniform4f(treeU.lod, qLod.lodPerto, qLod.lodLonge, qLod.lodPiso, qLod.lodSome);
     gl.uniform1f(treeU.lodTipo, 0); // arvore: fracao por celula na CPU
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, treeIbo);
@@ -4468,7 +4490,7 @@ function initGL(note) {
       gl.bindBuffer(gl.ARRAY_BUFFER, birdVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, birdInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, birdColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, birdGeo.length / 3, Math.min(BIRDS, QUAL[S.qualidade].passaros));
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, birdGeo.length / 3, Math.min(BIRDS, qual.passaros));
     }
     gl.useProgram(casaProg);
     gl.uniformMatrix4fv(casaU.mvp,false,m);
@@ -4494,7 +4516,7 @@ function initGL(note) {
       esferaVisivel(planos, cx, 4, cz, 58));
     if (vilaPerto) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, casaIbo);
-      gl.drawElementsInstanced(gl.TRIANGLES,casaIdx.length,gl.UNSIGNED_SHORT,0,Math.min(QUAL[S.qualidade].casas,casaTotal));
+      gl.drawElementsInstanced(gl.TRIANGLES,casaIdx.length,gl.UNSIGNED_SHORT,0,Math.min(qual.casas,casaTotal));
     }
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4); gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
@@ -4529,7 +4551,7 @@ function initGL(note) {
       gl.uniform1f(treeU.lodTipo, 2); // nuvem: hash por cluster
       gl.bindBuffer(gl.ARRAY_BUFFER, cloudInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, cloudColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-      gl.drawElementsInstanced(gl.TRIANGLES, blobIdx.length, gl.UNSIGNED_SHORT, 0, Math.min(CLOUDS, QUAL[S.qualidade].nuvens));
+      gl.drawElementsInstanced(gl.TRIANGLES, blobIdx.length, gl.UNSIGNED_SHORT, 0, Math.min(CLOUDS, qual.nuvens));
     }
     if (esferaVisivel(planos, plumaCentro[0], plumaCentro[1], plumaCentro[2], 55)) {
       gl.uniform1f(treeU.lodTipo, 3); // pluma: marco com piso proprio (lodPluma)
@@ -4537,7 +4559,7 @@ function initGL(note) {
       gl.uniform1f(treeU.alpha, 0.45);
       gl.bindBuffer(gl.ARRAY_BUFFER, plumeInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, plumeColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-      gl.drawElementsInstanced(gl.TRIANGLES, blobIdx.length, gl.UNSIGNED_SHORT, 0, QUAL[S.qualidade].pluma);
+      gl.drawElementsInstanced(gl.TRIANGLES, blobIdx.length, gl.UNSIGNED_SHORT, 0, qual.pluma);
     }
     gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
     desenharRecorte(canvas.width / canvas.height, gGrade, tinta, tempoSeg); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
@@ -4692,8 +4714,10 @@ ligarBotao('avatar', alternarAvatar);
 ligarBotao('acao', interagirAvatar);
 const joyEl = document.getElementById('joystick');
 if (joyEl) {
+  let joyRect = null; // medido 1x por gesto, nao a cada pointermove
+  addEventListener('resize', () => { joyRect = null; });
   const setJoy = e => {
-    const r = joyEl.getBoundingClientRect();
+    const r = joyRect || (joyRect = joyEl.getBoundingClientRect());
     const dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
     const dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
     const mag = Math.hypot(dx, dy);
@@ -4731,7 +4755,7 @@ if (joyEl) {
       S.joyPointerId = S.joyReserva.id;
       const reserva = S.joyReserva; S.joyReserva = null;
       setJoy(reserva);
-    } else { S.joyPointerId = null; S.joy = null; }
+    } else { S.joyPointerId = null; S.joy = null; joyRect = null; }
   };
   joyEl.addEventListener('pointerup', endJoy);
   joyEl.addEventListener('pointercancel', endJoy);

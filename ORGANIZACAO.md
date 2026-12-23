@@ -1737,3 +1737,10 @@ autor no Moto G52.
   dispara o avatar junto) e o clique devolve o foco ao jogo (Espaço
   seguinte não re-dispara o último botão). `.sem-hud` agora oculta
   também qualidade, joystick e a coluna inteira.
+- **Menos alocação/DOM por frame no Baixo (imagem idêntica):**
+  streaming do recorte fechado não realoca objeto nem filtra slots
+  todo frame, tinta do dia é cacheada com hora pausada/tom estável
+  (~15 arrays/frame a menos no padrão 14h), planos do frustum e
+  chave do HUD são reusados, retângulo do joystick é medido 1× por
+  gesto e `QUAL[nível]` é lido 1× por frame. Sem promessa de FPS:
+  é tirar trabalho de JS/GC do caminho quente, prova no G52.
