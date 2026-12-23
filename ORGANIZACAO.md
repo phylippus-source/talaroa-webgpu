@@ -754,3 +754,32 @@ intactos; `world.js` não foi tocado.
   cedo demais em mata fechada — números de ajuste são teto 2,5 e
   decaimento 4,5 (`decairVelocidade`), folgas de `pisoComBorda`/
   `pisoCopaArvore` e curva 1,35 de `respostaJoystick`, em `main.js`.
+
+## Casas: orçamento do G52 fechado antes de construir (23/12/2026)
+
+Plano das casas aprovado por Phylippus em 23/12/2026 (tipologia por
+bioma, orçamento, kit modular, escala/rua, Escala do Tempo). Auditoria
+medida no código antes de qualquer geometria nova:
+
+- **Mesh atual: 98 tri / 294 vértices por casa**, um draw instanciado.
+  Varanda e silo são exclusivos pelo hash mas os dois pagam vértice em
+  toda casa (~31% colapsa num ponto): colapso poupa raster, nunca
+  vértice. Casa é ~1% do custo de vértice das árvores; o gargalo dela
+  é fragmento com a câmera colada na vila, não triângulo.
+- **Teto fechado: mesh ≤ 180 tri (540 vértices)**, um mesh só pros 3
+  níveis (queda automática não reconstrói geometria, quem manda é o
+  Baixo). Distribuição: tipologia ≤ +36 (morph/atlas custam 0, variante
+  geométrica exclusiva paga em 100% das instâncias), kit ≤ +20, rua
+  ≤ +26, época +0. Passar do teto só trocando instância × tri constante.
+- **Instâncias com as vilas novas: 40/90/148** (Baixo/Médio/Alto),
+  interleave ponderado no spawn p/ toda vila aparecer em todo nível —
+  prefixo puro deixaria vila nova invisível fora do Alto.
+- **Detalhe colapsa no Baixo:** `aMod` fracionário 0,5 marca detalhe
+  (postes de canto, vigas do beiral — 20 tri) e o uniform `uQual`
+  colapsa no Baixo, fica no Médio/Alto. Fundação, paredes, telhado,
+  porta, janelas frontais e silhueta da tipologia nunca somem; silo não
+  colapsa inteiro (marco vertical da vila).
+- **Culling de CPU por centro de vila:** todos os centros além de
+  2.400 da câmera pula o draw inteiro — único culling que zera custo;
+  o early-out no shader (lodSome × 1,6) quase nunca dispara e fica como
+  proteção. Sem LOD de fração p/ casa: sumir casa individual lê como bug.

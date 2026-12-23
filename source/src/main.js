@@ -1622,7 +1622,7 @@ function initGL(note) {
   const casaProg = prog(`#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec3 nor;
   layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2; layout(location=5) in float aMod;
-  uniform mat4 mvp; uniform vec3 uCamPos; uniform vec4 uLod; uniform float uEpoca;
+  uniform mat4 mvp; uniform vec3 uCamPos; uniform vec4 uLod; uniform float uEpoca; uniform float uQual;
   out vec2 vuv; out vec3 vnor; out vec3 vpos; out float vtom; out float vnovo;
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
@@ -1633,16 +1633,23 @@ function initGL(note) {
     }
     float hash=inst2.w;
     float obra=clamp((uEpoca-hash*0.55)/0.45,0.0,1.0); // progressoCasa
+    // aMod: parte inteira = modulo, fracao 0,5 = detalhe (postes/vigas):
+    // orcamento do G52 (frente 5 das casas) — detalhe colapsa no Baixo
+    // (uQual 0), fica no Medio/Alto. Colapso poupa raster, nao vertice:
+    // quem manda no tamanho do mesh e o teto de 180 tri (ORGANIZACAO.md).
+    float modulo=floor(aMod+0.001);
+    float detalhe=step(0.4,fract(aMod))*step(uQual,0.5);
     float g; vec3 ancora;
-    if (aMod<0.5)      { g=smoothstep(0.00,0.25,obra); ancora=vec3(0.0,0.0,0.0); }
-    else if (aMod<1.5) { g=smoothstep(0.22,0.58,obra); ancora=vec3(0.0,0.7,0.0); }
-    else if (aMod<2.5) { g=smoothstep(0.55,0.82,obra); ancora=vec3(0.0,2.7,0.0); }
+    if (modulo<0.5)      { g=smoothstep(0.00,0.25,obra); ancora=vec3(0.0,0.0,0.0); }
+    else if (modulo<1.5) { g=smoothstep(0.22,0.58,obra); ancora=vec3(0.0,0.7,0.0); }
+    else if (modulo<2.5) { g=smoothstep(0.55,0.82,obra); ancora=vec3(0.0,2.7,0.0); }
     else { // anexo: varanda (3) ou silo (4), variante pelo hash (varianteAnexo)
       float v=fract(hash*13.73+0.37);
-      float quer = aMod<3.5 ? step(v,0.4199) : step(0.42,v)*step(v,0.5799);
+      float quer = modulo<3.5 ? step(v,0.4199) : step(0.42,v)*step(v,0.5799);
       g=smoothstep(0.80,1.00,obra)*quer;
-      ancora=vec3(aMod<3.5?3.4:4.35,0.0,0.0);
+      ancora=vec3(modulo<3.5?3.4:4.35,0.0,0.0);
     }
+    g*=1.0-detalhe;
     vec3 q=ancora+(pos-ancora)*g; // g=0 colapsa no ancora: modulo ausente
     vec3 p=q*inst2.x;
     float impCasa = smoothstep(uLod.x, uLod.y, distCasa);
@@ -1668,7 +1675,7 @@ function initGL(note) {
     camPos: gl.getUniformLocation(casaProg,'uCamPos'), solDir: gl.getUniformLocation(casaProg,'uSolDir'),
     grade: gl.getUniformLocation(casaProg,'uGrade'), lod: gl.getUniformLocation(casaProg,'uLod'), nevoaFaixa: gl.getUniformLocation(casaProg,'uNevoaFaixa'),
     luz: gl.getUniformLocation(casaProg,'uLuz'), tempo: gl.getUniformLocation(casaProg,'uTempo'), tom: gl.getUniformLocation(casaProg,'uTom'),
-    epoca: gl.getUniformLocation(casaProg,'uEpoca') };
+    epoca: gl.getUniformLocation(casaProg,'uEpoca'), qual: gl.getUniformLocation(casaProg,'uQual') };
   const TILE = { madeira:[0,0.5], pedra:[0.5,0.5], palha:[0,0] };
   const casaPos=[], casaUv=[], casaNor=[], casaMod=[];
   function casaFace(pts, tile, sub, modulo) {
@@ -1703,12 +1710,12 @@ function initGL(note) {
   for (const sx of [-1,1]) for (const sz of [-1,1]) {
     const x=sx*2.8, z=sz*2.3, xf=x+sx*0.15, zf=z+sz*0.15;
     const faceZ=[[x-0.15,0.7,zf],[x+0.15,0.7,zf],[x+0.15,2.88,zf],[x-0.15,2.88,zf]];
-    casaFace(sz>0?faceZ:faceZ.reverse(),'madeira',[0.4,0,0.6,1],1);
+    casaFace(sz>0?faceZ:faceZ.reverse(),'madeira',[0.4,0,0.6,1],1.5); // detalhe: some no Baixo
     const faceX=[[xf,0.7,z-0.15],[xf,0.7,z+0.15],[xf,2.88,z+0.15],[xf,2.88,z-0.15]];
-    casaFace(sx>0?faceX.reverse():faceX,'madeira',[0.4,0,0.6,1],1);
+    casaFace(sx>0?faceX.reverse():faceX,'madeira',[0.4,0,0.6,1],1.5);
   }
-  casaFace([[-2.95,2.62,2.42],[2.95,2.62,2.42],[2.95,2.9,2.42],[-2.95,2.9,2.42]],'madeira',[0,0.42,1,0.58],1);
-  casaFace([[2.95,2.62,-2.42],[-2.95,2.62,-2.42],[-2.95,2.9,-2.42],[2.95,2.9,-2.42]],'madeira',[0,0.42,1,0.58],1);
+  casaFace([[-2.95,2.62,2.42],[2.95,2.62,2.42],[2.95,2.9,2.42],[-2.95,2.9,2.42]],'madeira',[0,0.42,1,0.58],1.5);
+  casaFace([[2.95,2.62,-2.42],[-2.95,2.62,-2.42],[-2.95,2.9,-2.42],[2.95,2.9,-2.42]],'madeira',[0,0.42,1,0.58],1.5);
   casaFace([[-0.55,0.7,2.33],[0.55,0.7,2.33],[0.55,2.2,2.33],[-0.55,2.2,2.33]],'madeira',[0.06,0.04,0.30,0.96],1);
   for (const sx of [-1,1])
     casaFace([[sx*1.7-0.42,1.5,2.33],[sx*1.7+0.42,1.5,2.33],[sx*1.7+0.42,2.3,2.33],[sx*1.7-0.42,2.3,2.33]],
@@ -2134,7 +2141,13 @@ function initGL(note) {
     gl.bindBuffer(gl.ARRAY_BUFFER,casaInst2Buf); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4,4,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(4,1);
     gl.bindBuffer(gl.ARRAY_BUFFER,casaModbo); gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5,1,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(5,0);
     gl.uniform1f(casaU.epoca,S.epoca); // epoca global da construcao (item 4/5)
-    gl.drawArraysInstanced(gl.TRIANGLES,0,casaPos.length/3,Math.min(QUAL[S.qualidade].casas,casaTotal));
+    gl.uniform1f(casaU.qual,QORDEM[S.qualidade]); // detalhe da casa colapsa no Baixo (orcamento G52)
+    // Culling de CPU por centro de vila: unico que zera o custo das casas
+    // (early-out no shader so poupa raster). Raro de disparar — casa e
+    // barata — mas vista do outro lado da ilha nao paga vertice a toa.
+    const vilaPerto = centrosVila.some(([cx,cz]) => Math.hypot(cx-S.camPos[0],cz-S.camPos[2]) < 2400);
+    if (vilaPerto)
+      gl.drawArraysInstanced(gl.TRIANGLES,0,casaPos.length/3,Math.min(QUAL[S.qualidade].casas,casaTotal));
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4); gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     if (usePost) {
