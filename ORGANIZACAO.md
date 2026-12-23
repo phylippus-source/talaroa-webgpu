@@ -1589,3 +1589,58 @@ fardo → galpão a sudeste → Enter entrega. Risco sem verificação
 visual: raio de interação apertado/largo, galpão difícil de achar
 sem marcador 3D (objetivo dá distância; bússola aponta o porto, não
 o galpão) — ajuste é número/texto, não redesenho.
+
+## Conserto do dirigível — leitura, pouso em terra e decolagem óbvia (23/12/2026)
+
+Validação do autor no Moto G52: dirigível lia como peixe/baleia verde
+flutuando na água, sem gôndola, pousado no mar e "grudado" (sem
+mecanismo aparente p/ andar). Causas achadas no código, não no olho:
+
+- **Gôndola enterrada**: `altMin 60 m × ALT_TO_Y = 0,72 Y` contra
+  escala-símbolo ~8–10 — gôndola e carga nasciam ~7 Y **embaixo** da
+  água/terreno; só o envelope meio submerso aparecia. Centro do
+  símbolo agora sobe `escala×0,98` (quilha local −0,95 pousa no deck).
+- **Âncoras no mar**: centros de vila de Mandlav/Suralis e âncoras
+  provisórias de Vantapo (mar) / Vespera (montanha 1.700 m) caíam
+  fora de terra firme no heightmap atual. `ajustarPortosTerra()` roda
+  após o `generateWorld` e desliza cada porto p/ o ponto de terra
+  firme mais próximo (alt 10–420 m, anel de 7 km cercado de terra,
+  declive baixo, raio ≤70 km) — ponto de pouso, não posição fina de
+  cânone; se o heightmap mudar no editor, reajusta no próximo load.
+  Dirigível estacionado (inclusive posição salva) segue a plataforma.
+- **Grudado**: pousado, joystick/WASD era ignorado (só ↑ decolava) e
+  toque curto no ↑ re-pousava na hora (baixo+devagar+perto do porto).
+  Agora empurrar o joystick decola (com subida automática até ~140 m
+  sem comandar descer), pouso só com intenção (descer comandado ou
+  queda real, nunca nos 2 s pós-decolagem sem descer) e o objetivo do
+  HUD diz o que apertar em cada estado — inclusive câmera livre, onde
+  o joystick move a câmera e não pilota. Botão do dirigível pulsa sem
+  pilotar; ↑/↓/caixa acendem pilotando.
+
+### Contrato visual/orçamento
+
+- Malha nova no mesmo programa/draw: envelope menor com faixas **em
+  anel** (listra longitudinal lia como peixe), lemes em cruz creme com
+  ponta verde, gôndola-barco larga e baixa (casco, quilha, borda de
+  latão, proa), cabine creme com faixa de vidro e teto verde,
+  tirantes grossos, braços laterais com hélice e cubo de latão, carga
+  ocre com cintas no convés traseiro (visível de cima, some sem
+  carga). ~408 tri, 1 draw.
+- Plataforma por porto (deck octogonal em terra, anel de latão,
+  mastro com bandeira verde, caixas do Estado): ~148 tri/porto, **1
+  draw extra total**, some a dist >650 e no recorte pleno. Sem custo
+  de fragmento novo; FPS do Baixo não paga a leitura.
+- Bateria 26 → 27: teste novo só do bug real (fluxo pousado →
+  joystick decola e sai do lugar → toque no subir não re-pousa →
+  descer pousa), na física pura real.
+
+### Onde testar / risco
+
+Abrir o link: dirigível pousado **na plataforma em terra** em
+Mandlav, gôndola/cabine visíveis; botão do dirigível (pulsando) →
+botão caixa pega a carga (caixa ocre aparece no convés) → empurrar o
+joystick decola e anda; ↑ sobe mais, ↓ devagar perto de Suralis
+pousa na plataforma de lá. Risco sem verificação visual: plataforma
+em encosta pode flutuar/enterrar na borda (deck plano, saia+pernas
+cobrem ~5 Y), Vantapo pousa ~64 km da âncora provisória (terra firme
+mais próxima), pulso do botão pode distrair — tudo número/texto.

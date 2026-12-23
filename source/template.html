@@ -52,6 +52,11 @@
     #avatar[aria-pressed="true"] { background:var(--latao); color:#1b2a33; }
     #acao { display:none; left:calc(132px + env(safe-area-inset-left)); bottom:calc(14px + env(safe-area-inset-bottom)); }
     .avatar-ativo #acao { display:block; }
+    /* Affordance do avatar (23/12): sem pilotar, o botao do dirigivel
+       pulsa chamando o toque; pilotando, subir/descer/caixa acendem. */
+    @keyframes pulsoAvatar { 0%,100% { box-shadow:0 0 0 3px var(--mar),0 0 0 4px var(--latao2),0 6px 18px rgba(0,0,0,.35); } 50% { box-shadow:0 0 0 3px var(--mar),0 0 0 7px var(--latao),0 0 18px rgba(217,179,106,.8); } }
+    body:not(.avatar-ativo) #avatar { animation:pulsoAvatar 1.6s ease-in-out infinite; }
+    .avatar-ativo #up, .avatar-ativo #down, .avatar-ativo #acao { border-color:#ffd27f; color:#ffd27f; }
     .sem-hud #hud, .sem-hud #sites, .sem-hud #bussola, .sem-hud #medidor { display:none; }
     @media (min-height:700px) { #medidor { display:block; } }
     @media (pointer:fine) { #joystick,#up,#down,#flash { display:none; } #som { left:calc(14px + env(safe-area-inset-left)); bottom:calc(14px + env(safe-area-inset-bottom)); } #hora { left:calc(14px + env(safe-area-inset-left)); bottom:calc(70px + env(safe-area-inset-bottom)); } #avatar { left:calc(14px + env(safe-area-inset-left)); bottom:calc(126px + env(safe-area-inset-bottom)); } #acao { left:calc(70px + env(safe-area-inset-left)); bottom:calc(14px + env(safe-area-inset-bottom)); } #teclas { display:block; } }

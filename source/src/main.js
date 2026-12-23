@@ -339,12 +339,19 @@ function passoDirigivel(a, entrada, dt) {
   const massa = AVATAR.massaBaseKg + Math.max(0, a.cargaKg || 0);
   const fatorMassa = AVATAR.massaBaseKg / massa;
   a.massaKg = massa;
-  if (a.pousado && !(entrada.subir > 0)) {
+  // Decolagem obvia no toque (conserto 23/12): pousado, empurrar o
+  // joystick/WASD decola igual ao botao subir — antes o comando
+  // horizontal era ignorado pousado e o dirigivel parecia grudado.
+  const querVoar = entrada.subir > 0 || (mag > 0.35 && !(entrada.descer > 0));
+  if (a.pousado && !querVoar) {
     a.vx *= Math.exp(-3 * d); a.vz *= Math.exp(-3 * d);
-    a.vAlt = 0; a.altM = AVATAR.altMinM;
+    a.vAlt = 0; a.altM = AVATAR.altMinM; a.tempoVoo = 0;
     a.rolagem = (a.rolagem || 0) * Math.exp(-3 * d);
   } else {
-    a.pousado = false;
+    if (a.pousado) { // impulso inicial: sai do chao ja subindo
+      a.vAlt = Math.max(a.vAlt || 0, 16); a.tempoVoo = 0;
+    }
+    a.pousado = false; a.tempoVoo = (a.tempoVoo || 0) + d;
     // Giro do nariz p/ o comando, com inercia de massa/carga.
     let alinhamento = 0;
     if (mag > 0.01) {
@@ -369,8 +376,12 @@ function passoDirigivel(a, entrada, dt) {
     const az = hz * (empuxo - arrF) + hx * arrL;
     a.vx += ax * d; a.vz += az * d;
     // Vertical: sustentacao comandada contra arrasto e peso da carga.
-    const alvoVAlt = clamp((entrada.subir || 0) - (entrada.descer || 0), -1, 1)
+    // Empurrando p/ voar sem comandar descer, sobe sozinho ate ~140 m
+    // (piso de cruzeiro): decolar no joystick nao paira raspando o deck.
+    let alvoVAlt = clamp((entrada.subir || 0) - (entrada.descer || 0), -1, 1)
       * AVATAR.subidaMS * (0.55 + 0.45 * fatorMassa);
+    if (mag > 0.35 && !(entrada.descer > 0) && a.altM < 140)
+      alvoVAlt = Math.max(alvoVAlt, 22 * (0.55 + 0.45 * fatorMassa));
     a.vAlt += ((alvoVAlt - a.vAlt) * 1.8
       - AVATAR.arrastoVertical * a.vAlt * Math.abs(a.vAlt)) * d;
     a.altM = clamp(a.altM + a.vAlt * d, AVATAR.altMinM, AVATAR.altMaxM);
@@ -392,10 +403,16 @@ function passoDirigivel(a, entrada, dt) {
   a.wz = clamp(a.wz + a.vz * d, -520, 520);
   const porto = portoProximo(a.wx, a.wz);
   const vel = Math.hypot(a.vx, a.vz);
+  // Pouso so com intencao (conserto 23/12): descer comandado ou queda
+  // de verdade, e nunca nos 2 s apos decolar sem descer — antes um
+  // toque curto no subir re-pousava na hora (baixo+devagar+perto do
+  // porto) e o avatar parecia preso no lugar.
+  const querPousar = entrada.descer > 0 || a.vAlt < -3;
   if (!a.pousado && porto.distKm <= AVATAR.raioPousoKm &&
       a.altM <= AVATAR.altPousoM && vel <= AVATAR.velPousoKmS &&
-      !(entrada.subir > 0)) {
-    a.pousado = true; a.altM = AVATAR.altMinM; a.vAlt = 0;
+      querPousar && !(entrada.subir > 0) &&
+      (entrada.descer > 0 || (a.tempoVoo || 0) > 2)) {
+    a.pousado = true; a.altM = AVATAR.altMinM; a.vAlt = 0; a.tempoVoo = 0;
   }
   a.portoPerto = porto.indice; a.distPortoKm = porto.distKm;
   return a;
@@ -963,17 +980,37 @@ function textoObjetivo() {
     return '◆ A pé em Kuralis · ponto do Estado na praça a ' +
       Math.round(dPraca) + ' m' + vel;
   }
+  // Conserto 23/12: o objetivo diz o que apertar AGORA em cada estado
+  // (camera livre nao pilota: joystick move a camera, nao o dirigivel).
+  if (!a.ativo)
+    return '◆ Toque no botão do dirigível (coluna esquerda) p/ pilotar · ' +
+      (a.cargaKg > 0
+        ? PORTOS[a.origem].nome + ' → ' + PORTOS[a.destino].nome +
+          ' · ' + a.cargaKg + ' kg a bordo'
+        : 'carga do Estado em ' + PORTOS[a.origem].nome);
+  const voo = ' · alt ' + Math.round(a.altM) + ' m · ' +
+    Math.hypot(a.vx, a.vz).toFixed(1).replace('.', ',') + ' km/s';
   if (a.cargaKg > 0) {
     const d = distPortoKm(a, a.destino);
-    return a.pousado && a.portoPerto === a.destino
-      ? '◆ Pousado em ' + PORTOS[a.destino].nome + ' · entregue a carga'
-      : '◆ ' + PORTOS[a.origem].nome + ' → ' + PORTOS[a.destino].nome +
-        ' · ' + fmtKm(d) + ' · ' + a.cargaKg + ' kg';
+    if (a.pousado && a.portoPerto === a.destino)
+      return '◆ Pousado em ' + PORTOS[a.destino].nome +
+        ' · botão caixa (ou Enter) entrega a carga';
+    if (a.pousado)
+      return '◆ Carga a bordo (' + a.cargaKg + ' kg) · empurre o ' +
+        'joystick ou segure ↑ p/ decolar rumo a ' + PORTOS[a.destino].nome;
+    return '◆ ' + PORTOS[a.origem].nome + ' → ' + PORTOS[a.destino].nome +
+      ' · ' + fmtKm(d) + ' · ' + a.cargaKg + ' kg' + voo +
+      ' · ↓ devagar perto do porto pousa';
   }
   const d = distPortoKm(a, a.origem);
-  return a.pousado && a.portoPerto === a.origem
-    ? '◆ Carga do Estado em ' + PORTOS[a.origem].nome + ' · pegue a carga'
-    : '◆ Carga do Estado em ' + PORTOS[a.origem].nome + ' · ' + fmtKm(d);
+  if (a.pousado && a.portoPerto === a.origem)
+    return '◆ Pousado em ' + PORTOS[a.origem].nome +
+      ' · botão caixa (ou Enter) pega a carga do Estado';
+  if (a.pousado)
+    return '◆ Pousado em ' + PORTOS[a.portoPerto].nome +
+      ' · empurre o joystick ou segure ↑ p/ decolar';
+  return '◆ Carga do Estado em ' + PORTOS[a.origem].nome + ' · ' +
+    fmtKm(d) + voo + ' · ↓ devagar perto do porto pousa';
 }
 function atualizarObjetivo() {
   if (!objetivoEl) return;
@@ -998,12 +1035,12 @@ function alternarAvatar() {
       S.centerX = a.wx; S.centerZ = a.wz;
       if (S.ready) { S.distTarget = 110; S.targetY = null; }
       hudMsg.textContent = a.pousado
-        ? 'Dirigível pousado em ' + PORTOS[a.portoPerto].nome +
-          ' — Q/botão subir decola, WASD/joystick voa · G sai'
-        : 'Dirigível — WASD/joystick voa com deriva, Q/E sobe/desce · G sai';
+        ? 'Você pilota o dirigível pousado em ' + PORTOS[a.portoPerto].nome +
+          ' — empurre o joystick ou segure ↑ p/ decolar · botão caixa pega/entrega'
+        : 'Você pilota o dirigível — joystick/WASD voa com deriva, ↑/↓ sobe/desce';
     }
   } else {
-    hudMsg.textContent = 'Câmera exploradora livre · G volta ao avatar';
+    hudMsg.textContent = 'Câmera livre (joystick move a câmera) · botão do dirigível volta a pilotar';
   }
   atualizarObjetivo();
 }
@@ -1037,7 +1074,7 @@ function interagirAvatar() {
     return;
   }
   if (!a.pousado) {
-    hudMsg.textContent = 'Pouse num porto-porta p/ pegar ou entregar a carga';
+    hudMsg.textContent = 'Voando: ↓ devagar perto de um porto-porta pousa p/ pegar/entregar';
     return;
   }
   if (a.cargaKg <= 0 && a.portoPerto === a.origem) {
@@ -1045,7 +1082,8 @@ function interagirAvatar() {
     a.cargaNome = nome; a.cargaKg = kg;
     a.destino = (a.origem + 1) % PORTOS.length;
     hudMsg.textContent = 'Carga a bordo: ' + nome + ' (' + kg +
-      ' kg) — destino ' + PORTOS[a.destino].nome + ' · Q decola';
+      ' kg) — destino ' + PORTOS[a.destino].nome +
+      ' · empurre o joystick ou segure ↑ p/ decolar';
   } else if (a.cargaKg > 0 && a.portoPerto === a.destino) {
     const porto = PORTOS[a.destino].nome;
     a.entregas++; a.cargaKg = 0; a.cargaNome = '';
@@ -1101,6 +1139,53 @@ function salvarEntrega() {
     }
   }
 })();
+
+// Ancora de pouso em terra firme (conserto 23/12): os centros de vila
+// de Mandlav/Suralis e as ancoras provisorias de Vantapo/Vespera caem
+// no mar (ou na montanha, Vespera) no heightmap atual — o dirigivel
+// pousava sobre a agua. Apos o generateWorld, cada porto desliza p/ o
+// ponto de terra firme mais proximo (alt 10..420 m, cercado de terra
+// num anel de 7 km, declive baixo); sem terra no raio, fica onde esta.
+// Nao muda posicao fina de canone: e o ponto de pouso, nao a cidade —
+// e se o heightmap mudar no editor, a ancora se reajusta sozinha.
+function ajustarPortosTerra() {
+  const a = S.avatar;
+  const pertoAntes = portoProximo(a.wx, a.wz).indice;
+  for (const p of PORTOS) {
+    let melhor = null;
+    for (let r = 0; r <= 70; r += 2) {
+      const nAng = r === 0 ? 1 : 24;
+      for (let k = 0; k < nAng; k++) {
+        const t = k / nAng * Math.PI * 2;
+        const x = p.wx + Math.cos(t) * r, z = p.wz + Math.sin(t) * r;
+        const alt = sampleTMap(x, z).alt;
+        if (alt < 10 || alt > 420) continue;
+        let cercado = true;
+        for (let j = 0; j < 8 && cercado; j++) {
+          const u = j / 8 * Math.PI * 2;
+          if (sampleTMap(x + Math.cos(u) * 7, z + Math.sin(u) * 7).alt < 2)
+            cercado = false;
+        }
+        if (!cercado) continue;
+        const declive = Math.max(
+          Math.abs(sampleTMap(x + 4, z).alt - sampleTMap(x - 4, z).alt),
+          Math.abs(sampleTMap(x, z + 4).alt - sampleTMap(x, z - 4).alt)) / 8;
+        const nota = r + Math.abs(alt - 60) * 0.03 + declive * 0.5;
+        if (!melhor || nota < melhor.nota) melhor = { nota, x, z };
+      }
+      if (melhor && r > melhor.nota + 14) break; // anel ja passou do otimo
+    }
+    if (melhor) { p.wx = melhor.x; p.wz = melhor.z; }
+  }
+  if (a.pousado) { // estacionado segue a plataforma do porto dele
+    a.wx = PORTOS[pertoAntes].wx; a.wz = PORTOS[pertoAntes].wz;
+    a.portoPerto = pertoAntes; a.distPortoKm = 0;
+  } else {
+    const perto = portoProximo(a.wx, a.wz);
+    a.portoPerto = perto.indice; a.distPortoKm = perto.distKm;
+  }
+  atualizarObjetivo();
+}
 
 // Som adaptativo (frente 1 do som, 23/12/2026): 5 camadas sintetizadas
 // sobre UM buffer de ruido marrom compartilhado (sem asset externo) —
@@ -3716,11 +3801,16 @@ function initGL(note) {
   const VERDE_AV = [0.16,0.42,0.20], CREME_AV = [0.92,0.85,0.66],
     MADEIRA_AV = [0.42,0.30,0.19], ESCURO_AV = [0.16,0.13,0.10],
     LATAO_AV = [0.85,0.66,0.35];
+  const VIDRO_AV = [0.10,0.23,0.28], OCRE_AV = [0.78,0.52,0.20];
   const malhaDirigivel = malhaAvatar((face, caixa) => {
-    // Envelope em aneis ao longo de x (nariz +x), faixas verde/creme.
-    const aneis = [[-1.0,0.02],[-0.82,0.20],[-0.45,0.32],[0,0.36],
-      [0.45,0.32],[0.78,0.22],[1.0,0.03]];
-    const SEG = 10;
+    // Conserto 23/12 (leitura no G52: "peixe/baleia verde"): envelope
+    // menor e com faixas EM ANEL (listra longitudinal lia como peixe),
+    // gondola grande e baixa com cabine de vidro, tirantes grossos,
+    // helices laterais e carga no conves traseiro — silhueta Besiege
+    // legivel de cima e de lado. ~408 tri, mesmo 1 draw de sempre.
+    const aneis = [[-1.0,0.02],[-0.84,0.17],[-0.5,0.27],[0,0.30],
+      [0.5,0.27],[0.82,0.19],[1.0,0.03]];
+    const SEG = 8;
     for (let r = 0; r < aneis.length - 1; r++)
       for (let k = 0; k < SEG; k++) {
         const a0 = k / SEG * Math.PI * 2, a1 = (k + 1) / SEG * Math.PI * 2;
@@ -3729,16 +3819,68 @@ function initGL(note) {
               [x0,Math.cos(a1)*r0,Math.sin(a1)*r0],
               [x1,Math.cos(a1)*r1,Math.sin(a1)*r1],
               [x1,Math.cos(a0)*r1,Math.sin(a0)*r1]],
-          k % 2 ? VERDE_AV : CREME_AV);
+          r % 2 ? CREME_AV : VERDE_AV);
       }
-    caixa(0.05,-0.52,0, 0.72,0.20,0.30, MADEIRA_AV); // gondola
-    caixa(0.05,-0.40,0, 0.78,0.05,0.36, LATAO_AV); // borda da gondola
-    for (const sx of [-0.25,0.35]) for (const sz of [-0.13,0.13])
-      caixa(sx,-0.36,sz, 0.035,0.28,0.035, ESCURO_AV); // tirantes
-    caixa(-0.92,0.18,0, 0.34,0.42,0.045, VERDE_AV); // leme vertical
-    caixa(-0.92,0,0, 0.34,0.045,0.62, VERDE_AV); // leme horizontal
-    caixa(0.05,-0.78,0, 0.46,0.30,0.34, [0.72,0.60,0.34], 1); // carga do Estado
-    caixa(0.05,-0.78,0, 0.50,0.07,0.38, MADEIRA_AV, 1);
+    // Lemes em cruz creme com ponta verde (cauda de dirigivel, nao peixe).
+    caixa(-0.88,0.16,0, 0.42,0.52,0.05, CREME_AV);
+    caixa(-0.88,0.40,0, 0.42,0.10,0.06, VERDE_AV);
+    caixa(-0.88,0,0, 0.42,0.05,0.72, CREME_AV);
+    caixa(-0.88,0,0.33, 0.42,0.06,0.10, VERDE_AV);
+    caixa(-0.88,0,-0.33, 0.42,0.06,0.10, VERDE_AV);
+    // Gondola-barco: casco largo, quilha escura, borda de latao, proa.
+    caixa(0.02,-0.72,0, 1.16,0.30,0.56, MADEIRA_AV);
+    caixa(0.02,-0.90,0, 0.92,0.10,0.40, ESCURO_AV); // quilha (fundo -0,95)
+    caixa(0.02,-0.55,0, 1.22,0.07,0.62, LATAO_AV); // borda do conves
+    caixa(0.66,-0.72,0, 0.16,0.24,0.40, MADEIRA_AV); // proa em degrau
+    // Cabine na frente: corpo creme, faixa de vidro, teto verde.
+    caixa(0.34,-0.365,0, 0.42,0.30,0.46, CREME_AV);
+    caixa(0.34,-0.32,0, 0.44,0.12,0.48, VIDRO_AV);
+    caixa(0.34,-0.20,0, 0.48,0.05,0.52, VERDE_AV);
+    // Tirantes grossos ligando gondola ao envelope.
+    for (const sx of [-0.45,0.55]) for (const sz of [-0.20,0.20])
+      caixa(sx,-0.42,sz, 0.06,0.34,0.06, ESCURO_AV);
+    // Bracos laterais com helice (pa vertical + cubo de latao).
+    for (const sz of [-0.56,0.56]) {
+      caixa(-0.18,-0.62,sz * 0.72, 0.08,0.06,0.30, ESCURO_AV);
+      caixa(-0.24,-0.62,sz, 0.03,0.52,0.09, MADEIRA_AV);
+      caixa(-0.20,-0.62,sz, 0.10,0.10,0.10, LATAO_AV);
+    }
+    // Carga do Estado no conves traseiro (parte 1: some sem carga):
+    // caixa ocre larga com cintas escuras e tampa — visivel de cima.
+    caixa(-0.34,-0.385,0, 0.52,0.26,0.58, OCRE_AV, 1);
+    caixa(-0.46,-0.385,0, 0.07,0.28,0.60, ESCURO_AV, 1);
+    caixa(-0.22,-0.385,0, 0.07,0.28,0.60, ESCURO_AV, 1);
+    caixa(-0.34,-0.24,0, 0.56,0.05,0.62, MADEIRA_AV, 1);
+  });
+  // Plataformas de pouso dos portos-porta (conserto 23/12): deck
+  // octogonal em terra firme com anel de latao, mastro de amarracao
+  // com bandeira verde e caixas do Estado ao lado. Coordenadas de
+  // mundo assadas apos o ajustarPortosTerra (initGL roda depois);
+  // 1 draw extra so, ~150 tri/porto, some longe e no recorte pleno.
+  const malhaPortos = malhaAvatar((face, caixa) => {
+    for (const p of PORTOS) {
+      const gy = groundHeight(p.wx, p.wz), topo = gy + 0.9, fundo = gy - 1.6;
+      const R = 8.5, pt = (r, k, y) => {
+        const t = k / 8 * Math.PI * 2 + Math.PI / 8;
+        return [p.wx + Math.cos(t) * r, y, p.wz + Math.sin(t) * r];
+      };
+      for (let k = 0; k < 8; k++) {
+        face([[p.wx, topo, p.wz], pt(R, k + 1, topo), pt(R, k, topo)],
+          [0.55,0.48,0.38]); // deck
+        face([pt(R, k, topo), pt(R, k + 1, topo),
+              pt(R, k + 1, fundo), pt(R, k, fundo)], MADEIRA_AV); // saia
+        face([pt(6.2, k, topo + 0.06), pt(6.2, k + 1, topo + 0.06),
+              pt(7.0, k + 1, topo + 0.06), pt(7.0, k, topo + 0.06)],
+          LATAO_AV); // anel de pouso
+      }
+      for (const sx of [-4.2,4.2]) for (const sz of [-4.2,4.2])
+        caixa(p.wx + sx, gy - 1.2, p.wz + sz, 0.7,4.4,0.7, ESCURO_AV);
+      caixa(p.wx + 6.0, gy + 4.5, p.wz + 6.0, 0.5,9,0.5, ESCURO_AV); // mastro
+      caixa(p.wx + 6.0, gy + 8.2, p.wz + 6.0, 3.4,0.35,0.35, MADEIRA_AV);
+      caixa(p.wx + 7.2, gy + 7.6, p.wz + 6.0, 2.2,1.1,0.12, VERDE_AV); // bandeira
+      caixa(p.wx - 6.0, gy + 1.6, p.wz + 5.0, 2.6,1.8,2.6, OCRE_AV); // caixas
+      caixa(p.wx - 6.0, gy + 3.1, p.wz + 5.0, 1.9,1.2,1.9, MADEIRA_AV);
+    }
   });
   const malhaPersonagem = malhaAvatar((face, caixa) => {
     // Personagem 1:1 (~1,75 m), frente +x, carga empilhada nas costas
@@ -3781,12 +3923,23 @@ function initGL(note) {
     gl.drawArrays(gl.TRIANGLES, 0, malha.verts);
     gl.disableVertexAttribArray(3);
   }
+  function desenharPortos(mvp, gGrade, tinta) {
+    if (S.recorte && S.recorte.t > 0.85) return; // recorte pleno: a pe
+    if (S.dist > 650) return; // longe demais p/ ler: zero custo
+    // Malha ja em coordenadas de mundo: rumo PI/2 = identidade no gira.
+    desenharAvatar(malhaPortos, mvp, [0, 0, 0], Math.PI / 2, 1, 0, 0, 0,
+      gGrade, tinta);
+  }
   function desenharDirigivel(mvp, gGrade, tinta, tempo) {
     const a = S.avatar;
     if (S.recorte && S.recorte.t > 0.85) return; // recorte pleno: a pe
-    const y = groundHeight(a.wx, a.wz) + a.altM * ALT_TO_Y +
+    const escala = clamp(S.dist * 0.075, 2.4, 16);
+    // Conserto 23/12: altMin*ALT_TO_Y = 0,72 Y contra escala-simbolo
+    // ~8 enterrava gondola/carga ~7 Y sob a agua/terra (so o envelope
+    // meio submerso aparecia: "baleia"). O centro sobe escala*0,98 p/
+    // a quilha (local -0,95) pousar no deck da plataforma (+0,9 Y).
+    const y = groundHeight(a.wx, a.wz) + a.altM * ALT_TO_Y + escala * 0.98 +
       Math.sin(tempo * 0.7) * 0.06 * (a.pousado ? 0.3 : 1);
-    const escala = clamp(S.dist * 0.09, 2.5, 24);
     desenharAvatar(malhaDirigivel, mvp, [a.wx, y, a.wz], a.rumo, escala,
       a.rolagem || 0,
       clamp(a.vAlt * 0.0022, -0.14, 0.14) + (a.arfagemCarga || 0),
@@ -3968,7 +4121,10 @@ function initGL(note) {
         descer: (S.keys['e'] || S.joyDown) ? 1 : 0 }, dt);
       if (S.avatar.pousado && !estavaPousado)
         hudMsg.textContent = 'Pousado em ' + PORTOS[S.avatar.portoPerto].nome +
-          ' · Enter/botão de ação pega ou entrega a carga';
+          ' · botão caixa (ou Enter) pega ou entrega a carga';
+      else if (!S.avatar.pousado && estavaPousado)
+        hudMsg.textContent = 'Decolou — joystick/WASD voa, ↑ sobe, ' +
+          '↓ desce e pousa devagar perto do porto';
       S.centerX = S.avatar.wx; S.centerZ = S.avatar.wz;
       dx = 0; dz = 0; // centro ja seguiu o avatar; substeps nao andam
     }
@@ -4226,6 +4382,7 @@ function initGL(note) {
       gl.drawArraysInstanced(gl.TRIANGLES,0,casaPos.length/3,Math.min(QUAL[S.qualidade].casas,casaTotal));
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4); gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
+    desenharPortos(m, gGrade, tinta); // plataformas de pouso em terra
     desenharDirigivel(m, gGrade, tinta, tempoSeg); // avatar: simbolo no mapa
     desenharRecorte(canvas.width / canvas.height, gGrade, tinta, tempoSeg); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
     if (usePost) {
@@ -4247,6 +4404,7 @@ async function init() {
   await new Promise(r => setTimeout(r, 30));
   if (typeof loadHeightmap === 'function') await loadHeightmap();
   generateWorld();
+  ajustarPortosTerra(); // plataforma em terra antes de desenhar/pousar
   initGL('Talaroa 3D');
 }
 
