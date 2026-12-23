@@ -1917,6 +1917,25 @@ function initGL(note) {
     return mix(uHorizonte, vec3(1.00,0.85,0.62) * uSolTinta,
       sol * mix(0.50, 0.75, uTom) * uSolForca);
   }`;
+  // Luz hemisférica local (auditoria Gemini C1-3): sol quente x sombra
+  // azulada do ceu + bounce do chao, reusando uniforms da tinta (zero
+  // uniform novo). Substitui o ambiente cinza neutro (0,50+0,62*diff)
+  // que achatava rua/casa/mata no mesmo valor as 14h. Numeros do
+  // auditor: parede em sombra ~[0,29,0,40,0,48], face ao sol ~1,0
+  // quente; noite preserva leitura azul (ceu escuro + luar + piso).
+  const GLSL_LUZ_LOCAL = `
+  vec3 iluminarHemisferio(vec3 albedo, vec3 n){
+    float ndl = max(dot(n, uSolDir), 0.0) * uSolForca;
+    float ndlLua = max(dot(n, -uSolDir), 0.0) * 0.28 * uNoite;
+    float hemi = n.y * 0.5 + 0.5;
+    vec3 ceuFill = mix(uCeuBaixo, uCeuAlto, hemi) * 0.56;
+    vec3 bounce = mix(vec3(0.28, 0.24, 0.16), vec3(0.20, 0.26, 0.14), uTom)
+      * (1.0 - hemi) * uSolForca * 0.55;
+    vec3 sol = vec3(1.10, 0.96, 0.78) * uSolTinta * ndl * 1.05;
+    vec3 luar = vec3(0.68, 0.78, 0.96) * ndlLua;
+    vec3 baseNoite = uAmbiente * 0.22 * uNoite;
+    return albedo * (ceuFill + bounce + sol + luar + baseNoite);
+  }`;
   const GLSL_NEVOA = `${GLSL_HORIZONTE}
   uniform vec3 uCamPos; uniform vec2 uNevoaFaixa;
   uniform float uLuz; uniform float uTempo;
@@ -3182,7 +3201,13 @@ function initGL(note) {
     float borda=1.0-smoothstep(0.35,1.0,min(dCel.x,dCel.y));
     col=mix(col,vec3(0.10,0.52,0.44),borda*0.16
       *(1.0-smoothstep(420.0,760.0,distCam)));
-    col*=uAmbiente; // tinta global, igual ao mapa
+    // Modulacao solar do chao (auditoria Gemini C1-3): altura do sol e
+    // tint quente acendem o chao no crepusculo em vez de so a nevoa
+    // mudar. uAmbiente fica: sem ele a formula do auditor dava
+    // ~[0,69,0,76,0,84] a meia-noite (chao aceso); com ele, noite
+    // segue [0,16,0,20,0,30] e as 14h o fator e ~[1,14,1,05,0,94].
+    col*=uAmbiente*mix(0.84,1.08,smoothstep(0.0,0.85,uSolDir.y))
+      *mix(vec3(0.82,0.90,1.0),vec3(1.06,0.98,0.88)*uSolTinta,uSolForca);
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.92;
@@ -3335,13 +3360,10 @@ function initGL(note) {
   precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in vec3 vtom; in float vnovo;
   in vec3 vjanela;
   uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
-  ${GLSL_HORIZONTE}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
+  ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
   void main(){
     vec3 n=normalize(vnor);
-    float diff=max(dot(n,uSolDir),0.0)*uSolForca
-      +max(dot(n,-uSolDir),0.0)*0.30*uNoite;
-    vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
-    col*=uAmbiente;
+    vec3 col=iluminarHemisferio(texture(uAtlas,vuv).rgb*vtom*(1.0+0.10*vnovo),n);
     float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*smoothstep(0.45,0.43,vjanela.x)
       *smoothstep(0.795,0.815,vjanela.y)*smoothstep(0.955,0.935,vjanela.y);
     col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92);
@@ -3379,12 +3401,10 @@ function initGL(note) {
   }`, `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vlocal; in vec3 vpos;
   uniform float uGrade; out vec4 o;
-  ${GLSL_HORIZONTE}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
+  ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
   void main(){
     vec3 n=normalize(vnor);
-    float diff=max(dot(n,uSolDir),0.0)*uSolForca
-      +max(dot(n,-uSolDir),0.0)*0.30*uNoite;
-    o=saidaLocal(vcol*(0.48+0.64*diff)*uAmbiente,vpos);
+    o=saidaLocal(iluminarHemisferio(vcol,n),vpos);
     if(o.a<0.004) discard;
     if(uGrade>0.5) o.rgb=grade(o.rgb);
   }`);
@@ -3909,14 +3929,12 @@ function initGL(note) {
   }`, `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vlocal;
   uniform float uGrade; out vec4 o;
-  ${GLSL_HORIZONTE}${GLSL_GRADE}
+  ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}
   void main(){
     vec3 n=normalize(vnor);
-    float diff=max(dot(n,uSolDir),0.0)*uSolForca
-      +max(dot(n,-uSolDir),0.0)*0.30*uNoite;
     float veio=0.92+0.08*sin(vlocal.x*46.0+vlocal.y*23.0+vlocal.z*31.0);
     float tabua=0.94+0.06*step(0.5,fract(vlocal.y*7.0+vlocal.x*2.0));
-    vec3 col=vcol*veio*tabua*(0.52+0.60*diff)*uAmbiente;
+    vec3 col=iluminarHemisferio(vcol*veio*tabua,n);
     o=vec4(col,1.0);
     if(uGrade>0.5) o.rgb=grade(o.rgb);
   }`);

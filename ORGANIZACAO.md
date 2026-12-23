@@ -1771,3 +1771,30 @@ autor no Moto G52.
   inteira e o mapa/contagens deste documento foram reconciliados
   com o código atual (arquivos do editor/heightmap, ~4.840 linhas de
   `main.js`, 28 testes, `index.html` ~241 KB).
+
+## Auditoria externa Gemini Helium — C0+C1 executados (23/12/2026)
+
+Auditor externo (leitura estática, sem harness — lição do Claude
+Sonnet 5.6 no Free, que queimou a janela depurando Chrome headless).
+Quatro achados verificados contra o código e executados, um commit
+cada, sem verificação visual (olho do Phylippus no G52 aprova):
+
+- **Casas 1:1 invisíveis (C1-1):** `desenharConteudoLocal` chamava
+  `drawArraysInstanced` com count 504 (`casaPos`) sobre buffers
+  deduplicados de 346 vértices, sem `casaIbo` — leitura fora do
+  buffer, draw descartado. Agora `drawElementsInstanced` com
+  `casaIdx`, igual à casa-símbolo.
+- **Oitava fantasma no Baixo (C1-2a):** `QUAL.baixo.terreno=0,7`
+  passava o teste `uTerreno>0,65` do `terrainProg`: todo pixel de
+  terra do G52 pagava noise extra + `pow` de gelo fora da neve.
+  Limiar 0,75 nos dois testes + gate `vmat.z>0,01` no gelo.
+- **Overdraw do recorte (C1-2b):** em t=1 o mapa-mundo inteiro
+  (~155k tri) renderizava atrás do chão opaco, com BLEND ligado em
+  alfa 1. Recorte pleno (t>=0,99 e distLocalM<=180) pula o mapa,
+  céu desenha depois do recorte (z=1 LEQUAL), BLEND desliga com
+  alfa>=0,999 e `updatePatch` usa `bufferSubData`.
+- **Luz hemisférica (C1-3):** `GLSL_LUZ_LOCAL` em casaLocal/prop/
+  avatar reusando uniforms da tinta — sol quente × sombra azulada
+  do céu + bounce do chão, no lugar do ambiente cinza neutro;
+  chão do recorte ganha modulação solar (com `uAmbiente` mantido:
+  a fórmula crua do auditor acendia o chão à meia-noite).
