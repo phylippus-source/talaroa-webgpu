@@ -575,8 +575,10 @@ function irParaVista(i) {
 function ajustarEpoca(delta) {
   S.epocaAnim = false;
   S.epoca = clamp(S.epoca + delta, 0, 1);
+  const era = S.epoca < 0.3 ? 'palafita' : S.epoca < 0.6 ? 'madeira'
+    : S.epoca < 0.85 ? 'alvenaria hexagonal' : 'era Tupã';
   hudMsg.textContent = 'Época da vila: ' + Math.round(S.epoca * 100) +
-    '% · ,/. ajusta · T constrói do zero';
+    '% · ' + era + ' · ,/. ajusta · T constrói do zero';
 }
 function pintarBotoesQualidade() {
   document.querySelectorAll('#qualidade button').forEach(b =>
@@ -1684,9 +1686,10 @@ function initGL(note) {
       ancora=vec3(modulo<3.5?3.4:modulo<4.5?4.35:4.6,0.0,0.0);
     }
     g*=1.0-detalhe;
-    // Palafita (tipo 4): fundacao solida some, postes+laje (aMod 0,25)
-    // aparecem; nos outros tipos os postes colapsam.
-    float palafita=step(3.5,tipo);
+    // Palafita: tipo 4 sempre; na Escala do Tempo toda casa comeca
+    // palafita e assenta no chao quando a epoca passa do limiar do hash
+    // (palafita -> madeira -> alvenaria hexagonal -> era Tupa).
+    float palafita=max(step(3.5,tipo), step(uEpoca,0.22+hash*0.20));
     if (modulo<0.5) g*= fract(aMod)>0.1 ? palafita : 1.0-palafita;
     vec3 q=ancora+(pos-ancora)*g; // g=0 colapsa no ancora: modulo ausente
     // Morph da tipologia: escala XZ + altura por faixa (MORPH_CASA).
@@ -1694,6 +1697,7 @@ function initGL(note) {
       tipo<2.5?vec3(1.25,1.15,0.50):tipo<3.5?vec3(0.92,0.85,1.50):vec3(0.95,0.90,2.29);
     vec3 alturas = tipo<0.5?vec3(1.0,1.0,1.0):tipo<1.5?vec3(0.85,0.62,0.94):
       tipo<2.5?vec3(0.80,0.70,1.08):tipo<3.5?vec3(1.15,1.20,0.96):vec3(0.95,1.10,1.10);
+    morph.z=mix(morph.z,2.29,palafita*step(tipo,3.5));
     float yF=0.7*morph.z, yP=yF+2.0*alturas.x;
     float faixaY = q.y<0.7?morph.z:q.y<2.7?alturas.x:alturas.y;
     q.y = q.y<0.7 ? q.y*morph.z : q.y<2.7 ? yF+(q.y-0.7)*alturas.x
@@ -1707,16 +1711,26 @@ function initGL(note) {
     vnor=vec3(nLoc.x*c+nLoc.z*sn, nLoc.y, -nLoc.x*sn+nLoc.z*c);
     vuv=uv;
     float telha=step(0.25,fract(inst2.y));
+    // Escala do Tempo no material: cedo tudo palha; alvenaria hexagonal
+    // (epoca>0,6) telha na maioria e parede de pedra numa parte; era
+    // Tupa (epoca>0,85) entra zinco claro numa parte das casas.
+    if(uEpoca<0.30) telha=0.0;
+    if(uEpoca>0.60&&fract(hash*3.71+0.07)>0.40) telha=1.0;
     if(uv.y<0.5) vuv.x+=telha*0.5; // palha -> telha
+    if(uEpoca>0.60&&modulo>0.5&&modulo<1.5&&uv.y>=0.5&&uv.x<0.5
+       &&fract(hash*5.13+0.29)>0.45) vuv.x+=0.5; // parede vira alvenaria
     // Material por tipo sem atlas novo: Centralis parede de pedra,
     // Marciano deck de madeira (remap de quadrante do atlas).
     if(tipo>0.5&&tipo<1.5&&modulo>0.5&&modulo<1.5&&uv.y>=0.5&&uv.x<0.5) vuv.x+=0.5;
     if(tipo>3.5&&modulo>2.5&&modulo<3.5&&uv.y>=0.5&&uv.x>=0.5) vuv.x-=0.5;
     vec3 tint = tipo<0.5?vec3(1.05,0.98,0.88):tipo<1.5?vec3(1.08,1.00,0.82):
       tipo<2.5?vec3(1.12,1.05,0.90):tipo<3.5?vec3(0.96,1.00,1.02):vec3(0.88,0.92,0.95);
-    // Zinco: parte das coberturas de telha vira chapa cinza-azulada.
+    // Zinco: parte das coberturas de telha vira chapa cinza-azulada;
+    // na era Tupa o zinco clareia e o tint esfria numa parte das casas.
     if((modulo>1.5&&modulo<2.5||modulo>2.5&&modulo<3.5)&&telha>0.5&&fract(hash*7.31+0.13)>0.72)
       tint*=vec3(0.72,0.80,0.92);
+    if(uEpoca<0.30) tint*=vec3(0.92,0.85,0.75); // madeira escura de palafita
+    if(uEpoca>0.85&&fract(hash*9.17+0.41)>0.55) tint*=vec3(0.95,1.02,1.08);
     vtom=tint*inst2.z; vpos=p;
     vnovo=(1.0-smoothstep(0.97,1.0,obra))*step(0.5,aMod); // madeira nova, mais clara
     gl_Position=mvp*vec4(p,1.0);

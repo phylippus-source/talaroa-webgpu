@@ -828,3 +828,15 @@ leitura urbana p/ câmera a distância 12. Risco: lote gira/escala com a
 instância, então hexágonos vizinhos não tessellam perfeito — lê como
 quarteirão orgânico, não grade; em encosta o anel plano pode enterrar
 um lado.
+
+## Casas frente 4: Escala do Tempo nas casas (23/12/2026)
+
+Época global (`T` constrói em ~10 s, `,/.` ajusta, `?epoca=` fixa) agora
+lê como história da vila, +0 tri: **palafita** (época <0,3: toda casa
+suspensa em postes, palha, madeira escura; assenta no chão por limiar
+do hash) → **madeira** (0,3–0,6, tipologia por bioma) → **alvenaria
+hexagonal** (>0,6: telha na maioria, parede de pedra numa parte) →
+**era Tupã** (>0,85: zinco claro e tint frio numa parte). HUD nomeia a
+era ao ajustar. Padrão época 1 mistura alvenaria/Tupã sobre a tipologia.
+Risco: transição palafita→chão é degrau por casa (limiar do hash), não
+morph contínuo; slider por sítio continua sendo a Escala do Tempo cheia.
