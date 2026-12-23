@@ -605,8 +605,15 @@ function tintaDia(hora, tom) {
   const baseHorizonte = [0.70 + 0.03 * tom, 0.84 + 0.02 * tom, 0.92 - 0.02 * tom];
   const baseZenite = [0.12 + 0.03 * tom, 0.37 + 0.07 * tom, 0.79 - 0.02 * tom];
   const solForca = clamp(solY * 2.6 + 0.30, 0, 1);
+  const lacunaEixoLen = Math.hypot(solDir[0], solDir[2]) || 1;
   return {
-    solDir, tom, solForca,
+    solDir, tom, solForca, hora,
+    // Eixo/projecao da lacunaCopa precomputados: normalize e divisao por
+    // solDir.y saiam por fragmento; projecao grampeada onde o feixe ja
+    // e zero (|solY|<0,03) p/ nunca subir Infinity como uniform.
+    lacunaEixo: [solDir[0] / lacunaEixoLen, solDir[2] / lacunaEixoLen],
+    lacunaProj: [solDir[0] / (Math.abs(solY) < 0.02 ? (solY < 0 ? -0.02 : 0.02) : solY),
+                 solDir[2] / (Math.abs(solY) < 0.02 ? (solY < 0 ? -0.02 : 0.02) : solY)],
     ambiente: mistura([1, 1, 1], [0.92, 0.70, 0.55], [0.16, 0.20, 0.30]),
     horizonte: mistura(baseHorizonte, [0.98, 0.55, 0.34], [0.05, 0.08, 0.15]),
     zenite: mistura(baseZenite, [0.30, 0.34, 0.62], [0.02, 0.035, 0.08]),
@@ -881,14 +888,23 @@ document.addEventListener('visibilitychange', () => {
 const hudEl = id => document.getElementById(id);
 const rosaEl = hudEl('rosa'), pinoAltEl = hudEl('medidorPino'), pinoJoyEl = hudEl('joyPino');
 const objSetaEl = hudEl('objSeta');
-let hudChave = '';
+let hudChave = null, hudBotoesSites = null, hudVistaAtiva = -2;
 function atualizarInstrumentos() {
   const jx = S.joy ? S.joy.x : 0, jy = S.joy ? S.joy.y : 0;
   const alvoPorto = PORTOS[S.avatar.cargaKg > 0 ? S.avatar.destino : S.avatar.origem];
-  const chave = [S.yaw, S.pitch, S.dist, S.centerX, S.centerZ, jx, jy, S.vistaAtiva,
-    S.avatar.wx, S.avatar.wz, alvoPorto.wx, alvoPorto.wz].map(v => v.toFixed(2)).join();
-  if (chave === hudChave) return;
-  hudChave = chave;
+  // Chave numerica comparada campo a campo (sem array/toFixed/join por
+  // frame) e botoes das vistas em cache: querySelectorAll + 8
+  // setAttribute por frame enquanto a camera anda era trabalho de DOM
+  // no caminho quente; agora so escreve quando a vista ativa muda.
+  const c = hudChave;
+  if (c && Math.abs(c[0]-S.yaw)<0.005 && Math.abs(c[1]-S.pitch)<0.005 &&
+      Math.abs(c[2]-S.dist)<0.005 && Math.abs(c[3]-S.centerX)<0.005 &&
+      Math.abs(c[4]-S.centerZ)<0.005 && Math.abs(c[5]-jx)<0.005 &&
+      Math.abs(c[6]-jy)<0.005 && c[7]===S.vistaAtiva &&
+      Math.abs(c[8]-S.avatar.wx)<0.005 && Math.abs(c[9]-S.avatar.wz)<0.005 &&
+      Math.abs(c[10]-alvoPorto.wx)<0.005 && Math.abs(c[11]-alvoPorto.wz)<0.005) return;
+  hudChave = [S.yaw, S.pitch, S.dist, S.centerX, S.centerZ, jx, jy, S.vistaAtiva,
+    S.avatar.wx, S.avatar.wz, alvoPorto.wx, alvoPorto.wz];
   if (rosaEl) rosaEl.setAttribute('transform', 'rotate(' + (S.yaw * 180 / Math.PI) + ')');
   if (objSetaEl) {
     // Seta do objetivo na bussola: rumo ao porto-alvo relativo ao
@@ -903,8 +919,13 @@ function atualizarInstrumentos() {
   if (pinoAltEl) pinoAltEl.style.bottom = (100 * fracaoMedidor(S.dist)) + '%';
   if (pinoJoyEl) pinoJoyEl.style.transform = 'translate(' + (jx * 32) + 'px,' + (jy * 32) + 'px)';
   const ativa = indiceVistaAtiva(S.centerX, S.centerZ, S.vistaAtiva);
-  document.querySelectorAll('#sites button').forEach((b, i) =>
-    b.setAttribute('aria-pressed', i === ativa ? 'true' : 'false'));
+  if (ativa !== hudVistaAtiva) {
+    hudVistaAtiva = ativa;
+    if (!hudBotoesSites || !hudBotoesSites.length)
+      hudBotoesSites = document.querySelectorAll('#sites button');
+    hudBotoesSites.forEach((b, i) =>
+      b.setAttribute('aria-pressed', i === ativa ? 'true' : 'false'));
+  }
 }
 // Voa pra vista i de VISTAS_FOCO (tecla ou ícone). Centro/yaw/pitch saltam
 // (como o centro já saltava); dist suaviza pelo distTarget. Antes do
@@ -1198,7 +1219,7 @@ function ajustarPortosTerra() {
 // zero e suspende o contexto; religar retoma os mesmos nos.
 let somCamadas = null, somUltimoUpdate = 0, somGeracao = 0;
 function criarSomAdaptativo() {
-  const AC = new (window.AudioContext || window.webkitAudioContext)();
+  const AC = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' }); // ambiente: latencia nao importa, buffer maior = menos CPU
   const len = AC.sampleRate * 3, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
   let last = 0;
   for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; }
@@ -1758,7 +1779,7 @@ const { criarAtlasTexturas, tamanhoAtlasTexturas } = (() => {
 
 function initGL(note) {
   hudMsg.textContent = note;
-  const gl = canvas.getContext('webgl2');
+  const gl = canvas.getContext('webgl2', { alpha: false, stencil: false }); // canvas sempre opaco (ceu cobre tudo): compositor nao mistura a pagina atras
   if (!gl) throw new Error('sem WebGL2 neste navegador');
   // Luz do shade assado (vertice/chao local): fixa na fase 1, sem
   // relight. O sol do ceu/nevoa/agua/casa vem da tinta (tintaDia).
@@ -1774,9 +1795,18 @@ function initGL(note) {
     solTinta: gl.getUniformLocation(p, 'uSolTinta'),
     solForca: gl.getUniformLocation(p, 'uSolForca'),
     noite: gl.getUniformLocation(p, 'uNoite'),
-    janela: gl.getUniformLocation(p, 'uJanela') });
+    janela: gl.getUniformLocation(p, 'uJanela'),
+    lacunaEixo: gl.getUniformLocation(p, 'uLacunaEixo'),
+    lacunaProj: gl.getUniformLocation(p, 'uLacunaProj') });
   function setTinta(U, tinta) {
+    // Uniform persiste no programa: hora/tom iguais ao ultimo envio =
+    // nada a subir (padrao 14h pausado nao paga 12 uploads x 7 programas
+    // por frame; ciclo ligado muda a hora e envia como antes).
+    if (U._tintaHora === tinta.hora && U._tintaTom === tinta.tom) return;
+    U._tintaHora = tinta.hora; U._tintaTom = tinta.tom;
     gl.uniform3fv(U.solDir, tinta.solDir); gl.uniform1f(U.tom, tinta.tom);
+    if (U.lacunaEixo) gl.uniform2fv(U.lacunaEixo, tinta.lacunaEixo);
+    if (U.lacunaProj) gl.uniform2fv(U.lacunaProj, tinta.lacunaProj);
     if (U.ambiente) gl.uniform3fv(U.ambiente, tinta.ambiente);
     if (U.horizonte) gl.uniform3fv(U.horizonte, tinta.horizonte);
     if (U.zenite) gl.uniform3fv(U.zenite, tinta.zenite);
@@ -1819,17 +1849,22 @@ function initGL(note) {
   // mapa apaga na mesma faixa no fragmento dele (apagaMapa, t 0,25-0,60)
   // p/ nao vazar pelo alfa do crossfade atras do chao local.
   uniform vec2 uRecorte; uniform vec2 uAncora;
+  uniform vec2 uLacunaEixo; uniform vec2 uLacunaProj; // precomputados na CPU (tintaDia)
   float fadeSimbolo(vec3 wpos){
-    return uRecorte.x * (1.0 - smoothstep(18.0, 44.0, distance(wpos.xz, uAncora)));
+    // Gate uniforme: fora da troca (t=0, regime normal) nem a distancia
+    // e calculada por fragmento; resultado identico (fator zero).
+    return uRecorte.x > 0.001
+      ? uRecorte.x * (1.0 - smoothstep(18.0, 44.0, distance(wpos.xz, uAncora)))
+      : 0.0;
   }
   // Lacunas da copa: projeta o ponto ao longo do sol ate um plano de
   // copa (y=10) e le faixas onduladas nesse plano — o padrao desliza
   // com a altura na direcao do sol, que e o que faz o feixe inclinar
   // atraves de copa/telhado sem volumetria. Deriva lenta = vento na copa.
   float lacunaCopa(vec3 wpos){
-    vec2 eixo = normalize(uSolDir.xz);
+    vec2 eixo = uLacunaEixo;
     vec2 perp = vec2(-eixo.y, eixo.x);
-    vec2 q = wpos.xz + (10.0 - wpos.y) * (uSolDir.xz / uSolDir.y);
+    vec2 q = wpos.xz + (10.0 - wpos.y) * uLacunaProj;
     float a = dot(q, perp), b = dot(q, eixo);
     float onda = sin(a * 1.55 + sin(b * 0.32 + uTempo * 0.05) * 1.9 + uTempo * 0.03);
     if (uLuz > 0.65) onda = onda * 0.72 + 0.28 * sin(a * 3.35 - b * 0.55 - uTempo * 0.04); // 2a oitava so Medio/Alto
@@ -1846,7 +1881,7 @@ function initGL(note) {
     float f = 1.0 - exp(-dist * dens);
     f *= smoothstep(uNevoaFaixa.x, uNevoaFaixa.y, dist); // faixa = faixaNevoa(S.dist)
     f = min(f, 0.92);
-    float sol = pow(max(dot(dir, uSolDir), 0.0), 6.0);
+    float sd = max(dot(dir, uSolDir), 0.0); float sol = sd * sd * sd; sol *= sol; // pow(x,6) sem SFU
     vec3 cor = corHorizonte(sol);
     cor = mix(cor, uNevoaAlta, smoothstep(18.0, 55.0, wpos.y) * 0.45);
     vec3 saida = mix(col, cor, f);
@@ -1968,7 +2003,7 @@ function initGL(note) {
       vec3 N=normalize(vec3(-slope.x,1.0,-slope.y));
       col*=0.97+0.20*(max(dot(N,uSolDir),0.0)-max(uSolDir.y,0.0)); // face p/ o sol acende (ref = elevacao atual)
       // Fresnel: de cima vê o turquesa do fundo, rasante espelha o céu.
-      float fres=0.03+0.97*pow(1.0-max(dot(N,V),0.0),5.0);
+      float fv=1.0-max(dot(N,V),0.0); float fres=0.03+0.97*fv*fv*fv*fv*fv; // pow(x,5) sem SFU
       vec3 ceu=mix(uCeuBaixo,uCeuAlto,clamp(N.y*0.5,0.0,1.0)); // fresnel espelha o ceu da hora
       col=mix(col,ceu,clamp(fres*0.65,0.0,0.65)*mar);
       // Glitter: especular fechado (faísca) + véu largo (caminho do sol).
@@ -2033,7 +2068,9 @@ function initGL(note) {
     // chao local. Apaga p/ a cor do horizonte perto da ancora conforme t
     // sobe (mesma faixa 18-44 km do fadeSimbolo); longe da ancora e com
     // t baixo o mapa fica intacto.
-    float apagaMapa = smoothstep(0.25, 0.60, uRecorte.x) * (1.0 - smoothstep(18.0, 44.0, distance(vpos.xz, uAncora)));
+    float apagaMapa = uRecorte.x > 0.25
+      ? smoothstep(0.25, 0.60, uRecorte.x) * (1.0 - smoothstep(18.0, 44.0, distance(vpos.xz, uAncora)))
+      : 0.0; // gate uniforme: t baixo nao paga distancia por fragmento
     col = mix(col, corHorizonte(0.2), apagaMapa * 0.96);
     if(uGrade>0.5) col=grade(col);
     float dith=(hash(sp)-0.5)/255.0;
@@ -2097,7 +2134,7 @@ function initGL(note) {
                     :(species>1.5&&species<2.5)?vec3(0.24,0.15,0.09):vec3(0.38,0.24,0.12);
       col=mix(col,corTronco*(0.85+0.30*h1),tronco);
       vtronco=tronco;
-      vuv=vec2(atan(pos.z,pos.x)/6.2831853+0.5, clamp(pos.y/0.55,0.0,1.0));
+      vuv=tronco>0.5?vec2(atan(pos.z,pos.x)/6.2831853+0.5, clamp(pos.y/0.55,0.0,1.0)):vec2(0.0); // atan so no tronco (fs so le vuv nele)
       float peso=pow(clamp(pos.y/1.45,0.0,1.0),2.0);
       float fase=dot(inst.xz,vec2(-0.7071,-0.7071))*0.085-time*1.7;
       float rajada=sin(fase)+(vento>0.99?0.45*sin(fase*2.7+1.3):0.0);
@@ -2154,7 +2191,7 @@ function initGL(note) {
   // o grade unico (ACES) rola o ombro e o pos do Medio/Alto floresce dele.
   const skyProg = prog(`#version 300 es
   layout(location=0) in vec2 p; out vec2 uv;
-  void main(){ uv=p; gl_Position=vec4(p,0.999,1.0); }`,
+  void main(){ uv=p; gl_Position=vec4(p,1.0,1.0); } // fundo exato: frame desenha o ceu apos os opacos (LEQUAL), so onde nada cobriu`,
   `#version 300 es
   precision highp float; in vec2 uv; uniform float uGrade;
   uniform vec3 uFwd; uniform vec3 uRight; uniform vec3 uUp;
@@ -2163,7 +2200,7 @@ function initGL(note) {
   void main(){
     vec3 dir=normalize(uFwd+uRight*(uv.x*uAspect*uTanFov)+uUp*(uv.y*uTanFov));
     float cosSol=dot(dir,uSolDir);
-    vec3 horizonte=corHorizonte(pow(max(cosSol,0.0),6.0));
+    float cs6=max(cosSol,0.0); cs6=cs6*cs6*cs6; vec3 horizonte=corHorizonte(cs6*cs6);
     vec3 col=mix(horizonte,uZenite,pow(clamp(dir.y,0.0,1.0),0.62));
     col=mix(col,horizonte*0.94,1.0-smoothstep(-0.08,0.0,dir.y)); // sob o horizonte casa com o mar enevoado
     col+=vec3(1.0,0.82,0.52)*uSolTinta*uSolForca*(pow(max(cosSol,0.0),10.0)*0.14*mix(0.7,1.15,uTom)
@@ -2295,22 +2332,33 @@ function initGL(note) {
   const oceanCols = new Float32Array([0.08, 0.32, 0.55, 0.08, 0.32, 0.55, 0.08, 0.32, 0.55, 0.08, 0.32, 0.55]);
   const oceanVbo = buffer(oceanVerts), oceanCbo = buffer(oceanCols);
   const oceanMbo = buffer(new Float32Array([0, -50, 0, 0, 0, -50, 0, 0, 0, -50, 0, 0, 0, -50, 0, 0])); // alt<0: material de terra nao liga
-  const cone = [];
+  // Cone bipiramide INDEXADO: mesmos 18 triangulos de sempre, mas 20
+  // vertices unicos em vez de 54 — o vertex shader (atan/sin/hash por
+  // vertice) roda ~1/3 das vezes por instancia via cache pos-transform.
+  // Ordem/winding identicos ao nao-indexado: tronco (base,base,topo),
+  // piramide de cima e de baixo sobre o equador de 0,62.
+  const cone = [], coneIdx = [];
   const seg = 6;
-  for (let i = 0; i < seg; i++) {
-    const a1 = i / seg * Math.PI * 2, a2 = (i + 1) / seg * Math.PI * 2;
-    cone.push(Math.cos(a1) * 0.12, 0, Math.sin(a1) * 0.12, Math.cos(a2) * 0.12, 0, Math.sin(a2) * 0.12, Math.cos(a1) * 0.09, 0.55, Math.sin(a1) * 0.09);
-    cone.push(Math.cos(a1) * 0.62, 0.75, Math.sin(a1) * 0.62, Math.cos(a2) * 0.62, 0.75, Math.sin(a2) * 0.62, 0, 1.45, 0);
-    cone.push(Math.cos(a1) * 0.62, 0.75, Math.sin(a1) * 0.62, Math.cos(a2) * 0.62, 0.75, Math.sin(a2) * 0.62, 0, 0.45, 0);
-  }
+  for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2;
+    cone.push(Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12); }        // 0-5 base tronco
+  for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2;
+    cone.push(Math.cos(a) * 0.09, 0.55, Math.sin(a) * 0.09); }     // 6-11 topo tronco
+  for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2;
+    cone.push(Math.cos(a) * 0.62, 0.75, Math.sin(a) * 0.62); }     // 12-17 equador
+  cone.push(0, 1.45, 0, 0, 0.45, 0);                               // 18 topo, 19 fundo
+  for (let i = 0; i < seg; i++) { const j = (i + 1) % seg;
+    coneIdx.push(i, j, 6 + i, 12 + i, 12 + j, 18, 12 + i, 12 + j, 19); }
   const treeVbo = buffer(new Float32Array(cone));
-  const blob = [];
-  for (let i = 0; i < 20; i++) {
-    const a1 = i / 20 * Math.PI * 2, a2 = (i + 1) / 20 * Math.PI * 2;
-    blob.push(Math.cos(a1), 0, Math.sin(a1), Math.cos(a2), 0, Math.sin(a2), 0, 0.28, 0);
-    blob.push(Math.cos(a2), 0, Math.sin(a2), Math.cos(a1), 0, Math.sin(a1), 0, -0.28, 0);
-  }
+  const treeIbo = buffer(new Uint16Array(coneIdx), gl.ELEMENT_ARRAY_BUFFER);
+  // Blob (nuvem/pluma) indexado idem: 22 vertices unicos em vez de 120.
+  const blob = [], blobIdx = [];
+  for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2;
+    blob.push(Math.cos(a), 0, Math.sin(a)); }
+  blob.push(0, 0.28, 0, 0, -0.28, 0);                              // 20 topo, 21 fundo
+  for (let i = 0; i < 20; i++) { const j = (i + 1) % 20;
+    blobIdx.push(i, j, 20, j, i, 21); }
   const blobVbo = buffer(new Float32Array(blob));
+  const blobIbo = buffer(new Uint16Array(blobIdx), gl.ELEMENT_ARRAY_BUFFER);
   const birdGeo = new Float32Array([
     0, 0, 0.7, -1.6, 0.35, -0.4, -0.15, 0, -0.2,
     0, 0, 0.7, 0.15, 0, -0.2, 1.6, 0.35, -0.4,
@@ -2426,6 +2474,7 @@ function initGL(note) {
     plumeCol.set([0.86, 0.87, 0.88], i * 3); // vapor branco suave
   }
   const plumeInstBuf = buffer(plumeInst), plumeColBuf = buffer(plumeCol);
+  const plumaCentro = [kura.wx + 15, 78, kura.wz]; // esfera r=55 p/ frustum culling
 
   // Casa modular de diorama (item 4/5): kit fundação/estrutura/cobertura/
   // anexo no mesmo mesh instanciado, atlas procedural de sempre. Vila em
@@ -2678,8 +2727,23 @@ function initGL(note) {
     casaFace(sx>0?fx.reverse():fx,'madeira',[0.4,0,0.6,1],0.25);
   }
   casaFace([[-3.2,0.7,-2.7],[-3.2,0.7,2.7],[3.2,0.7,2.7],[3.2,0.7,-2.7]],'madeira',E,0.25);
-  const casaVbo=buffer(new Float32Array(casaPos)), casaUvbo=buffer(new Float32Array(casaUv)),
-        casaNbo=buffer(new Float32Array(casaNor)), casaModbo=buffer(new Float32Array(casaMod));
+  // Casa indexada por dedup EXATO de (pos,uv,nor,mod): mesmos
+  // triangulos/atributos, vertex shader roda nos vertices unicos.
+  const casaIdx=[], casaUnicos=new Map(), cPos=[], cUv=[], cNor=[], cMod=[];
+  for (let i=0;i<casaPos.length/3;i++) {
+    const chave=[casaPos[i*3],casaPos[i*3+1],casaPos[i*3+2],casaUv[i*2],casaUv[i*2+1],
+      casaNor[i*3],casaNor[i*3+1],casaNor[i*3+2],casaMod[i]].join(',');
+    let idx=casaUnicos.get(chave);
+    if (idx===undefined) { idx=cPos.length/3; casaUnicos.set(chave,idx);
+      cPos.push(casaPos[i*3],casaPos[i*3+1],casaPos[i*3+2]);
+      cUv.push(casaUv[i*2],casaUv[i*2+1]);
+      cNor.push(casaNor[i*3],casaNor[i*3+1],casaNor[i*3+2]);
+      cMod.push(casaMod[i]); }
+    casaIdx.push(idx);
+  }
+  const casaVbo=buffer(new Float32Array(cPos)), casaUvbo=buffer(new Float32Array(cUv)),
+        casaNbo=buffer(new Float32Array(cNor)), casaModbo=buffer(new Float32Array(cMod));
+  const casaIbo=buffer(new Uint16Array(casaIdx), gl.ELEMENT_ARRAY_BUFFER);
   const casaInst=[], casaInst2=[], centrosVila=[], casaTipo=[], casaVila=[];
   // Vilas por bioma (frente 1): [cx, cz, meta, raio, declMax, tipo,
   // altMin, altMax, rioMax]. Kuralis/Mandlav primeiro, nas posicoes de
@@ -3930,7 +3994,7 @@ function initGL(note) {
     desenharAvatar(malhaPortos, mvp, [0, 0, 0], Math.PI / 2, 1, 0, 0, 0,
       gGrade, tinta);
   }
-  function desenharDirigivel(mvp, gGrade, tinta, tempo) {
+  function desenharDirigivel(mvp, gGrade, tinta, tempo, planos) {
     const a = S.avatar;
     if (S.recorte && S.recorte.t > 0.85) return; // recorte pleno: a pe
     const escala = clamp(S.dist * 0.075, 2.4, 16);
@@ -3940,6 +4004,7 @@ function initGL(note) {
     // a quilha (local -0,95) pousar no deck da plataforma (+0,9 Y).
     const y = groundHeight(a.wx, a.wz) + a.altM * ALT_TO_Y + escala * 0.98 +
       Math.sin(tempo * 0.7) * 0.06 * (a.pousado ? 0.3 : 1);
+    if (planos && !esferaVisivel(planos, a.wx, y, a.wz, escala * 1.4)) return;
     desenharAvatar(malhaDirigivel, mvp, [a.wx, y, a.wz], a.rumo, escala,
       a.rolagem || 0,
       clamp(a.vAlt * 0.0022, -0.14, 0.14) + (a.arfagemCarga || 0),
@@ -4244,6 +4309,25 @@ function initGL(note) {
     fboW = w; fboH = h;
     return (fboOk = ok);
   }
+  // Frustum culling por esfera (planos do MVP): celula de arvore, pluma,
+  // nuvem, passaro, vila e dirigivel fora da vista nem viram draw call —
+  // antes toda celula com fracao LOD>0 desenhava (em Mandlav a dist 110
+  // eram 48 celulas e 10.249 instancias, 75% atras/fora da tela retrato).
+  // Esfera conservadora: so pula o que esta 100% fora, imagem identica.
+  function planosFrustum(m) {
+    const linha = i => [m[i], m[4 + i], m[8 + i], m[12 + i]];
+    const r3 = linha(3), planos = [];
+    for (let i = 0; i < 3; i++) { const ri = linha(i);
+      planos.push(r3.map((v, j) => v + ri[j]));
+      planos.push(r3.map((v, j) => v - ri[j])); }
+    return planos.map(p => { const l = Math.hypot(p[0], p[1], p[2]) || 1;
+      return [p[0] / l, p[1] / l, p[2] / l, p[3] / l]; });
+  }
+  function esferaVisivel(planos, x, y, z, r) {
+    for (const p of planos)
+      if (p[0] * x + p[1] * y + p[2] * z + p[3] < -r) return false;
+    return true;
+  }
   function frame(now) {
     requestAnimationFrame(frame);
     S.recorte = estadoTransicaoRecorte(S.dist, S.centerX, S.centerZ); // frente 1: t/veu do frame
@@ -4266,17 +4350,14 @@ function initGL(note) {
     gl.clearColor(tinta.horizonte[0], tinta.horizonte[1], tinta.horizonte[2], 1); // = base do corHorizonte
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const m = mat4(canvas.width / canvas.height);
+    const planos = planosFrustum(m);
     const faixa = faixaNevoaRecorte(S.dist, S.recorte, faixaNevoa(S.dist));
-    gl.disable(gl.DEPTH_TEST);
-    gl.useProgram(skyProg);
-    gl.uniform1f(skyU.grade, gGrade);
-    gl.uniform3fv(skyU.fwd, baseCam.fwd); gl.uniform3fv(skyU.right, baseCam.right); gl.uniform3fv(skyU.up, baseCam.up);
-    gl.uniform1f(skyU.aspect, canvas.width / canvas.height);
-    gl.uniform1f(skyU.tanFov, Math.tan(meiaFov(S.dist, canvas.width / canvas.height)));
-    setTinta(skyU, tinta);
-    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.enable(gl.DEPTH_TEST);
+    // Ordem frente->fundo entre opacos (imagem identica, depth decide):
+    // patch, terreno global, oceano, arvores, passaros, casas, dirigivel
+    // e so entao o ceu (z=1, LEQUAL, sem escrever depth) nos pixels que
+    // nada cobriu; transparentes (nuvem/pluma) por cima do ceu. Antes o
+    // ceu + oceano + global eram sombreados em tela cheia sob o patch —
+    // o fragmento pesado do terreno rodava ~2,5x por pixel em Mandlav.
     gl.useProgram(terrainProg);
     gl.uniformMatrix4fv(terrainU.mvp, false, m);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, detailTex);
@@ -4293,15 +4374,6 @@ function initGL(note) {
     gl.vertexAttribDivisor(1, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, mbo); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(2, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, oceanVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, oceanCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, oceanMbo); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, mbo); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
-    gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
     if (S.dist < QUAL[S.qualidade].patchDist) {
       updatePatch(tamanhoPatch(S.dist));
       gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
@@ -4310,6 +4382,15 @@ function initGL(note) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, patchIbo);
       gl.drawElements(gl.TRIANGLES, patchIdx.length, gl.UNSIGNED_INT, 0);
     }
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mbo); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, oceanVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, oceanCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, oceanMbo); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.useProgram(treeProg);
     gl.uniformMatrix4fv(treeU.mvp, false, m);
     gl.uniform1f(treeU.time, now / 1000);
@@ -4327,7 +4408,11 @@ function initGL(note) {
     const qLod = QUAL[S.qualidade];
     gl.uniform4f(treeU.lod, qLod.lodPerto, qLod.lodLonge, qLod.lodPiso, qLod.lodSome);
     gl.uniform1f(treeU.lodTipo, 0); // arvore: fracao por celula na CPU
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, treeIbo);
     for (const cel of celulasArvores) {
+      // Esfera da celula (125x125 km, copas ate ~23 Y): fora do frustum
+      // nem draw call — era o maior custo de vertice da cena do avatar.
+      if (!esferaVisivel(planos, cel.cx, 11, cel.cz, 98)) continue;
       const dCel = Math.hypot(cel.cx - S.camPos[0], S.camPos[1] - 8, cel.cz - S.camPos[2]);
       const fracao = decisaoLod(dCel, S.qualidade).fracao;
       if (fracao <= 0) continue; // culling da celula inteira
@@ -4336,28 +4421,15 @@ function initGL(note) {
       gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, cel.inicio * 16);
       gl.bindBuffer(gl.ARRAY_BUFFER, icolBuf);
       gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, cel.inicio * 12);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, cone.length / 3, n);
+      gl.drawElementsInstanced(gl.TRIANGLES, coneIdx.length, gl.UNSIGNED_SHORT, 0, n);
     }
-    gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, cloudInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, cloudColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-    gl.uniform1f(treeU.modo, 0); gl.uniform1f(treeU.lodTipo, 2); // nuvem: hash por cluster
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(treeU.alpha, 0.38);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, Math.min(CLOUDS, QUAL[S.qualidade].nuvens));
-    gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
-    gl.uniform1f(treeU.lodTipo, 1); // passaro: hash individual
-    gl.bindBuffer(gl.ARRAY_BUFFER, birdVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, birdInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, birdColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, birdGeo.length / 3, Math.min(BIRDS, QUAL[S.qualidade].passaros));
-    gl.uniform1f(treeU.lodTipo, 3); // pluma: marco com piso proprio (lodPluma)
-    { const lp = lodPluma(qLod); gl.uniform4f(treeU.lod, lp.lodPerto, lp.lodLonge, lp.lodPiso, lp.lodSome); }
-    gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, plumeInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, plumeColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(treeU.alpha, 0.45);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, blob.length / 3, QUAL[S.qualidade].pluma);
-    gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
+    gl.uniform1f(treeU.modo, 0); gl.uniform1f(treeU.lodTipo, 1); // passaro: hash individual
+    if (esferaVisivel(planos, 0, 47, 0, 680)) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, birdVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, birdInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, birdColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, birdGeo.length / 3, Math.min(BIRDS, QUAL[S.qualidade].passaros));
+    }
     gl.useProgram(casaProg);
     gl.uniformMatrix4fv(casaU.mvp,false,m);
     gl.uniform3fv(casaU.camPos,S.camPos); setTinta(casaU, tinta); gl.uniform1f(casaU.grade,gGrade); gl.uniform2f(casaU.nevoaFaixa,faixa[0],faixa[1]);
@@ -4377,13 +4449,57 @@ function initGL(note) {
     // Culling de CPU por centro de vila: unico que zera o custo das casas
     // (early-out no shader so poupa raster). Raro de disparar — casa e
     // barata — mas vista do outro lado da ilha nao paga vertice a toa.
-    const vilaPerto = centrosVila.some(([cx,cz]) => Math.hypot(cx-S.camPos[0],cz-S.camPos[2]) < 2400);
-    if (vilaPerto)
-      gl.drawArraysInstanced(gl.TRIANGLES,0,casaPos.length/3,Math.min(QUAL[S.qualidade].casas,casaTotal));
+    const vilaPerto = centrosVila.some(([cx,cz]) =>
+      Math.hypot(cx-S.camPos[0],cz-S.camPos[2]) < 2400 &&
+      esferaVisivel(planos, cx, 4, cz, 58));
+    if (vilaPerto) {
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, casaIbo);
+      gl.drawElementsInstanced(gl.TRIANGLES,casaIdx.length,gl.UNSIGNED_SHORT,0,Math.min(QUAL[S.qualidade].casas,casaTotal));
+    }
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4); gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     desenharPortos(m, gGrade, tinta); // plataformas de pouso em terra
-    desenharDirigivel(m, gGrade, tinta, tempoSeg); // avatar: simbolo no mapa
+    desenharDirigivel(m, gGrade, tinta, tempoSeg, planos); // avatar: simbolo no mapa
+    // Ceu por ultimo entre os opacos: z=1 + LEQUAL + sem escrever depth
+    // = fragmento so onde nada cobriu (antes era tela cheia sob tudo).
+    gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
+    gl.useProgram(skyProg);
+    gl.uniform1f(skyU.grade, gGrade);
+    gl.uniform3fv(skyU.fwd, baseCam.fwd); gl.uniform3fv(skyU.right, baseCam.right); gl.uniform3fv(skyU.up, baseCam.up);
+    gl.uniform1f(skyU.aspect, canvas.width / canvas.height);
+    gl.uniform1f(skyU.tanFov, Math.tan(meiaFov(S.dist, canvas.width / canvas.height)));
+    setTinta(skyU, tinta);
+    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true); gl.depthFunc(gl.LESS);
+    // Transparentes sobre o ceu (blend correto contra o fundo real):
+    // nuvem e pluma reusam o treeProg; uniforms persistem no programa,
+    // so modo/lod/alpha e os atributos instanciados sao remontados.
+    gl.useProgram(treeProg);
+    gl.uniform1f(treeU.modo, 0); gl.uniform1f(treeU.alpha, 0.38);
+    gl.uniform4f(treeU.lod, qLod.lodPerto, qLod.lodLonge, qLod.lodPiso, qLod.lodSome);
+    gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2);
+    gl.vertexAttribDivisor(1, 1); gl.vertexAttribDivisor(2, 1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, blobVbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, blobIbo);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    if (esferaVisivel(planos, 0, 110, 0, 1180)) {
+      gl.uniform1f(treeU.lodTipo, 2); // nuvem: hash por cluster
+      gl.bindBuffer(gl.ARRAY_BUFFER, cloudInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cloudColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+      gl.drawElementsInstanced(gl.TRIANGLES, blobIdx.length, gl.UNSIGNED_SHORT, 0, Math.min(CLOUDS, QUAL[S.qualidade].nuvens));
+    }
+    if (esferaVisivel(planos, plumaCentro[0], plumaCentro[1], plumaCentro[2], 55)) {
+      gl.uniform1f(treeU.lodTipo, 3); // pluma: marco com piso proprio (lodPluma)
+      const lp = lodPluma(qLod); gl.uniform4f(treeU.lod, lp.lodPerto, lp.lodLonge, lp.lodPiso, lp.lodSome);
+      gl.uniform1f(treeU.alpha, 0.45);
+      gl.bindBuffer(gl.ARRAY_BUFFER, plumeInstBuf); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, plumeColBuf); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+      gl.drawElementsInstanced(gl.TRIANGLES, blobIdx.length, gl.UNSIGNED_SHORT, 0, QUAL[S.qualidade].pluma);
+    }
+    gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
     desenharRecorte(canvas.width / canvas.height, gGrade, tinta, tempoSeg); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
     if (usePost) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);

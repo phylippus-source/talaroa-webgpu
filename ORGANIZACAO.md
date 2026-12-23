@@ -1644,3 +1644,52 @@ pousa na plataforma de lá. Risco sem verificação visual: plataforma
 em encosta pode flutuar/enterrar na borda (deck plano, saia+pernas
 cobrem ~5 Y), Vantapo pousa ~64 km da âncora provisória (terra firme
 mais próxima), pulso do botão pode distrair — tudo número/texto.
+
+## Correção: FPS em Mandlav no Baixo (23/12/2026)
+
+Validação no Moto G52 após avatar + dia-noite + som: 26–28 FPS no Baixo
+em Mandlav (antes 33–41). Diagnóstico medido/contado no código, cena do
+avatar pousado (centro no porto, dist 110, retrato): o custo não era a
+tinta (uniforms), o som (mix a 4 Hz, 21 nós) nem o dirigível (~240 tri).
+Era geometria fora de vista + overdraw: as 48 células de árvores com
+fração LOD > 0 desenhavam 10.249 das 12.000 instâncias (553 mil
+vértices/frame, cone não-indexado de 54 vértices com atan por vértice),
+75% atrás/fora da tela retrato; e céu → oceano → terreno global → patch
+sombreavam o fragmento pesado do terreno ~2,5× por pixel. A câmera do
+avatar a dist 110 pôs a ilha inteira no raio LOD-perto das células —
+por isso a queda apareceu com o avatar, não com a tinta/som.
+
+### Contrato
+
+- **Frustum culling por esfera** (planos do MVP, esfera conservadora —
+  só pula o 100% fora, imagem idêntica): células de árvores
+  (48→8 draws, 10.249→2.576 instâncias na cena medida), pluma, nuvens,
+  pássaros, vilas e dirigível.
+- **Indexado com os mesmos triângulos**: cone bipirâmide 54→20
+  vértices únicos, blob nuvem/pluma 120→22, casa 504→346 por dedup
+  exato de (pos,uv,nor,mod) — vale também na casa do recorte 1:1.
+  Vértices de árvore na cena: 553 mil → ~52 mil/frame.
+- **Ordem frente→fundo entre opacos** (depth decide, imagem idêntica):
+  patch → terreno global → oceano → árvores → pássaros → casas →
+  dirigível → céu (z=1, LEQUAL, sem escrever depth, só onde nada
+  cobriu) → nuvem/pluma transparentes sobre o céu → recorte.
+- **Fragmento/JS sem mudar a imagem**: gates uniformes em
+  `fadeSimbolo`/`apagaMapa` (t=0 não paga distância), eixo/projeção da
+  lacuna do feixe pré-computados na CPU (`tintaDia`), `pow(x,5/6)` por
+  multiplicação, atan só nos vértices do tronco, cache de `setTinta`
+  por hora/tom (14h pausado não sobe uniform), HUD sem
+  querySelectorAll/setAttribute por frame, contexto `alpha:false`,
+  som com `latencyHint:'playback'`.
+- Nada de visual aprovado mexido: padrão 14h, noite/janelas, recorte
+  seco e bipirâmide intactos; DPR do Baixo continua 1,25 (baixar seria
+  degradar — proposta registrada, não aplicada). Sem teste novo
+  (regra da poda; suíte segue 26 verdes).
+
+### Onde testar / risco
+
+Mandlav no Baixo, avatar pousado, ciclo e som ligados como nos
+screenshots: esperado voltar a 33+ FPS (prova é o olho/FPS no G52, sem
+verificação visual desta frente). Risco: céu por último pode mostrar
+costura no horizonte em vista rasante (oceano no far plane × céu
+z=1 — cores do mesmo horizonte, ajuste é número se aparecer); nuvem/
+pluma agora compõem sobre o céu/casas na ordem transparente correta.
