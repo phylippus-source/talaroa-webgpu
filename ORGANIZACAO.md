@@ -1693,3 +1693,17 @@ verificação visual desta frente). Risco: céu por último pode mostrar
 costura no horizonte em vista rasante (oceano no far plane × céu
 z=1 — cores do mesmo horizonte, ajuste é número se aparecer); nuvem/
 pluma agora compõem sobre o céu/casas na ordem transparente correta.
+
+## Passada de correções óbvias pré-auditoria externa (23/12/2026)
+
+Só conserto pequeno e seguro, um commit por conserto, sem abrir frente
+grande (povoamento em escala, arquitetura/fatiamento, recorte genérico
+e missões ficam pro auditor externo). Heightmap/editor/relevo/
+`world.js`/atlas intactos; sem verificação visual — prova é o olho do
+autor no Moto G52.
+
+- **↑/↓ da câmera livre estavam trocados:** o botão ↑ (aria "Subir")
+  aproximava/descia e o ↓ afastava/subia, o contrário do dirigível
+  (Q/↑ sobe, E/↓ desce). Par `joyUp`/`joyDown` alinhado às teclas,
+  inclusive a guarda do Flash (comandar descer segura a subida
+  automática); linha de teclas do HUD agora diz "Q sobe · E desce".

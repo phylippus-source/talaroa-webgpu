@@ -4243,9 +4243,12 @@ function initGL(note) {
     const taxaDescer = 1.2 * (S.keys['shift'] ? 2 : 1);
     const taxaSubir = taxaDescer * (S.flash ? 2.2 : 1);
     const avatarVoa = S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash;
-    if (!avatarVoa && (S.keys['e'] || S.joyUp)) S.distTarget = clampDist(S.distTarget * Math.exp(-dt * taxaDescer));
-    if (!avatarVoa && (S.keys['q'] || S.joyDown)) S.distTarget = clampDist(S.distTarget * Math.exp(dt * taxaSubir));
-    if (S.flash && movendo && !(S.keys['e'] || S.joyUp))
+    // Botao/tecla de SUBIR afasta/sobe e o de DESCER aproxima/desce,
+    // igual ao dirigivel (Q/↑ sobe, E/↓ desce): antes o par estava
+    // trocado so na camera livre e o ↑ descia pra rua.
+    if (!avatarVoa && (S.keys['e'] || S.joyDown)) S.distTarget = clampDist(S.distTarget * Math.exp(-dt * taxaDescer));
+    if (!avatarVoa && (S.keys['q'] || S.joyUp)) S.distTarget = clampDist(S.distTarget * Math.exp(dt * taxaSubir));
+    if (S.flash && movendo && !(S.keys['e'] || S.joyDown))
       S.distTarget = distAlvoFlash(S.distTarget, S.flashCarga, dt,
         S.recorte ? S.recorte.t : 0);
     S.dist = clampDist(S.dist + (S.distTarget - S.dist) * Math.min(1, dt * 6));
