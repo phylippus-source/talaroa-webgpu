@@ -1523,3 +1523,38 @@ E desce e pousa, Enter entrega. Risco sem verificação visual:
 dirigível grande/pequeno demais na tela, deriva forte/fraca, seta
 da bússola espelhada, pouso fácil/difícil demais — tudo número em
 `AVATAR`, não redesenho.
+
+## Avatar item 2 — a pé com carga + física Besiege de corpo único (23/12/2026)
+
+Diretriz do autor: lógica física do Besiege num corpo só, sem motor
+de juntas quebráveis por bloco (caro, sem construção livre); visual
+Besiege nos objetos construídos, natureza Far Cry/Abyssal.
+
+### Contrato
+
+- **Dirigível**: massa 900 kg + carga; empuxo ao longo do nariz com
+  giro por inércia; arrasto quadrático por direção (frente 0,033,
+  lateral 0,11 — desliza de frente, deriva lateral morre); vento dos
+  alísios na velocidade relativa; **torque de hélice rola o corpo**
+  (~13° sem compensação em cruzeiro) e o comando lateral A/D
+  compensa; carga desloca o centro de massa p/ trás (nariz sobe em
+  cruzeiro) e reduz empuxo/giro/subida. Cruzeiro medido em simulação:
+  ~8,8 km/s sem carga, ~8,3 km/s com 240 kg.
+- **Personagem 1:1** no recorte pleno (descer em Kuralis troca o
+  regime; subir/sair devolve o dirigível): massa 78 kg + fardo de
+  até 45 kg nas costas (pilha visível), empuxo das pernas, arrasto
+  maior de lado, gravidade da encosta, giro mais lento e balanço
+  maior com carga; velocidade emerge da física (~3,2 m/s subindo
+  carregado em simulação) e o equilíbrio inclina contra a encosta.
+- **Visual Besiege nos objetos**: geometria simples, cor de diorama
+  e veio/tabua procedural no shader do avatar (sem asset); natureza
+  intocada. 1 draw por regime, <400 tri.
+
+### Onde testar / risco
+
+Vista 2 descendo ao recorte com avatar ligado: personagem na rua,
+andar com joystick/WASD, subir encosta com e sem carga. No mapa:
+acelerar e ver a rolagem do torque, compensar com A/D. Risco sem
+verificação visual: personagem pequeno/oculto atrás da câmera,
+rolagem exagerada, balanço enjoativo — números em `AVATAR`/
+`passoPe`/`equilibrioPe`, não redesenho.

@@ -315,43 +315,83 @@ const CARGAS_ESTADO = [
   ['correio oficial', 60], ['livros', 150], ['componentes de rádio', 120]
 ];
 const AVATAR = {
-  cruzeiroKmS: 9, rapidoKmS: 26, // travessia de ~600 km em ~1-2 min
-  resposta: 0.55, // 1/s: inercia/deriva do dirigivel (nao e aviao)
-  ventoKmS: 0.12, // alisios de SE empurrando p/ NW, deriva visivel
+  // Corpo unico estilo Besiege: massa, empuxo, arrasto por direcao,
+  // deriva de vento e torque de helice — sem junta quebravel por bloco.
+  massaBaseKg: 900, empuxoKmS2: 2.7, // aceleracao sem carga
+  arrastoFrente: 0.033, arrastoLateral: 0.11, arrastoVertical: 0.006,
+  giroRadS: 0.55, ventoKmS: 0.35, // alisios SE->NW: vetor (-,-)
   subidaMS: 55, altMinM: 60, altMaxM: 1800, altPousoM: 85,
-  raioPousoKm: 22, velPousoKmS: 3.2
+  raioPousoKm: 22, velPousoKmS: 3.2,
+  torqueHelice: 0.55, molaRolagem: 2.4, amortRolagem: 1.7
 };
-// Um passo do dirigivel: velocidade persegue o desejado com atraso
-// (deriva), vento soma, altitude idem. Pousado so sai com comando de
-// subir; pousa perto de porto, baixo e devagar. Estado entra e sai
-// como objeto simples (wx/wz km, vx/vz km/s, altM/vAlt m, pousado).
+// Um passo do dirigivel como corpo rigido unico: empuxo ao longo do
+// nariz (rumo gira devagar p/ o comando, inercia maior com carga),
+// arrasto quadratico menor de frente e maior de lado (deriva lateral
+// morre rapido, avanco desliza), vento entra na velocidade relativa,
+// massa = base + carga reduz empuxo/giro/subida e desloca o centro
+// de massa p/ tras (arfagem de cruzeiro). Torque da helice rola o
+// corpo proporcional ao empuxo; compensacao lateral (A/D) cancela.
 function passoDirigivel(a, entrada, dt) {
   const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
   const ix = clamp(isFinite(entrada.x) ? entrada.x : 0, -1, 1);
   const iz = clamp(isFinite(entrada.z) ? entrada.z : 0, -1, 1);
   const mag = Math.min(1, Math.hypot(ix, iz));
-  const teto = entrada.rapido ? AVATAR.rapidoKmS : AVATAR.cruzeiroKmS;
-  const k = 1 - Math.exp(-AVATAR.resposta * d);
+  const massa = AVATAR.massaBaseKg + Math.max(0, a.cargaKg || 0);
+  const fatorMassa = AVATAR.massaBaseKg / massa;
+  a.massaKg = massa;
   if (a.pousado && !(entrada.subir > 0)) {
     a.vx *= Math.exp(-3 * d); a.vz *= Math.exp(-3 * d);
     a.vAlt = 0; a.altM = AVATAR.altMinM;
+    a.rolagem = (a.rolagem || 0) * Math.exp(-3 * d);
   } else {
     a.pousado = false;
-    const alvoVx = mag > 0.01 ? ix / Math.max(1, Math.hypot(ix, iz)) * teto * mag : 0;
-    const alvoVz = mag > 0.01 ? iz / Math.max(1, Math.hypot(ix, iz)) * teto * mag : 0;
-    a.vx += (alvoVx - a.vx) * k;
-    a.vz += (alvoVz - a.vz) * k;
+    // Giro do nariz p/ o comando, com inercia de massa/carga.
+    let alinhamento = 0;
+    if (mag > 0.01) {
+      const rumoAlvo = Math.atan2(ix, iz);
+      let erro = rumoAlvo - a.rumo;
+      while (erro > Math.PI) erro -= Math.PI * 2;
+      while (erro < -Math.PI) erro += Math.PI * 2;
+      const giroMax = AVATAR.giroRadS * (0.55 + 0.45 * fatorMassa) * d;
+      a.rumo += clamp(erro, -giroMax, giroMax);
+      alinhamento = Math.max(0, Math.cos(erro));
+    }
+    const hx = Math.sin(a.rumo), hz = Math.cos(a.rumo);
+    const empuxo = AVATAR.empuxoKmS2 * fatorMassa * mag * alinhamento
+      * (entrada.rapido ? 2.4 : 1);
+    // Velocidade relativa ao vento, decomposta frente/lateral.
+    const rvx = a.vx + AVATAR.ventoKmS, rvz = a.vz + AVATAR.ventoKmS;
+    const vFrente = rvx * hx + rvz * hz;
+    const vLateral = rvx * hz - rvz * hx;
+    const arrF = AVATAR.arrastoFrente * vFrente * Math.abs(vFrente);
+    const arrL = AVATAR.arrastoLateral * vLateral * Math.abs(vLateral);
+    const ax = hx * (empuxo - arrF) + hz * -arrL;
+    const az = hz * (empuxo - arrF) + hx * arrL;
+    a.vx += ax * d; a.vz += az * d;
+    // Vertical: sustentacao comandada contra arrasto e peso da carga.
     const alvoVAlt = clamp((entrada.subir || 0) - (entrada.descer || 0), -1, 1)
-      * AVATAR.subidaMS;
-    a.vAlt += (alvoVAlt - a.vAlt) * (1 - Math.exp(-1.8 * d));
+      * AVATAR.subidaMS * (0.55 + 0.45 * fatorMassa);
+    a.vAlt += ((alvoVAlt - a.vAlt) * 1.8
+      - AVATAR.arrastoVertical * a.vAlt * Math.abs(a.vAlt)) * d;
     a.altM = clamp(a.altM + a.vAlt * d, AVATAR.altMinM, AVATAR.altMaxM);
     if (a.altM <= AVATAR.altMinM && a.vAlt < 0) a.vAlt = 0;
+    // Torque da helice: rola com empuxo; compensacao do piloto cancela.
+    const compensacao = clamp(isFinite(entrada.compensar) ? entrada.compensar : 0, -1, 1);
+    a.compensacao = compensacao;
+    const torque = AVATAR.torqueHelice * (empuxo / AVATAR.empuxoKmS2)
+      - compensacao * 0.85;
+    a.velRolagem = (a.velRolagem || 0) + (torque
+      - AVATAR.molaRolagem * (a.rolagem || 0)
+      - AVATAR.amortRolagem * (a.velRolagem || 0)) * d;
+    a.rolagem = clamp((a.rolagem || 0) + a.velRolagem * d, -0.45, 0.45);
+    // Centro de massa atras com carga: nariz sobe em cruzeiro.
+    a.arfagemCarga = clamp((a.cargaKg || 0) / 240, 0, 1) * 0.07
+      * clamp(Math.hypot(a.vx, a.vz) / 9, 0, 1);
   }
-  a.wx = clamp(a.wx + (a.vx - AVATAR.ventoKmS * (a.pousado ? 0 : 1)) * d, -520, 520);
-  a.wz = clamp(a.wz + (a.vz - AVATAR.ventoKmS * (a.pousado ? 0 : 1)) * d, -520, 520);
-  const vel = Math.hypot(a.vx, a.vz);
-  if (vel > 0.25) a.rumo = Math.atan2(a.vx, a.vz);
+  a.wx = clamp(a.wx + a.vx * d, -520, 520);
+  a.wz = clamp(a.wz + a.vz * d, -520, 520);
   const porto = portoProximo(a.wx, a.wz);
+  const vel = Math.hypot(a.vx, a.vz);
   if (!a.pousado && porto.distKm <= AVATAR.raioPousoKm &&
       a.altM <= AVATAR.altPousoM && vel <= AVATAR.velPousoKmS &&
       !(entrada.subir > 0)) {
@@ -369,6 +409,65 @@ function portoProximo(wx, wz) {
   return { indice, distKm };
 }
 const distPortoKm = (a, i) => Math.hypot(a.wx - PORTOS[i].wx, a.wz - PORTOS[i].wz);
+// A pe no recorte: carga efetiva nas costas e um fardo (teto 45 kg —
+// o resto da carga do Estado fica no dirigivel/deposito). Velocidade
+// cai com peso e subida; descida devolve pouco e cobra equilibrio.
+// Inclinacao = dy/dx real do chao na direcao do passo (-1..1).
+const cargaCostasKg = cargaKg => clamp(isFinite(cargaKg) ? cargaKg : 0, 0, 45);
+function velocidadePeMS(cargaKg, inclinacao) {
+  const peso = cargaCostasKg(cargaKg) / 45;
+  const inc = clamp(isFinite(inclinacao) ? inclinacao : 0, -1, 1);
+  const subida = Math.max(0, inc), descida = Math.max(0, -inc);
+  return clamp(4.6 * (1 - 0.38 * peso) - subida * (2.2 + 1.6 * peso)
+    + descida * 0.5, 1.1, 5.0);
+}
+// Equilibrio: corpo inclina contra a encosta lateral e pra frente na
+// subida, mais com carga; balanco e a oscilacao ao andar carregado.
+function equilibrioPe(cargaKg, inclinacaoFrente, inclinacaoLateral, andando, tempo) {
+  const peso = cargaCostasKg(cargaKg) / 45;
+  const balanco = andando ? Math.sin((tempo || 0) * (5.2 - peso * 1.4))
+    * (0.025 + peso * 0.075) : 0;
+  return {
+    inclinacao: clamp(-clamp(inclinacaoLateral || 0, -1, 1) * (0.34 + peso * 0.22)
+      + balanco, -0.42, 0.42),
+    arfagem: clamp(clamp(inclinacaoFrente || 0, -1, 1) * 0.34 + peso * 0.10,
+      -0.12, 0.34),
+    balanco
+  };
+}
+// Corpo a pe, mesma logica Besiege: massa 78 kg + fardo, empuxo das
+// pernas, arrasto maior de lado que de frente, gravidade da encosta
+// puxando morro abaixo e centro de massa alto/atras com carga (giro
+// mais lento, balanco maior em equilibrioPe). Velocidade emerge da
+// fisica; velocidadePeMS vira teto de leitura p/ HUD/equilibrio.
+function passoPe(a, entrada, dt) {
+  const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
+  const massa = 78 + cargaCostasKg(a.cargaKg);
+  a.peMassaKg = massa;
+  const ix = clamp(isFinite(entrada.x) ? entrada.x : 0, -1, 1);
+  const iz = clamp(isFinite(entrada.z) ? entrada.z : 0, -1, 1);
+  const mag = Math.min(1, Math.hypot(ix, iz));
+  if (mag > 0.01) {
+    const rumoAlvo = Math.atan2(ix, iz);
+    let erro = rumoAlvo - a.peRumo;
+    while (erro > Math.PI) erro -= Math.PI * 2;
+    while (erro < -Math.PI) erro += Math.PI * 2;
+    const giroMax = (3.4 * 78 / massa) * d; // carga gira devagar
+    a.peRumo += clamp(erro, -giroMax, giroMax);
+  }
+  const hx = Math.sin(a.peRumo), hz = Math.cos(a.peRumo);
+  const empuxo = 6.2 * (78 / massa) * mag * (entrada.rapido ? 1.5 : 1);
+  const vF = a.peVx * hx + a.peVz * hz;
+  const vL = a.peVx * hz - a.peVz * hx;
+  const arrF = 0.55 * vF + 0.055 * vF * Math.abs(vF);
+  const arrL = 2.4 * vL + 0.35 * vL * Math.abs(vL);
+  const gravX = -7.5 * clamp(entrada.inclinacaoX || 0, -1, 1);
+  const gravZ = -7.5 * clamp(entrada.inclinacaoZ || 0, -1, 1);
+  a.peVx += (hx * (empuxo - arrF) + hz * -arrL + gravX) * d;
+  a.peVz += (hz * (empuxo - arrF) + hx * arrL + gravZ) * d;
+  a.peVelMS = Math.hypot(a.peVx, a.peVz);
+  return a;
+}
 // AVATAR_PURO_FIM
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
@@ -701,7 +800,9 @@ const S = {
     vx: 0, vz: 0, altM: 60, vAlt: 0, rumo: 0.78, pousado: true,
     portoPerto: 0, distPortoKm: 0, cargaKg: 0, cargaNome: '',
     origem: 0, destino: 1, entregas: 0, depositoPraca: false,
-    peX: 0, peZ: 0, peRumo: 0, peInclinacao: 0, peBalanco: 0 }
+    peX: 0, peZ: 0, peRumo: 0, peInclinacao: 0, peBalanco: 0,
+    rolagem: 0, velRolagem: 0, compensacao: 0, massaKg: 900, arfagemCarga: 0,
+    peVx: 0, peVz: 0 }
 };
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
@@ -2973,7 +3074,7 @@ function initGL(note) {
     vpos=p;
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
-  precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vpos;
+  precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vlocal; in vec3 vpos;
   uniform float uGrade; out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
   void main(){
@@ -3462,6 +3563,13 @@ function initGL(note) {
         s * recTrisCelula * 3 * 4);
     }
     desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo);
+    if (S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
+      const local = mundoParaLocal(S.centerX, S.centerZ);
+      const y = alturaChaoLocalM(local.x, local.z, datumRecorteM);
+      desenharAvatar(malhaPersonagem, mvp, [local.x, y, local.z],
+        S.avatar.peRumo, 1, S.avatar.peInclinacao || 0,
+        S.avatar.peArfagem || 0, S.avatar.cargaKg, gGrade, tinta);
+    }
     gl.disable(gl.BLEND);
   }
   // Avatar render: um programa simples de cor por vertice p/ os dois
@@ -3476,7 +3584,7 @@ function initGL(note) {
   uniform mat4 mvp; uniform vec3 uPos; uniform vec2 uRumo;
   uniform float uEscala; uniform float uInclinacao; uniform float uArfagem;
   uniform float uCarga;
-  out vec3 vcol; out vec3 vnor;
+  out vec3 vcol; out vec3 vnor; out vec3 vlocal;
   vec3 gira(vec3 q){
     float cp=cos(uArfagem), sp=sin(uArfagem);
     q=vec3(q.x*cp-q.y*sp, q.x*sp+q.y*cp, q.z);
@@ -3486,17 +3594,19 @@ function initGL(note) {
   }
   void main(){
     vec3 q=pos*(parte>0.5?uCarga:1.0);
-    vcol=col; vnor=gira(nor);
+    vcol=col; vnor=gira(nor); vlocal=pos;
     gl_Position=mvp*vec4(uPos+gira(q)*uEscala,1.0);
   }`, `#version 300 es
-  precision highp float; in vec3 vcol; in vec3 vnor;
+  precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vlocal;
   uniform float uGrade; out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_GRADE}
   void main(){
     vec3 n=normalize(vnor);
     float diff=max(dot(n,uSolDir),0.0)*uSolForca
       +max(dot(n,-uSolDir),0.0)*0.30*uNoite;
-    vec3 col=vcol*(0.52+0.60*diff)*uAmbiente;
+    float veio=0.92+0.08*sin(vlocal.x*46.0+vlocal.y*23.0+vlocal.z*31.0);
+    float tabua=0.94+0.06*step(0.5,fract(vlocal.y*7.0+vlocal.x*2.0));
+    vec3 col=vcol*veio*tabua*(0.52+0.60*diff)*uAmbiente;
     o=vec4(col,1.0);
     if(uGrade>0.5) o.rgb=grade(o.rgb);
   }`);
@@ -3563,6 +3673,25 @@ function initGL(note) {
     caixa(0.05,-0.78,0, 0.46,0.30,0.34, [0.72,0.60,0.34], 1); // carga do Estado
     caixa(0.05,-0.78,0, 0.50,0.07,0.38, MADEIRA_AV, 1);
   });
+  const malhaPersonagem = malhaAvatar((face, caixa) => {
+    // Personagem 1:1 (~1,75 m), frente +x, carga empilhada nas costas
+    // (-x) como parte 1: some sem carga. Geometria simples Besiege.
+    const PELE = [0.72,0.50,0.36], CALCA = [0.30,0.26,0.20];
+    caixa(0,0.42,0.13, 0.20,0.84,0.17, CALCA); // perna D
+    caixa(0,0.42,-0.13, 0.20,0.84,0.17, CALCA); // perna E
+    caixa(0.04,0.05,0.13, 0.30,0.10,0.18, ESCURO_AV); // bota D
+    caixa(0.04,0.05,-0.13, 0.30,0.10,0.18, ESCURO_AV); // bota E
+    caixa(0,1.12,0, 0.34,0.62,0.52, VERDE_AV); // torso/jaqueta
+    caixa(0,1.12,0.34, 0.20,0.58,0.16, VERDE_AV); // braco D
+    caixa(0,1.12,-0.34, 0.20,0.58,0.16, VERDE_AV); // braco E
+    caixa(0,1.58,0, 0.30,0.34,0.30, PELE); // cabeca
+    caixa(0,1.79,0, 0.44,0.08,0.44, MADEIRA_AV); // chapeu
+    caixa(0,1.86,0, 0.30,0.10,0.30, MADEIRA_AV);
+    caixa(-0.34,1.02,0, 0.34,0.52,0.52, [0.72,0.60,0.34], 1); // fardo
+    caixa(-0.36,1.48,0, 0.30,0.40,0.44, [0.80,0.68,0.40], 1); // fardo alto
+    caixa(-0.34,1.02,0, 0.38,0.08,0.56, MADEIRA_AV, 1); // cinta
+    caixa(-0.36,1.48,0, 0.34,0.07,0.48, MADEIRA_AV, 1);
+  });
   function desenharAvatar(malha, mvp, pos, rumo, escala, inclinacao,
       arfagem, carga, gGrade, tinta) {
     gl.useProgram(avatarProg);
@@ -3591,10 +3720,10 @@ function initGL(note) {
     const y = groundHeight(a.wx, a.wz) + a.altM * ALT_TO_Y +
       Math.sin(tempo * 0.7) * 0.06 * (a.pousado ? 0.3 : 1);
     const escala = clamp(S.dist * 0.09, 2.5, 24);
-    const deriva = clamp((a.vx * Math.cos(a.rumo) - a.vz * Math.sin(a.rumo)) * 0.02,
-      -0.16, 0.16);
     desenharAvatar(malhaDirigivel, mvp, [a.wx, y, a.wz], a.rumo, escala,
-      deriva, clamp(a.vAlt * 0.0022, -0.14, 0.14), a.cargaKg, gGrade, tinta);
+      a.rolagem || 0,
+      clamp(a.vAlt * 0.0022, -0.14, 0.14) + (a.arfagemCarga || 0),
+      a.cargaKg, gGrade, tinta);
   }
   let baseCam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }; // p/ o raio do ceu procedural
   function mat4(aspect) {
@@ -3705,6 +3834,53 @@ function initGL(note) {
       dx += (fx * -S.joy.y + rx * S.joy.x) * passo * multJoy;
       dz += (fz * -S.joy.y + rz * S.joy.x) * passo * multJoy;
     }
+    // Avatar a pe: recorte pleno troca o regime sozinho (desceu em
+    // Kuralis = personagem; subiu/saiu = dirigivel de volta no centro).
+    // Passo em m/s convertido p/ km do centro; colisao fina do centro
+    // (frente 5) continua valendo nos substeps abaixo.
+    if (S.avatar.ativo && !S.flash) {
+      const tRec = S.recorte ? S.recorte.t : 0;
+      if (tRec > 0.85 && S.avatar.modo !== 'pe') {
+        S.avatar.modo = 'pe';
+        hudMsg.textContent = 'Avatar a pé em Kuralis — carga pesa na subida · G sai';
+      } else if (tRec < 0.5 && S.avatar.modo === 'pe') {
+        S.avatar.modo = 'dirigivel';
+        S.avatar.wx = S.centerX; S.avatar.wz = S.centerZ;
+        S.avatar.altM = Math.max(S.avatar.altM, 180); S.avatar.pousado = false;
+        hudMsg.textContent = 'De volta ao dirigível';
+      }
+    }
+    if (S.avatar.ativo && S.avatar.modo === 'pe' && !S.flash) {
+      let ix = 0, iz = 0;
+      if (S.keys['w'] || S.keys['arrowup']) { ix += fx; iz += fz; }
+      if (S.keys['s'] || S.keys['arrowdown']) { ix -= fx; iz -= fz; }
+      if (S.keys['a'] || S.keys['arrowleft']) { ix -= rx; iz -= rz; }
+      if (S.keys['d'] || S.keys['arrowright']) { ix += rx; iz += rz; }
+      if (S.joy) { ix += fx * -S.joy.y + rx * S.joy.x; iz += fz * -S.joy.y + rz * S.joy.x; }
+      const mag = Math.hypot(ix, iz);
+      const grad = gradienteChao(S.centerX, S.centerZ); // Y/km -> dy/dx = /12
+      passoPe(S.avatar, { x: ix, z: iz, rapido: !!S.keys['shift'],
+        inclinacaoX: grad[0] / 12, inclinacaoZ: grad[1] / 12 }, dt);
+      if (mag > 0.01) {
+        const ux = ix / mag, uz = iz / mag;
+        const incFrente = (grad[0] * ux + grad[1] * uz) / 12;
+        const incLateral = (grad[0] * -uz + grad[1] * ux) / 12;
+        const eq = equilibrioPe(S.avatar.cargaKg, incFrente, incLateral,
+          true, now / 1000);
+        S.avatar.peInclinacao = eq.inclinacao;
+        S.avatar.peArfagem = eq.arfagem;
+        dx = S.avatar.peVx * dt / 1000; dz = S.avatar.peVz * dt / 1000;
+      } else {
+        dx = S.avatar.peVx * dt / 1000; dz = S.avatar.peVz * dt / 1000;
+        const eq = equilibrioPe(S.avatar.cargaKg, 0,
+          (grad[0] * -Math.cos(S.avatar.peRumo) +
+           grad[1] * Math.sin(S.avatar.peRumo)) / 12, false, now / 1000);
+        S.avatar.peInclinacao = eq.inclinacao;
+        S.avatar.peArfagem = eq.arfagem;
+      }
+      const local = mundoParaLocal(S.centerX, S.centerZ);
+      S.avatar.peX = local.x; S.avatar.peZ = local.z;
+    }
     // Avatar dirigivel: WASD/joystick viram comando de voo (nao move o
     // centro direto); a fisica com deriva move o avatar e o centro da
     // camera segue. Flash ligado devolve a camera livre (godmode) sem
@@ -3720,6 +3896,7 @@ function initGL(note) {
       if (S.joy) { ix += fx * -S.joy.y + rx * S.joy.x; iz += fz * -S.joy.y + rz * S.joy.x; }
       const estavaPousado = S.avatar.pousado;
       passoDirigivel(S.avatar, { x: ix, z: iz, rapido: !!S.keys['shift'],
+        compensar: clamp(ix * rx + iz * rz, -1, 1),
         subir: (S.keys['q'] || S.joyUp) ? 1 : 0,
         descer: (S.keys['e'] || S.joyDown) ? 1 : 0 }, dt);
       if (S.avatar.pousado && !estavaPousado)
