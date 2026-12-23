@@ -1838,3 +1838,10 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   trilho de roda −12% + acostamento esverdeado; praça pedra gasta
   com junta de lajes 2 m. Aceite vista 2 14h/16.5: zero quadrado
   pixelado, trilho sutil, praça sem plástico creme.
+- **Conserto C2-2 (quebrou no G52, 23/12):** o trilho de roda usava
+  `exp(-pow((dRuaMin-1.55)/0.45,2.0))`; `pow` em GLSL é indefinido
+  p/ base negativa (dRuaMin<1,55, eixo da rua/avenida) e vira NaN
+  no Adreno, contaminando `col` inteiro — faixa preta/quebrada no
+  chão do recorte. Quadrado agora é multiplicação (`q*q`), nos dois
+  trilhos. Bateria 28 verdes antes e depois (teste não pega NaN de
+  shader; olho no G52 é a prova).

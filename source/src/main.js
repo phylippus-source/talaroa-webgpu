@@ -3228,9 +3228,14 @@ function initGL(note) {
     // C2-2 rua pisada: trilho de roda compactado escurece ~12% e o
     // acostamento esverdeia (capim invadindo a borda).
     float dRuaMin=min(dRua.x,dRua.y);
-    float trilho=exp(-pow((dRuaMin-1.55)/0.45,2.0))*rua;
-    float trilhoAv=exp(-pow(min(abs(abs(p.x)-2.6),
-      abs(abs(p.y)-2.6))/0.55,2.0))*avenida;
+    // Quadrado por multiplicacao, nunca pow(base,2.0): em GLSL pow e
+    // indefinido p/ base negativa (dRuaMin<1.55) e vira NaN no Adreno
+    // — faixa preta no eixo da rua que contamina col inteiro (C2-2).
+    float qTrilho=(dRuaMin-1.55)/0.45;
+    float trilho=exp(-qTrilho*qTrilho)*rua;
+    float qTrilhoAv=min(abs(abs(p.x)-2.6),
+      abs(abs(p.y)-2.6))/0.55;
+    float trilhoAv=exp(-qTrilhoAv*qTrilhoAv)*avenida;
     col*=1.0-0.12*max(trilho,trilhoAv)*detalhe;
     float bordaRua=smoothstep(ruaMeia-0.8,ruaMeia+0.5,dRuaMin)
       *(1.0-smoothstep(ruaMeia+0.5,ruaMeia+1.6,dRuaMin));
