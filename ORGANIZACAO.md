@@ -1419,3 +1419,41 @@ verificação visual nesta frente): halo de horizonte claro demais ao
 redor do recorte em t intermediário, ou resíduo de 4% ainda legível
 como mancha — ajuste é número (`0.96`/faixa do smoothstep), não
 redesenho.
+
+## Correção: noite lavada + janela morta (23/12/2026)
+
+Dois defeitos da fase 1 do dia-noite: a noite lia como entardecer azul
+claro (âncoras claras demais) e nenhuma janela acendia (máscara no
+espaço de UV errado). Substitui os valores de noite da seção anterior;
+o resto do contrato da fase 1 continua valendo.
+
+### Contrato
+
+- **Âncoras de noite** em `tintaDia` (só o 3º termo de cada mistura;
+  dia/crepúsculo intactos): ambiente 0,36/0,44/0,60 → **0,16/0,20/0,30**;
+  horizonte 0,10/0,16/0,28 → **0,05/0,08/0,15**; zenite 0,03/0,06/0,14 →
+  **0,02/0,035/0,08**; nevoaAlta 0,08/0,13/0,24 → **0,04/0,065/0,12**;
+  ceuBaixo 0,10/0,17/0,30 → **0,05/0,09/0,16**; ceuAlto 0,04/0,08/0,18 →
+  **0,02/0,04/0,09**. Luar continua legível (ambiente azul ~0,2, nunca
+  preto total; caminho da lua e luar de casa/prop inalterados).
+- **Janela**: a máscara testava o UV do sub-retângulo do tile
+  ([0,62;0,55]–[0,94;0,95]), mas o atributo `uv` já é do atlas
+  (`casaFace` grava `TILE + sub*0.5`; tile madeira [0;0,5]) — a janela
+  real mora em uv.x∈[0,31;0,47], uv.y∈[0,775;0,975] e a máscara nunca
+  casava. `cantoJanela` e as bordas do `jan` remapeados
+  proporcionalmente (a → TILE + a×0,5, tolerância 0,01→0,005) nos
+  **dois** programas (`casaProg` símbolo e `casaLocalProg` 1:1), mesma
+  cor/força (`vec3(1.0,0.72,0.38)*1.15`, `jan*uJanela*0.92`), mesmos
+  ~72% por hash.
+- **Padrão 14h intacto por construção**: às 14h `dia=1, crep=noite=0`,
+  âncoras de noite têm peso zero e `uJanela=0` — abrir o jogo não muda.
+
+### Onde olhar / risco
+
+`?hora=0` vista 2/recorte: noite funda azul-escura, janelas âmbar
+acesas em ~72% das casas (símbolo e 1:1), estrelas/lua legíveis;
+`?hora=18.2`: janelas acendendo no crepúsculo; `?hora=14`: idêntico ao
+de antes. Risco (sem verificação visual nesta frente): noite escura
+demais no G52 (ambiente 0,16 pode esmagar o shade assado), janela
+virando retângulo chapado contra o fundo escuro — ajuste é número em
+`tintaDia`/força do `jan`, não redesenho.

@@ -414,12 +414,12 @@ function tintaDia(hora, tom) {
   const solForca = clamp(solY * 2.6 + 0.30, 0, 1);
   return {
     solDir, tom, solForca,
-    ambiente: mistura([1, 1, 1], [0.92, 0.70, 0.55], [0.36, 0.44, 0.60]),
-    horizonte: mistura(baseHorizonte, [0.98, 0.55, 0.34], [0.10, 0.16, 0.28]),
-    zenite: mistura(baseZenite, [0.30, 0.34, 0.62], [0.03, 0.06, 0.14]),
-    nevoaAlta: mistura([0.62, 0.76, 0.90], [0.55, 0.45, 0.62], [0.08, 0.13, 0.24]),
-    ceuBaixo: mistura([0.73, 0.86, 0.90], [0.95, 0.55, 0.36], [0.10, 0.17, 0.30]),
-    ceuAlto: mistura([0.20, 0.45, 0.78], [0.32, 0.36, 0.60], [0.04, 0.08, 0.18]),
+    ambiente: mistura([1, 1, 1], [0.92, 0.70, 0.55], [0.16, 0.20, 0.30]),
+    horizonte: mistura(baseHorizonte, [0.98, 0.55, 0.34], [0.05, 0.08, 0.15]),
+    zenite: mistura(baseZenite, [0.30, 0.34, 0.62], [0.02, 0.035, 0.08]),
+    nevoaAlta: mistura([0.62, 0.76, 0.90], [0.55, 0.45, 0.62], [0.04, 0.065, 0.12]),
+    ceuBaixo: mistura([0.73, 0.86, 0.90], [0.95, 0.55, 0.36], [0.05, 0.09, 0.16]),
+    ceuAlto: mistura([0.20, 0.45, 0.78], [0.32, 0.36, 0.60], [0.02, 0.04, 0.09]),
     solTinta: mistura([1, 1, 1], [1.05, 0.62, 0.38], [0.30, 0.35, 0.50]),
     // Feixe morre com sol baixo (lacunaCopa projeta por uSolDir.y: perto
     // de 0 o padrao explode) e acende dourado no crepusculo tardio.
@@ -2076,12 +2076,15 @@ function initGL(note) {
     if(uEpoca>0.85&&fract(hash*9.17+0.41)>0.55) tint*=vec3(0.95,1.02,1.08);
     vtom=tint*inst2.z; vpos=p;
     vnovo=(1.0-smoothstep(0.97,1.0,obra))*step(0.5,aMod); // madeira nova, mais clara
-    // Janela = modulo 1 no sub-rect [0.62,0.55]-[0.94,0.95] do tile;
-    // ~72% das casas acendem (hash da instancia), sem geometria nova.
-    // cantoJanela: so os vertices da face da janela (uv nos cantos do
-    // sub-rect) — sem isso a parede modulo 1 acenderia um retangulo.
-    float cantoJanela=step(abs(uv.x-0.62),0.01)+step(abs(uv.x-0.94),0.01);
-    cantoJanela*=step(abs(uv.y-0.55),0.01)+step(abs(uv.y-0.95),0.01);
+    // Janela = modulo 1 no sub-rect [0.62,0.55]-[0.94,0.95] do tile
+    // madeira; o atributo uv ja e do ATLAS (casaFace grava TILE+sub*0.5),
+    // entao no atributo a janela mora em x[0.31,0.47] y[0.775,0.975] —
+    // a mascara testa ESSE espaco (testar o sub-rect deixava a janela
+    // morta). ~72% das casas acendem (hash), sem geometria nova.
+    // cantoJanela: so os vertices da face da janela (uv nos cantos) —
+    // sem isso a parede modulo 1 acenderia um retangulo.
+    float cantoJanela=step(abs(uv.x-0.31),0.005)+step(abs(uv.x-0.47),0.005);
+    cantoJanela*=step(abs(uv.y-0.775),0.005)+step(abs(uv.y-0.975),0.005);
     vjanela=vec3(uv, step(0.5,modulo)*step(modulo,1.5)*min(cantoJanela,1.0)
       *step(fract(hash*7.13+0.31),0.72));
     gl_Position=mvp*vec4(p,1.0);
@@ -2096,8 +2099,8 @@ function initGL(note) {
       +max(dot(n,-uSolDir),0.0)*0.30*uNoite; // sol da hora + luar
     vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
     col*=uAmbiente;
-    float jan=vjanela.z*smoothstep(0.66,0.70,vjanela.x)*smoothstep(0.90,0.86,vjanela.x)
-      *smoothstep(0.59,0.63,vjanela.y)*smoothstep(0.91,0.87,vjanela.y);
+    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*smoothstep(0.45,0.43,vjanela.x)
+      *smoothstep(0.795,0.815,vjanela.y)*smoothstep(0.955,0.935,vjanela.y);
     col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92); // janela acesa
     col=mix(col,corHorizonte(0.2),fadeSimbolo(vpos)*0.88); // simbolo cede ao recorte
     col=nevoa(col,vpos);
@@ -2723,10 +2726,10 @@ function initGL(note) {
     if(uEpoca>0.85&&fract(hash*9.17+0.41)>0.55) tint*=vec3(0.95,1.02,1.08);
     vtom=tint*inst2.z; vpos=p;
     vnovo=(1.0-smoothstep(0.97,1.0,obra))*step(0.5,aMod);
-    // cantoJanela: so os vertices da face da janela (uv nos cantos do
-    // sub-rect) — sem isso a parede modulo 1 acenderia um retangulo.
-    float cantoJanela=step(abs(uv.x-0.62),0.01)+step(abs(uv.x-0.94),0.01);
-    cantoJanela*=step(abs(uv.y-0.55),0.01)+step(abs(uv.y-0.95),0.01);
+    // cantoJanela idem casa-simbolo: uv do atributo ja e do atlas,
+    // janela em x[0.31,0.47] y[0.775,0.975].
+    float cantoJanela=step(abs(uv.x-0.31),0.005)+step(abs(uv.x-0.47),0.005);
+    cantoJanela*=step(abs(uv.y-0.775),0.005)+step(abs(uv.y-0.975),0.005);
     vjanela=vec3(uv, step(0.5,modulo)*step(modulo,1.5)*min(cantoJanela,1.0)
       *step(fract(hash*7.13+0.31),0.72)); // idem casa-simbolo
     gl_Position=mvp*vec4(p,1.0);
@@ -2741,8 +2744,8 @@ function initGL(note) {
       +max(dot(n,-uSolDir),0.0)*0.30*uNoite;
     vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
     col*=uAmbiente;
-    float jan=vjanela.z*smoothstep(0.66,0.70,vjanela.x)*smoothstep(0.90,0.86,vjanela.x)
-      *smoothstep(0.59,0.63,vjanela.y)*smoothstep(0.91,0.87,vjanela.y);
+    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*smoothstep(0.45,0.43,vjanela.x)
+      *smoothstep(0.795,0.815,vjanela.y)*smoothstep(0.955,0.935,vjanela.y);
     col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92);
     o=saidaLocal(col,vpos);
     if(o.a<0.004) discard;
