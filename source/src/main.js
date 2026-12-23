@@ -2350,7 +2350,7 @@ function initGL(note) {
       float h=fract(sin(dot(g,vec3(12.9898,78.233,37.719)))*43758.5453);
       float d=length(fract(dir*180.0)-0.5);
       col+=vec3(0.90,0.93,1.0)*uNoite*smoothstep(0.02,0.25,dir.y)
-        *step(0.997,h)*smoothstep(0.10,0.0,d)*0.8;
+        *step(0.997,h)*(1.0-smoothstep(0.0,0.10,d))*0.8;
     }
     if(uGrade>0.5) col=grade(col);
     o=vec4(col,1.0);
@@ -2732,8 +2732,8 @@ function initGL(note) {
       +max(dot(n,-uSolDir),0.0)*0.30*uNoite; // sol da hora + luar
     vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
     col*=uAmbiente;
-    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*smoothstep(0.45,0.43,vjanela.x)
-      *smoothstep(0.795,0.815,vjanela.y)*smoothstep(0.955,0.935,vjanela.y);
+    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*(1.0-smoothstep(0.43,0.45,vjanela.x))
+      *smoothstep(0.795,0.815,vjanela.y)*(1.0-smoothstep(0.935,0.955,vjanela.y));
     col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92); // janela acesa
     col=mix(col,corHorizonte(0.2),fadeSimbolo(vpos)*0.88); // simbolo cede ao recorte
     col=nevoa(col,vpos);
@@ -3445,8 +3445,8 @@ function initGL(note) {
     vec3 col=iluminarHemisferio(texture(uAtlas,vuv).rgb*vtom*(1.0+0.10*vnovo),n)
       *contatoAO(vLocalY)
       *(1.0-0.45*sombraLocal(vpos,n)*uSolForca);
-    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*smoothstep(0.45,0.43,vjanela.x)
-      *smoothstep(0.795,0.815,vjanela.y)*smoothstep(0.955,0.935,vjanela.y);
+    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*(1.0-smoothstep(0.43,0.45,vjanela.x))
+      *smoothstep(0.795,0.815,vjanela.y)*(1.0-smoothstep(0.935,0.955,vjanela.y));
     col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92);
     o=saidaLocal(col,vpos);
     if(o.a<0.004) discard;
@@ -4177,7 +4177,7 @@ function initGL(note) {
   }`, `#version 300 es
   precision highp float; in vec2 vuv; uniform float uAlfaBlob; out vec4 o;
   void main(){
-    float a = uAlfaBlob * smoothstep(0.5, 0.12, length(vuv - 0.5));
+    float a = uAlfaBlob * (1.0 - smoothstep(0.12, 0.5, length(vuv - 0.5)));
     if (a < 0.004) discard;
     o = vec4(vec3(0.04, 0.08, 0.14), a);
   }`);
@@ -4441,7 +4441,7 @@ function initGL(note) {
   out vec4 o;
   void main(){
     float a = 0.35 * uAlfaPart * uSolForca * (0.25 + 0.75 * uTom)
-      * smoothstep(0.5, 0.0, length(vuv - 0.5))
+      * (1.0 - smoothstep(0.0, 0.5, length(vuv - 0.5)))
       * smoothstep(1.2, 4.0, vDist);
     if (a < 0.004) discard;
     vec3 cor = mix(vec3(0.85, 0.78, 0.62), vec3(1.0, 0.85, 0.55), uTom);

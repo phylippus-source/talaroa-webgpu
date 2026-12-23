@@ -356,7 +356,7 @@
       float h=fract(sin(dot(g,vec3(12.9898,78.233,37.719)))*43758.5453);
       float d=length(fract(dir*180.0)-0.5);
       col+=vec3(0.90,0.93,1.0)*uNoite*smoothstep(0.02,0.25,dir.y)
-        *step(0.997,h)*smoothstep(0.10,0.0,d)*0.8;
+        *step(0.997,h)*(1.0-smoothstep(0.0,0.10,d))*0.8;
     }
     if(uGrade>0.5) col=grade(col);
     o=vec4(col,1.0);
@@ -472,8 +472,8 @@
       +max(dot(n,-uSolDir),0.0)*0.30*uNoite; // sol da hora + luar
     vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
     col*=uAmbiente;
-    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*smoothstep(0.45,0.43,vjanela.x)
-      *smoothstep(0.795,0.815,vjanela.y)*smoothstep(0.955,0.935,vjanela.y);
+    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*(1.0-smoothstep(0.43,0.45,vjanela.x))
+      *smoothstep(0.795,0.815,vjanela.y)*(1.0-smoothstep(0.935,0.955,vjanela.y));
     col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92); // janela acesa
     col=mix(col,corHorizonte(0.2),fadeSimbolo(vpos)*0.88); // simbolo cede ao recorte
     col=nevoa(col,vpos);
@@ -728,8 +728,8 @@
     vec3 col=iluminarHemisferio(texture(uAtlas,vuv).rgb*vtom*(1.0+0.10*vnovo),n)
       *contatoAO(vLocalY)
       *(1.0-0.45*sombraLocal(vpos,n)*uSolForca);
-    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*smoothstep(0.45,0.43,vjanela.x)
-      *smoothstep(0.795,0.815,vjanela.y)*smoothstep(0.955,0.935,vjanela.y);
+    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*(1.0-smoothstep(0.43,0.45,vjanela.x))
+      *smoothstep(0.795,0.815,vjanela.y)*(1.0-smoothstep(0.935,0.955,vjanela.y));
     col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92);
     o=saidaLocal(col,vpos);
     if(o.a<0.004) discard;
@@ -841,7 +841,7 @@
   }`,`#version 300 es
   precision highp float; in vec2 vuv; uniform float uAlfaBlob; out vec4 o;
   void main(){
-    float a = uAlfaBlob * smoothstep(0.5, 0.12, length(vuv - 0.5));
+    float a = uAlfaBlob * (1.0 - smoothstep(0.12, 0.5, length(vuv - 0.5)));
     if (a < 0.004) discard;
     o = vec4(vec3(0.04, 0.08, 0.14), a);
   }`),Xa={mvp:o.getUniformLocation(Ua,"mvp"),solDir:o.getUniformLocation(Ua,"uSolDir"),raioBase:o.getUniformLocation(Ua,"uRaioBase"),altBase:o.getUniformLocation(Ua,"uAltBase"),centroRaio:o.getUniformLocation(Ua,"uCentroRaio"),alfaBlob:o.getUniformLocation(Ua,"uAlfaBlob")},gs=V(new Float32Array([-1,-1,1,-1,-1,1,1,1]));function As(e,n,f){if(!(!O0||ca[t.qualidade]>0||n.solForca<=.05)){o.useProgram(Ua),o.uniformMatrix4fv(Xa.mvp,!1,e),o.uniform3fv(Xa.solDir,n.solDir),o.uniform1f(Xa.alfaBlob,.28*n.solForca*f),o.enable(o.BLEND),o.blendFunc(o.SRC_ALPHA,o.ONE_MINUS_SRC_ALPHA),o.depthMask(!1),o.enable(o.POLYGON_OFFSET_FILL),o.polygonOffset(-1,-1),o.bindBuffer(o.ARRAY_BUFFER,gs),o.enableVertexAttribArray(0),o.vertexAttribPointer(0,2,o.FLOAT,!1,0,0),o.vertexAttribDivisor(0,0),o.enableVertexAttribArray(3),o.enableVertexAttribArray(4),o.vertexAttribDivisor(3,1),o.vertexAttribDivisor(4,1),o.uniform4f(Xa.centroRaio,0,0,0,0);for(const[i,v,s]of[[Pa,4.6,5],[Na,2.9,7.7],[Oa,6,9]])i.n&&(o.uniform1f(Xa.raioBase,v),o.uniform1f(Xa.altBase,s),o.bindBuffer(o.ARRAY_BUFFER,i.i1),o.vertexAttribPointer(3,4,o.FLOAT,!1,0,0),o.bindBuffer(o.ARRAY_BUFFER,i.i2),o.vertexAttribPointer(4,4,o.FLOAT,!1,0,0),o.drawArraysInstanced(o.TRIANGLE_STRIP,0,4,i.n));if(t.avatar.ativo&&t.avatar.modo==="pe"&&t.recorte.t>.85){const i=Ga(t.centerX,t.centerZ),v=qo(i.x,i.z,Zo);o.uniform4f(Xa.centroRaio,i.x,v,i.z,.55),o.drawArraysInstanced(o.TRIANGLE_STRIP,0,4,1)}o.disable(o.POLYGON_OFFSET_FILL),o.depthMask(!0),o.disableVertexAttribArray(3),o.disableVertexAttribArray(4),o.vertexAttribDivisor(3,0),o.vertexAttribDivisor(4,0),f>=.999&&o.disable(o.BLEND)}}const Qe=`#version 300 es
@@ -917,7 +917,7 @@
   out vec4 o;
   void main(){
     float a = 0.35 * uAlfaPart * uSolForca * (0.25 + 0.75 * uTom)
-      * smoothstep(0.5, 0.0, length(vuv - 0.5))
+      * (1.0 - smoothstep(0.0, 0.5, length(vuv - 0.5)))
       * smoothstep(1.2, 4.0, vDist);
     if (a < 0.004) discard;
     vec3 cor = mix(vec3(0.85, 0.78, 0.62), vec3(1.0, 0.85, 0.55), uTom);

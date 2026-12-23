@@ -1845,3 +1845,8 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   chão do recorte. Quadrado agora é multiplicação (`q*q`), nos dois
   trilhos. Bateria 28 verdes antes e depois (teste não pega NaN de
   shader; olho no G52 é a prova).
+- **GLSL definido (conserto preventivo, 23/12):** smoothstep com
+  bordas invertidas (edge0>edge1) é indefinido na especificação;
+  blob (C1-5), partículas (C1-6), estrela do céu e janela âmbar
+  usavam a forma invertida e dependiam do driver. Agora
+  `1.0-smoothstep(baixo,alto,x)`, visual idêntico onde já funcionava.
