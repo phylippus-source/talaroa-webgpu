@@ -60,7 +60,20 @@
     .sem-hud #hud, .sem-hud #sites, .sem-hud #bussola, .sem-hud #medidor { display:none; }
     @media (min-height:700px) { #medidor { display:block; } }
     @media (pointer:fine) { #joystick,#up,#down,#flash { display:none; } #som { left:calc(14px + env(safe-area-inset-left)); bottom:calc(14px + env(safe-area-inset-bottom)); } #hora { left:calc(14px + env(safe-area-inset-left)); bottom:calc(70px + env(safe-area-inset-bottom)); } #avatar { left:calc(14px + env(safe-area-inset-left)); bottom:calc(126px + env(safe-area-inset-bottom)); } #acao { left:calc(70px + env(safe-area-inset-left)); bottom:calc(14px + env(safe-area-inset-bottom)); } #teclas { display:block; } }
-    @media (max-height:520px) { #sites { grid-template-columns:1fr 1fr 1fr; max-height:calc(100dvh - 170px); } #teclas { display:none; } }
+    /* Retrato estreito (G52 ~393px): HUD ao lado da qualidade sobrava
+       ~157px e o objetivo virava coluna de 6 linhas. Desce pra baixo da
+       fileira da qualidade e alarga ate antes da coluna de vistas. */
+    @media (max-width:560px) { #hud { top:calc(72px + env(safe-area-inset-top)); max-width:calc(100dvw - 96px); } }
+    /* Paisagem baixa (G52 ~393px de altura): a coluna unica de botoes
+       chegava a bottom:424px e som/hora/avatar nasciam fora da tela.
+       Vira duas colunas de tres acima do joystick; HUD alarga p/ nao
+       empilhar linhas sobre os botoes. */
+    @media (max-height:520px) { #sites { grid-template-columns:1fr 1fr 1fr; max-height:calc(100dvh - 170px); } #teclas { display:none; }
+      #hud { max-width:min(460px,calc(100dvw - 260px)); }
+      #down { bottom:calc(126px + env(safe-area-inset-bottom)); } #up { bottom:calc(176px + env(safe-area-inset-bottom)); } #flash { bottom:calc(226px + env(safe-area-inset-bottom)); }
+      #som { left:calc(95px + env(safe-area-inset-left)); bottom:calc(126px + env(safe-area-inset-bottom)); }
+      #hora { left:calc(95px + env(safe-area-inset-left)); bottom:calc(176px + env(safe-area-inset-bottom)); }
+      #avatar { left:calc(95px + env(safe-area-inset-left)); bottom:calc(226px + env(safe-area-inset-bottom)); } }
 </style>
 </head>
 <body>

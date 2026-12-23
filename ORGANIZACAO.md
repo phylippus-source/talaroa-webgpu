@@ -1707,3 +1707,9 @@ autor no Moto G52.
   (Q/↑ sobe, E/↓ desce). Par `joyUp`/`joyDown` alinhado às teclas,
   inclusive a guarda do Flash (comandar descer segura a subida
   automática); linha de teclas do HUD agora diz "Q sobe · E desce".
+- **HUD/controles cabem no G52 retrato e paisagem:** no retrato o HUD
+  desce pra baixo da fileira de qualidade e alarga (antes ~157 px de
+  largura, objetivo em coluna de ~6 linhas); em paisagem a coluna
+  única de botões chegava a `bottom:424px` e som/hora/avatar nasciam
+  fora da tela (~393 px de altura) — vira duas colunas de três acima
+  do joystick. Só CSS do template, geometria conferida por conta.
