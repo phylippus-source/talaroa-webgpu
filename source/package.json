@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "build:readable": "node build.mjs --readable"
+    "build:readable": "node build.mjs --readable",
+    "test": "node --test test_*.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

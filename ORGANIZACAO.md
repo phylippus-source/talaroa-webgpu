@@ -39,19 +39,22 @@ simples + textura procedural pintada + cor de diorama).
 ```
 talaroa-webgpu/
 ├── index.html          ← jogo publicado (build gerado, NÃO editar à mão)
+├── README.md           ← porta de entrada curta (jogar/build/testar)
 ├── atlas/              ← Atlas de Talaroa publicado (index.html + assets/ WebP)
 ├── source/             ← fonte do jogo
 │   ├── src/
 │   │   ├── math.js     ← 42 linhas: clamp, mix, smoothstep, hash, ruído, fBm
-│   │   ├── world.js    ← 215 linhas: geração do mundo e cor do terreno
-│   │   └── main.js     ← 1.404 linhas: todo o resto (ver divisão abaixo)
+│   │   ├── heightmap_data.js ← heightmap embutido (1 linha, dado)
+│   │   ├── world.js    ← ~1.000 linhas: mundo, recorte 1:1, cor do terreno
+│   │   ├── editor.js   ← ~410 linhas: editor de heightmap (ferramenta)
+│   │   └── main.js     ← ~4.840 linhas: todo o resto (ver divisão abaixo)
 │   ├── template.html   ← casca HTML/CSS do HUD e dos controles
 │   ├── build.mjs       ← concatena src/*.js num escopo só, minifica, gera ../index.html
 │   ├── test_world.mjs      ← cânone do relevo/hash e colisão (6 testes)
 │   ├── test_qualidade.mjs  ← níveis, queda automática e persistência (9 testes)
-│   ├── test_besiege.mjs    ← construção modular por época (1 teste)
+│   ├── test_besiege.mjs    ← construção modular + dirigível (2 testes)
 │   ├── test_hud.mjs        ← HUD (0 testes: eram só string/forma, podados)
-│   ├── test_lod.mjs        ← LOD/impostores e pluma (2 testes)
+│   ├── test_lod.mjs        ← LOD/impostores, pluma e frustum (3 testes)
 │   ├── test_vistas.mjs     ← vistas temporárias de foco (2 testes)
 │   ├── test_camera.mjs     ← câmera exploradora e colisão (6 testes)
 │   ├── package.json / package-lock.json
@@ -67,10 +70,12 @@ preserva esses dois caminhos.
 ## O que está bem
 
 - **Um arquivo publicado, zero asset externo.** O jogo inteiro é o
-  `index.html` gerado (~54 KB); textura, som e mundo nascem de código.
+  `index.html` gerado (~241 KB, ~109 KB gzip); textura, som e mundo
+  nascem de código.
 - **Fonte separada do build.** Edita-se `source/`, o build gera a raiz.
-- **Testes por assunto**, 26 no total (poda de 23/12/2026, abaixo),
-  rodando sobre o código real em ~3,4 s.
+- **Testes por assunto**, 28 no total (poda de 23/12/2026, abaixo;
+  +1 do dirigível e +1 do frustum, bugs reais), rodando sobre o
+  código real em ~2 s (`npm test` em `source/`).
 
 ## Testes: poda e regra (23/12/2026)
 
@@ -90,13 +95,13 @@ sem mudar comportamento do jogo:
 
 ## O que precisa de intervenção
 
-1. **`main.js` concentra 85% do código** (~1.390 de ~1.650 linhas): qualidade,
+1. **`main.js` concentra ~77% do código** (~4.840 de ~6.300 linhas): qualidade,
    HUD, texturas, render, controles e boot no mesmo arquivo. É o gargalo de
    manutenção e de auditoria externa.
 2. ~~Documentos `TASK_*.md` obsoletos~~ — **apagados em 22/12/2026** (limpeza
    abaixo), a pedido do autor: fica só o cânone já feito.
-3. **Sem README.** Quem abre o repo não sabe o que é o produto, como buildar
-   nem como testar. Este arquivo cobre parte; um `README.md` curto cobre o resto.
+3. ~~**Sem README.**~~ — **feito em 23/12/2026** (passada pré-auditoria):
+   `README.md` curto com jogar/build/testar apontando pra este arquivo.
 4. ~~`build.mjs` guarda código morto (`minWgsl`)~~ — **limpo em 22/12/2026**.
    A lista de arquivos continua manual: ao dividir o `main.js`, a ordem de
    concatenação vira contrato (documentado no plano abaixo).
@@ -105,11 +110,11 @@ sem mudar comportamento do jogo:
 
 ## Divisão do código: hoje e proposta
 
-Hoje são três partes concatenadas **nesta ordem, num escopo só** (sem módulos
-ES — é assim que o build funciona e que os testes leem o fonte):
+Hoje são cinco partes concatenadas **nesta ordem, num escopo só** (sem
+módulos ES — é assim que o build funciona e que os testes leem o fonte):
 
 ```
-math.js  →  world.js  →  main.js
+math.js  →  heightmap_data.js  →  world.js  →  editor.js  →  main.js
 ```
 
 - **`math.js`** não depende de nada. Funções puras.
@@ -155,12 +160,13 @@ do Tempo: estágios por era), `som.js` (áudio adaptativo). Entram entre
 
 ## Melhorias sugeridas, em ordem
 
-1. **Este documento** na raiz (feito) + `README.md` curto apontando pra ele.
+1. ~~**Este documento** na raiz + `README.md` curto~~ — feitos.
 2. ~~Arquivar `TASK_*.md`~~ — feito por exclusão em 22/12/2026.
 3. **Fatiar o `main.js`** pelo plano detalhado abaixo, parte a parte, testes
    verdes — só com aprovação do autor, corte a corte.
 4. ~~Limpar o código morto do `build.mjs`~~ — feito em 22/12/2026.
-5. **Script único de teste** no `package.json` (`npm test` roda os quatro).
+5. ~~**Script único de teste** no `package.json`~~ — feito em
+   23/12/2026: `npm test` roda a bateria podada inteira.
 6. **Decidir o nome final** do produto e, se for o caso, do repositório —
    sabendo que renomear o repo muda a URL do Pages.
 
@@ -1760,3 +1766,8 @@ autor no Moto G52.
   legível (`role=alert`). `webglcontextlost` agora avisa e o
   `restored` recarrega limpo, em vez de congelar a tela sem
   explicação (entrega/qualidade já persistem no reload).
+- **Dívidas documentais pagas:** `README.md` curto (jogar/build/
+  testar, apontando pra este documento), `npm test` roda a bateria
+  inteira e o mapa/contagens deste documento foram reconciliados
+  com o código atual (arquivos do editor/heightmap, ~4.840 linhas de
+  `main.js`, 28 testes, `index.html` ~241 KB).
