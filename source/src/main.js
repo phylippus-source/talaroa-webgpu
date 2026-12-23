@@ -4802,35 +4802,192 @@ function initGL(note) {
       ? S.targetY + (chao - S.targetY) * Math.min(1, dt * 8) : chao;
   }
 
-  const postProg = prog(`#version 300 es
+  // Bloom novo (auditoria Gemini C1-7): bright-pass com limiar
+  // (smoothstep 0,82-1,40 — preserva janela ambar ~1,06 e disco
+  // solar 1,35, sombra fica seca) + blur reduzido, no lugar dos 33
+  // taps full-res sem limiar que lavavam o meio-tom. Medio: blur
+  // separavel 5-tap a 1/4 res (~12x menos banda). Alto: Dual-Kawase
+  // 1/2->1/4->1/8->1/4->1/2 aditivo, halo sem anel. Baixo intocado
+  // (pos=false, zero FBO).
+  const QUAD_VS = `#version 300 es
   layout(location=0) in vec2 p; out vec2 uv;
-  void main(){ uv=p*0.5+0.5; gl_Position=vec4(p,0.0,1.0); }`,
-  `#version 300 es
+  void main(){ uv=p*0.5+0.5; gl_Position=vec4(p,0.0,1.0); }`;
+  const brightProg = prog(QUAD_VS, `#version 300 es
   precision highp float; in vec2 uv; uniform sampler2D tex; out vec4 o;
+  void main(){
+    vec3 c = texture(tex, uv).rgb;
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    o = vec4(c * smoothstep(0.82, 1.40, lum), 1.0);
+  }`);
+  const blurProg = prog(QUAD_VS, `#version 300 es
+  precision highp float; in vec2 uv;
+  uniform sampler2D tex; uniform vec2 uDir; out vec4 o;
+  void main(){
+    vec3 c = texture(tex, uv).rgb * 0.375;
+    c += (texture(tex, uv + uDir).rgb +
+          texture(tex, uv - uDir).rgb) * 0.25;
+    c += (texture(tex, uv + uDir * 2.0).rgb +
+          texture(tex, uv - uDir * 2.0).rgb) * 0.0625;
+    o = vec4(c, 1.0);
+  }`);
+  const kawaseProg = prog(QUAD_VS, `#version 300 es
+  precision highp float; in vec2 uv;
+  uniform sampler2D tex; uniform vec2 uTexel;
+  uniform float uModo; uniform float uBright; out vec4 o;
+  vec3 amostra(vec2 p){
+    vec3 c = texture(tex, p).rgb;
+    if (uBright > 0.5) {
+      float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c *= smoothstep(0.82, 1.40, lum);
+    }
+    return c;
+  }
+  void main(){
+    vec3 c;
+    if (uModo < 0.5) { // down: 4 taps diagonais
+      c = (amostra(uv + uTexel * vec2(0.5, 0.5)) +
+           amostra(uv + uTexel * vec2(-0.5, 0.5)) +
+           amostra(uv + uTexel * vec2(0.5, -0.5)) +
+           amostra(uv + uTexel * vec2(-0.5, -0.5))) * 0.25;
+    } else { // up: 8 taps (cruz 2x + diagonais 1x) / 12
+      c = (amostra(uv + uTexel * vec2(-1.0, 0.0)) +
+           amostra(uv + uTexel * vec2(1.0, 0.0)) +
+           amostra(uv + uTexel * vec2(0.0, -1.0)) +
+           amostra(uv + uTexel * vec2(0.0, 1.0))) * 2.0
+        + amostra(uv + uTexel * vec2(-0.5, -0.5))
+        + amostra(uv + uTexel * vec2(0.5, -0.5))
+        + amostra(uv + uTexel * vec2(-0.5, 0.5))
+        + amostra(uv + uTexel * vec2(0.5, 0.5));
+      c /= 12.0;
+    }
+    o = vec4(c, 1.0);
+  }`);
+  const postProg = prog(QUAD_VS, `#version 300 es
+  precision highp float; in vec2 uv;
+  uniform sampler2D tex; uniform sampler2D bloomTex;
+  uniform float uBloomForca; out vec4 o;
   ${GLSL_GRADE}
   float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   void main(){
-    vec3 c=texture(tex,uv).rgb;
-    vec3 bloom=vec3(0.0); float wsum=0.0;
-    for(int r=1;r<=4;r++){
-      float rad=float(r)*0.006; float w=1.0/float(r);
-      vec3 s=vec3(0.0);
-      for(int i=0;i<8;i++){
-        float a=float(i)*0.785398;
-        vec3 t=texture(tex,uv+vec2(cos(a),sin(a))*rad).rgb;
-        float lum=dot(t,vec3(0.2126,0.7152,0.0722));
-        s+=t/(1.0+lum);
-      }
-      bloom+=s/8.0*w; wsum+=w;
-    }
-    bloom/=wsum;
-    c=mix(c,bloom,0.12)+bloom*0.06;
-    float vig=1.0-0.25*pow(length(uv-0.5)*1.4,2.0);
-    c*=vig;
-    o=vec4(grade(c)+(hash(gl_FragCoord.xy)-0.5)/255.0,1.0);
+    vec3 c = texture(tex, uv).rgb +
+      texture(bloomTex, uv).rgb * uBloomForca;
+    float vig = 1.0 - 0.25 * pow(length(uv - 0.5) * 1.4, 2.0);
+    c *= vig;
+    o = vec4(grade(c) + (hash(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
   }`);
-  const postU = { tex: gl.getUniformLocation(postProg, 'tex') };
-  let fbo = null, fboTex = null, fboDepth = null, fboW = 0, fboH = 0, fboOk = false;
+  const brightU = { tex: gl.getUniformLocation(brightProg, 'tex') };
+  const blurU = { tex: gl.getUniformLocation(blurProg, 'tex'),
+    dir: gl.getUniformLocation(blurProg, 'uDir') };
+  const kawaseU = { tex: gl.getUniformLocation(kawaseProg, 'tex'),
+    texel: gl.getUniformLocation(kawaseProg, 'uTexel'),
+    modo: gl.getUniformLocation(kawaseProg, 'uModo'),
+    bright: gl.getUniformLocation(kawaseProg, 'uBright') };
+  const postU = { tex: gl.getUniformLocation(postProg, 'tex'),
+    bloomTex: gl.getUniformLocation(postProg, 'bloomTex'),
+    bloomForca: gl.getUniformLocation(postProg, 'uBloomForca') };
+  let bloomAlvos = [], bloomChave = '';
+  function ensureBloom(w, h) {
+    const alto = QORDEM[S.qualidade] > 1;
+    const chave = w + 'x' + h + (alto ? 'A' : 'M') + (fboHdr ? 'H' : 'L');
+    if (bloomChave === chave) return bloomAlvos.length > 0;
+    for (const a of bloomAlvos) {
+      gl.deleteFramebuffer(a.fbo); gl.deleteTexture(a.tex);
+    }
+    bloomAlvos = []; bloomChave = chave;
+    const escalas = alto ? [2, 4, 8] : [4, 4]; // Medio: ping-pong 1/4
+    for (const esc of escalas) {
+      const aw = Math.max(1, Math.floor(w / esc));
+      const ah = Math.max(1, Math.floor(h / esc));
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      if (fboHdr) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, aw, ah,
+        0, gl.RGBA, gl.HALF_FLOAT, null);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, aw, ah, 0,
+        gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const fboAlvo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboAlvo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D, tex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !==
+          gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        for (const a of bloomAlvos) {
+          gl.deleteFramebuffer(a.fbo); gl.deleteTexture(a.tex);
+        }
+        gl.deleteFramebuffer(fboAlvo); gl.deleteTexture(tex);
+        bloomAlvos = []; return false; // sem bloom, composicao seca
+      }
+      bloomAlvos.push({ fbo: fboAlvo, tex, w: aw, h: ah });
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return true;
+  }
+  function desenharBloom() {
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 0);
+    const quad = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const fonte = tex => {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+    };
+    const ok = ensureBloom(canvas.width, canvas.height);
+    let bloomTexFinal = fboTex, forca = 0;
+    if (ok && QORDEM[S.qualidade] > 1) { // Alto: Dual-Kawase 3 niveis
+      gl.useProgram(kawaseProg); gl.uniform1i(kawaseU.tex, 0);
+      let entrada = fboTex, ew = canvas.width, eh = canvas.height;
+      bloomAlvos.forEach((alvo, i) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, alvo.fbo);
+        gl.viewport(0, 0, alvo.w, alvo.h);
+        fonte(entrada);
+        gl.uniform2f(kawaseU.texel, 1 / ew, 1 / eh);
+        gl.uniform1f(kawaseU.modo, 0);
+        gl.uniform1f(kawaseU.bright, i === 0 ? 1 : 0);
+        quad();
+        entrada = alvo.tex; ew = alvo.w; eh = alvo.h;
+      });
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); // up aditivo
+      gl.uniform1f(kawaseU.modo, 1); gl.uniform1f(kawaseU.bright, 0);
+      for (let i = bloomAlvos.length - 2; i >= 0; i--) {
+        const alvo = bloomAlvos[i], menor = bloomAlvos[i + 1];
+        gl.bindFramebuffer(gl.FRAMEBUFFER, alvo.fbo);
+        gl.viewport(0, 0, alvo.w, alvo.h);
+        fonte(menor.tex);
+        gl.uniform2f(kawaseU.texel, 1 / menor.w, 1 / menor.h);
+        quad();
+      }
+      gl.disable(gl.BLEND);
+      bloomTexFinal = bloomAlvos[0].tex; forca = 0.6;
+    } else if (ok) { // Medio: bright + blur separavel a 1/4
+      const [a, b] = bloomAlvos;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, a.fbo);
+      gl.viewport(0, 0, a.w, a.h);
+      gl.useProgram(brightProg); gl.uniform1i(brightU.tex, 0);
+      fonte(fboTex); quad();
+      gl.useProgram(blurProg); gl.uniform1i(blurU.tex, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, b.fbo);
+      fonte(a.tex); gl.uniform2f(blurU.dir, 1 / a.w, 0); quad();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, a.fbo);
+      fonte(b.tex); gl.uniform2f(blurU.dir, 0, 1 / a.h); quad();
+      bloomTexFinal = a.tex; forca = 0.6;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(postProg);
+    fonte(fboTex); gl.uniform1i(postU.tex, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, bloomTexFinal);
+    gl.uniform1i(postU.bloomTex, 1);
+    gl.uniform1f(postU.bloomForca, forca);
+    quad();
+  }
+  let fbo = null, fboTex = null, fboDepth = null, fboW = 0, fboH = 0, fboOk = false, fboHdr = false;
   function ensureFbo(w, h) {
     if (fbo && fboW === w && fboH === h) return fboOk; // GPU recusou: nao fingir ok nos quadros seguintes
     if (fbo) gl.deleteFramebuffer(fbo);
@@ -4838,6 +4995,7 @@ function initGL(note) {
     if (fboDepth) gl.deleteRenderbuffer(fboDepth);
     fboTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, fboTex);
     const hdr = gl.getExtension('EXT_color_buffer_float') && gl.getExtension('OES_texture_float_linear');
+    fboHdr = !!hdr;
     if (hdr) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -5077,15 +5235,7 @@ function initGL(note) {
     } // fim do mapa-mundo (pulado no recorte pleno)
     desenharRecorte(canvas.width / canvas.height, gGrade, tinta, tempoSeg, usePost ? fbo : null); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
     if (recortePleno) desenharCeu(); // ceu apos o recorte opaco: preenche alem da borda do chao
-    if (usePost) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.disable(gl.DEPTH_TEST);
-      gl.useProgram(postProg);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboTex);
-      gl.uniform1i(postU.tex, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    }
+    if (usePost) desenharBloom(); // C1-7: bright+blur/Kawase+composicao
   }
   requestAnimationFrame(frame);
 }

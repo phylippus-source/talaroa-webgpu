@@ -1814,3 +1814,9 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   por nível, alfa ≤0,35 com fade perto da lente, aditivo no
   barlavento e normal na poeira seca; some à noite. Centro da caixa
   3 m abaixo da câmera (desvio: não flutuar só na altura do olho).
+- **Bloom novo (C1-7):** fora os 33 taps full-res sem limiar.
+  Bright-pass smoothstep 0,82–1,40 (janela âmbar e disco solar
+  brilham, sombra seca); Médio blur separável 5-tap a 1/4 res;
+  Alto Dual-Kawase 1/2→1/4→1/8→1/4→1/2 aditivo; composição
+  cena+bloom·0,6+vinheta+grade. Baixo intocado. Aceite no PC
+  ?qualidade=medio&hora=0 / 16.5, sem anéis nem névoa cinza.
