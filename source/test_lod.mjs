@@ -108,4 +108,19 @@ t('pluma marco: piso garantido, nunca some, topo inteiro no Baixo', () => {
   assert(vivos >= 54, 'hash da pluma no piso: ' + vivos + '/90');
 });
 
+// Bug real (23/12, passada pre-auditoria): a versao reusada dos planos
+// lia m[12+j] (coluna de translacao) em vez de m[3+4j] (linha 3) e
+// cullava esfera na frente da camera. Identidade mascara o erro;
+// translacao nao.
+t('frustum culling: esfera na frente fica, fora some (MVP transladado)', () => {
+  const trecho = src.slice(src.indexOf('const planosReuso'),
+    src.indexOf('let tintaCache'));
+  const { planosFrustum, esferaVisivel } =
+    eval(trecho + ';({planosFrustum, esferaVisivel})');
+  const T = [1,0,0,0, 0,1,0,0, 0,0,1,0, -10,0,0,1]; // camera em x=10
+  assert(esferaVisivel(planosFrustum(T), 10, 0, 0, 0.5), 'frente cullada');
+  assert(!esferaVisivel(planosFrustum(T), 0, 0, 0, 0.5), 'fora ficou');
+  assert(!esferaVisivel(planosFrustum(T), 10, 0, 30, 0.5), 'atras ficou');
+});
+
 console.log(pass + ' testes LOD verdes');

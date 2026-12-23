@@ -4368,8 +4368,11 @@ function initGL(note) {
     // alocacao por frame (o consumidor le dentro do proprio frame).
     for (let i = 0; i < 3; i++) {
       for (let j = 0; j < 4; j++) {
-        planosReuso[i * 2][j] = m[12 + j] + m[i + 4 * j];
-        planosReuso[i * 2 + 1][j] = m[12 + j] - m[i + 4 * j];
+        // Linha 3 do MVP column-major e m[3+4j] (nao m[12+j], que e a
+        // coluna de translacao — erro meu na 1a versao reusada, cullava
+        // esfera na frente da camera; test_lod guarda agora).
+        planosReuso[i * 2][j] = m[3 + 4 * j] + m[i + 4 * j];
+        planosReuso[i * 2 + 1][j] = m[3 + 4 * j] - m[i + 4 * j];
       }
     }
     for (const p of planosReuso) {

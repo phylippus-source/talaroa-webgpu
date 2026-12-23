@@ -1744,3 +1744,8 @@ autor no Moto G52.
   chave do HUD são reusados, retângulo do joystick é medido 1× por
   gesto e `QUAL[nível]` é lido 1× por frame. Sem promessa de FPS:
   é tirar trabalho de JS/GC do caminho quente, prova no G52.
+- **Correção da correção (frustum):** a 1ª versão reusada dos planos
+  lia `m[12+j]` (coluna de translação) em vez de `m[3+4j]` (linha 3
+  do MVP column-major) e cullava esfera na frente da câmera —
+  identidade mascarava, MVP transladado provou. Consertado com teste
+  novo no `test_lod` (bug real, regra da poda; bateria 27→28).
