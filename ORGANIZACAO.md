@@ -1388,3 +1388,34 @@ G52 julga, sem verificação visual real desta frente): crepúsculo
 saturado demais no fresnel, noite clara/escura demais, janela virando
 retângulo ou não acendendo, estrela tremendo ao girar — ajuste é número
 em `tintaDia`, não redesenho.
+
+## Correção: água do mapa vazando no recorte (23/12/2026)
+
+Causa: no crossfade mapa↔recorte, casas/árvores-símbolo dissolvem via
+`fadeSimbolo`, mas o terreno/oceano do mapa-mundo (km) não tinha fade —
+com o alfa do recorte em t=52%→0,69, o mar/terra do mapa aparecia atrás
+do chão local como água fora do lugar.
+
+### Contrato
+
+- Fragmento do terreno, pós-`nevoa` e pré-`grade`: `apagaMapa =
+  smoothstep(0.25, 0.60, uRecorte.x) * (1 - smoothstep(18, 44 km,
+  dist(vpos.xz, uAncora)))`; `col = mix(col, corHorizonte(0.2),
+  apagaMapa * 0.96)` — mesma faixa 18–44 km e mesma cor do
+  `fadeSimbolo`, então símbolo e mapa somem juntos.
+- Fora da faixa (longe da âncora) ou com t<0,25 o mapa fica intacto:
+  vista geral e aproximação sem recorte não mudam. Resíduo de 4% evita
+  buraco de cor pura no horizonte durante a troca.
+- Sem draw call/geometria/uniform novos (`uRecorte`/`uAncora` já estavam
+  no `GLSL_NEVOA`); custo = 1 distance + 2 smoothstep/pixel de terreno.
+  Heightmap/editor/relevo/`world.js`/atlas intactos.
+
+### Onde olhar / risco
+
+Descer à vista 2 até o recorte abrir (t>0,6): atrás das casas de
+Kuralis não pode mais aparecer mar/terra do mapa-mundo — fundo vira cor
+de horizonte. Subir de volta: mapa reaparece sem corte. Risco (sem
+verificação visual nesta frente): halo de horizonte claro demais ao
+redor do recorte em t intermediário, ou resíduo de 4% ainda legível
+como mancha — ajuste é número (`0.96`/faixa do smoothstep), não
+redesenho.

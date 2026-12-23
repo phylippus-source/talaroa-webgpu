@@ -15,8 +15,9 @@
   // (metros) reusa nevoa() com uCamPos/uNevoaFaixa NAS UNIDADES DA CENA;
   // uRecorte e o mesmo nos dois regimes. fadeSimbolo espelha
   // RECORTE.fadeSimboloKm (18-44 km): casa/arvore-simbolo perto da ancora
-  // dissolve p/ a cor do horizonte conforme t sobe; terreno nunca apaga
-  // (continuidade do chao entre regimes).
+  // dissolve p/ a cor do horizonte conforme t sobe; o terreno/oceano do
+  // mapa apaga na mesma faixa no fragmento dele (apagaMapa, t 0,25-0,60)
+  // p/ nao vazar pelo alfa do crossfade atras do chao local.
   uniform vec2 uRecorte; uniform vec2 uAncora;
   float fadeSimbolo(vec3 wpos){
     return uRecorte.x * (1.0 - smoothstep(18.0, 44.0, distance(wpos.xz, uAncora)));
@@ -210,6 +211,13 @@
     }
     col=col*uAmbiente+luar; // tinta global pos-material, pre-nevoa
     col=nevoa(col,vpos);
+    // Recorte 1:1: o mapa-mundo (terreno/oceano em km) nao tinha fade \u2014
+    // vazava pelo alfa do crossfade e aparecia como agua/terra atras do
+    // chao local. Apaga p/ a cor do horizonte perto da ancora conforme t
+    // sobe (mesma faixa 18-44 km do fadeSimbolo); longe da ancora e com
+    // t baixo o mapa fica intacto.
+    float apagaMapa = smoothstep(0.25, 0.60, uRecorte.x) * (1.0 - smoothstep(18.0, 44.0, distance(vpos.xz, uAncora)));
+    col = mix(col, corHorizonte(0.2), apagaMapa * 0.96);
     if(uGrade>0.5) col=grade(col);
     float dith=(hash(sp)-0.5)/255.0;
     o=vec4(col+dith*uGrade,1.0);
