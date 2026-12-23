@@ -2398,9 +2398,11 @@ function initGL(note) {
       patchMats[m + 2] = altCor ? altCor[4] : 0; patchMats[m + 3] = pesoFoz(wx, wz);
       n += 3; m += 4;
     }
-    gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.bufferData(gl.ARRAY_BUFFER, patchVerts, gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.bufferData(gl.ARRAY_BUFFER, patchCols, gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, patchMbo); gl.bufferData(gl.ARRAY_BUFFER, patchMats, gl.DYNAMIC_DRAW);
+    // bufferSubData: buffers ja nasceram no tamanho cheio; bufferData
+    // realocava na GPU a cada movimento do patch.
+    gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, patchVerts);
+    gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, patchCols);
+    gl.bindBuffer(gl.ARRAY_BUFFER, patchMbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, patchMats);
   }
   // Quad do oceano abaixo do fundo clampado do mesh (-40 m = -0,48 Y):
   // antes a -0,25 ele escondia tudo abaixo de ~-21 m e o gradiente
@@ -3843,7 +3845,10 @@ function initGL(note) {
     const { mvp, camPos } = mvpRecorte(aspect);
     const faixaLocal = faixaNevoaLocalM(S.recorte.distLocalM);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    // Alfa cheio (t>=0,72): BLEND desligado — no Adreno o blend tela
+    // cheia forca leitura-modificacao-escrita do framebuffer a toa.
+    if (alfa >= 0.999) gl.disable(gl.BLEND);
+    else { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); }
     gl.useProgram(recProg);
     gl.uniformMatrix4fv(recU.mvp, false, mvp);
     gl.uniform1f(recU.grade, gGrade);
@@ -4463,12 +4468,34 @@ function initGL(note) {
     const m = mat4(canvas.width / canvas.height);
     const planos = planosFrustum(m);
     const faixa = faixaNevoaRecorte(S.dist, S.recorte, faixaNevoa(S.dist));
+    // Recorte pleno (auditoria Gemini C1-2): dentro da rua o mapa-mundo
+    // atras do chao opaco era ~155k tri + camada tela cheia jogados
+    // fora. Pula mapa inteiro; so o ceu desenha, DEPOIS do recorte
+    // (z=1 LEQUAL preenche o discard alem de 780 m). Restricao de
+    // seguranca distLocalM<=180: nevoa local fecha a 240 m e esconde a
+    // borda radial 640-780 m do chao.
+    const recortePleno = S.recorte.t >= 0.99 &&
+      S.recorte.distLocalM <= 180 && recSlots.some(s => s.pronta);
+    const desenharCeu = () => {
+      gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
+      gl.useProgram(skyProg);
+      gl.uniform1f(skyU.grade, gGrade);
+      gl.uniform3fv(skyU.fwd, baseCam.fwd); gl.uniform3fv(skyU.right, baseCam.right); gl.uniform3fv(skyU.up, baseCam.up);
+      gl.uniform1f(skyU.aspect, canvas.width / canvas.height);
+      gl.uniform1f(skyU.tanFov, Math.tan(meiaFov(S.dist, canvas.width / canvas.height)));
+      setTinta(skyU, tinta);
+      gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.depthMask(true); gl.depthFunc(gl.LESS);
+    };
     // Ordem frente->fundo entre opacos (imagem identica, depth decide):
     // patch, terreno global, oceano, arvores, passaros, casas, dirigivel
     // e so entao o ceu (z=1, LEQUAL, sem escrever depth) nos pixels que
     // nada cobriu; transparentes (nuvem/pluma) por cima do ceu. Antes o
     // ceu + oceano + global eram sombreados em tela cheia sob o patch —
     // o fragmento pesado do terreno rodava ~2,5x por pixel em Mandlav.
+    if (!recortePleno) {
     gl.useProgram(terrainProg);
     gl.uniformMatrix4fv(terrainU.mvp, false, m);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, detailTex);
@@ -4573,17 +4600,7 @@ function initGL(note) {
     desenharDirigivel(m, gGrade, tinta, tempoSeg, planos); // avatar: simbolo no mapa
     // Ceu por ultimo entre os opacos: z=1 + LEQUAL + sem escrever depth
     // = fragmento so onde nada cobriu (antes era tela cheia sob tudo).
-    gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
-    gl.useProgram(skyProg);
-    gl.uniform1f(skyU.grade, gGrade);
-    gl.uniform3fv(skyU.fwd, baseCam.fwd); gl.uniform3fv(skyU.right, baseCam.right); gl.uniform3fv(skyU.up, baseCam.up);
-    gl.uniform1f(skyU.aspect, canvas.width / canvas.height);
-    gl.uniform1f(skyU.tanFov, Math.tan(meiaFov(S.dist, canvas.width / canvas.height)));
-    setTinta(skyU, tinta);
-    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.vertexAttribDivisor(0, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.depthMask(true); gl.depthFunc(gl.LESS);
+    desenharCeu();
     // Transparentes sobre o ceu (blend correto contra o fundo real):
     // nuvem e pluma reusam o treeProg; uniforms persistem no programa,
     // so modo/lod/alpha e os atributos instanciados sao remontados.
@@ -4611,7 +4628,9 @@ function initGL(note) {
       gl.drawElementsInstanced(gl.TRIANGLES, blobIdx.length, gl.UNSIGNED_SHORT, 0, qual.pluma);
     }
     gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
+    } // fim do mapa-mundo (pulado no recorte pleno)
     desenharRecorte(canvas.width / canvas.height, gGrade, tinta, tempoSeg); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
+    if (recortePleno) desenharCeu(); // ceu apos o recorte opaco: preenche alem da borda do chao
     if (usePost) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.disable(gl.DEPTH_TEST);
