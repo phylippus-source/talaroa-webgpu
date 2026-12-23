@@ -1457,3 +1457,31 @@ de antes. Risco (sem verificação visual nesta frente): noite escura
 demais no G52 (ambiente 0,16 pode esmagar o shade assado), janela
 virando retângulo chapado contra o fundo escuro — ajuste é número em
 `tintaDia`/força do `jan`, não redesenho.
+
+## Correção: árvore-losango do recorte (23/12/2026)
+
+A copa da árvore de várzea (prop tipo 0) era um octaedro de 4 pontos —
+silhueta de losango/diamante de qualquer ângulo, leitura de objeto
+geométrico, não de copa. Vira bipirâmide de 6 lados, mais achatada.
+
+### Contrato
+
+- `octa` → `bipiramide(cx,cy,cz,rx,ry,rz,fase,cor,tipo)`: anel de 6
+  pontos, mesma orientação/winding do octaedro; **+4 tri/copa, +8
+  tri/árvore** no total. Só a árvore usava o `octa`.
+- Copa principal: cy 5,4→**5,2**, ry 2,3→**1,9** (topo 7,1, base 3,3),
+  fase 0. Segunda copa: cy 6,6→**6,45**, ry 1,5→**1,25**, fase **30°**
+  (arestas desencontradas da principal) — topo geral **7,7**, igual ao
+  topo de colisão (`obstaculosEntorno`); antes a segunda copa furava a
+  colisão (8,1). **rx=2,7 intacto**: pegada e colisão não mudam.
+- Tronco: altura 2,8→**3,6 m** (entra na copa, sem vão) e raio do topo
+  0,20→**0,26** (base 0,34 igual). Cores das copas/tronco inalteradas.
+- Árvore-símbolo do mapa-mundo não muda (outra malha); só o prop 1:1.
+
+### Onde olhar / risco
+
+Recorte de Kuralis de perto: copa hexagonal achatada, sem ponta de
+losango em cima/embaixo, tronco encontrando a copa. Risco (sem
+verificação visual nesta frente): copa achatada demais lendo como
+guarda-sol, ou fase de 30° criando aresta saliente estranha na segunda
+copa — ajuste é número (ry/fase em `malhaProp` tipo 0), não redesenho.

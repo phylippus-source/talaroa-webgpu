@@ -2847,21 +2847,31 @@ function initGL(note) {
               [cx,y1,cz]], cor, tipo);
       }
     };
-    const octa = (cx, cy, cz, rx, ry, rz, cor, tipo) => {
+    // Copa em bipiramide de 6 lados (antes octaedro de 4: silhueta de
+    // losango de qualquer angulo). Fase gira o anel p/ as duas copas nao
+    // alinharem as arestas. +4 tri/copa sobre o octaedro.
+    const bipiramide = (cx, cy, cz, rx, ry, rz, fase, cor, tipo) => {
       const top=[cx,cy+ry,cz], bot=[cx,cy-ry,cz];
-      const anel=[[cx+rx,cy,cz],[cx,cy,cz+rz],[cx-rx,cy,cz],[cx,cy,cz-rz]];
-      for (let k = 0; k < 4; k++) {
-        face([anel[k], anel[(k+1)%4], top], cor, tipo);
-        face([anel[(k+1)%4], anel[k], bot], cor, tipo);
+      const anel=[];
+      for (let k = 0; k < 6; k++) {
+        const a = fase + k * Math.PI / 3;
+        anel.push([cx+Math.cos(a)*rx, cy, cz+Math.sin(a)*rz]);
+      }
+      for (let k = 0; k < 6; k++) {
+        face([anel[k], anel[(k+1)%6], top], cor, tipo);
+        face([anel[(k+1)%6], anel[k], bot], cor, tipo);
       }
     };
     const MADEIRA=[0.42,0.30,0.19], MADEIRA_ESC=[0.30,0.21,0.13],
       PEDRA=[0.56,0.52,0.45], ZINCO=[0.62,0.68,0.72], ESCURO=[0.16,0.13,0.10];
     for (const tipo of tipos) {
-      if (tipo === 0) { // arvore de varzea: tronco + copa dupla
-        prisma(0, 0, 0.34, 0.20, 0, 2.8, 5, MADEIRA_ESC, 0);
-        octa(0, 5.4, 0, 2.7, 2.3, 2.7, [0.20,0.38,0.14], 0);
-        octa(1.3, 6.6, 0.7, 1.7, 1.5, 1.7, [0.27,0.46,0.16], 0);
+      if (tipo === 0) { // arvore de varzea: tronco + copa dupla achatada
+        // Tronco sobe ate 3,6 (entra na copa, base 3,3) e engrossa no
+        // topo (0,20->0,26): sem vao entre tronco e copa. Topo geral
+        // 7,7 = topo de colisao (obstaculosEntorno), rx 2,7 intacto.
+        prisma(0, 0, 0.34, 0.26, 0, 3.6, 5, MADEIRA_ESC, 0);
+        bipiramide(0, 5.2, 0, 2.7, 1.9, 2.7, 0, [0.20,0.38,0.14], 0);
+        bipiramide(1.3, 6.45, 0.7, 1.7, 1.25, 1.7, Math.PI/6, [0.27,0.46,0.16], 0);
       } else if (tipo === 1) { // silo grande da fibra
         prisma(0, 0, 3.4, 3.4, 0, 13, 8, [0.68,0.62,0.52], 1);
         cone(0, 0, 3.95, 13, 16.2, 8, ZINCO, 1);
