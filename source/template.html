@@ -38,16 +38,18 @@
     #up { bottom:calc(194px + env(safe-area-inset-bottom)); }
     #down { bottom:calc(132px + env(safe-area-inset-bottom)); }
     #up:active, #down:active { background:var(--latao); color:#1b2a33; }
+    #flash { z-index:10; touch-action:none; position:absolute; left:calc(39px + env(safe-area-inset-left)); bottom:calc(256px + env(safe-area-inset-bottom)); width:44px; height:44px; padding:10px; box-sizing:border-box; border-radius:50%; color:var(--latao); cursor:pointer; }
+    #flash[aria-pressed="true"] { background:var(--latao); color:#1b2a33; }
     .sem-hud #hud, .sem-hud #sites, .sem-hud #bussola, .sem-hud #medidor { display:none; }
     @media (min-height:700px) { #medidor { display:block; } }
-    @media (pointer:fine) { #joystick,#up,#down { display:none; } #teclas { display:block; } }
+    @media (pointer:fine) { #joystick,#up,#down,#flash { display:none; } #teclas { display:block; } }
     @media (max-height:520px) { #sites { grid-template-columns:1fr 1fr 1fr; max-height:calc(100dvh - 170px); } #teclas { display:none; } }
 </style>
 </head>
 <body>
     <canvas id="canvas"></canvas>
     <div id="hud" class="placa"><b>TALAROA</b><span id="hudText"></span> <span id="fps">· — FPS</span><span id="qAviso" aria-live="polite"></span>
-        <div id="teclas">Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voar · <kbd>E</kbd><kbd>Q</kbd> altura · <kbd>Shift</kbd> rápido · <kbd>1</kbd>–<kbd>8</kbd> vistas · <kbd>0</kbd> geral · <kbd>T</kbd> construir · <kbd>,</kbd><kbd>.</kbd> época · <kbd>M</kbd> som · <kbd>H</kbd> ocultar</div></div>
+        <div id="teclas">Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voar · <kbd>E</kbd><kbd>Q</kbd> altura · <kbd>Shift</kbd> rápido · <kbd>F</kbd> Flash · <kbd>1</kbd>–<kbd>8</kbd> vistas · <kbd>0</kbd> geral · <kbd>T</kbd> construir · <kbd>,</kbd><kbd>.</kbd> época · <kbd>M</kbd> som · <kbd>H</kbd> ocultar</div></div>
     <div id="qualidade" class="placa" role="group" aria-label="Qualidade gráfica"></div>
     <div id="sites"></div>
     <div id="bussola" class="placa" aria-hidden="true"><svg viewBox="-40 -40 80 80"><circle r="31" stroke="#8a6a32"/><g id="rosa"><path d="M0-22 6 0H-6Z" fill="#c8503c" stroke="none"/><path d="M0 22 6 0H-6Z" fill="#f3e6c4" stroke="none"/><text y="-25" text-anchor="middle">N</text></g><circle r="3" fill="#d9b36a"/></svg></div>
@@ -55,6 +57,7 @@
     <div id="joystick" class="placa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 9.500 4.500M12 2l2.500 2.500M12 22l-2.500-2.500M12 22l2.500-2.500M2 12l2.500-2.500M2 12l2.500 2.500M22 12l-2.500-2.500M22 12l-2.500 2.500"/></svg><div id="joyPino"></div></div>
     <div id="up" class="placa" role="button" aria-label="Subir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l7-7 7 7M5 19l7-7 7 7"/></svg></div>
     <div id="down" class="placa" role="button" aria-label="Descer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7 7-7M5 12l7 7 7-7"/></svg></div>
+    <div id="flash" class="placa" role="button" aria-label="Flash (godmode): correr e voar rápido" aria-pressed="false" title="Flash (F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></div>
     <div id="error" style="display:none;position:absolute;top:calc(40px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));color:#ff8080;font-family:monospace"></div>
     <script>/*SCRIPT*/</script>
 </body>

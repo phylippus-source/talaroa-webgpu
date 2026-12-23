@@ -1198,3 +1198,88 @@ do chão somado ao mapa atrás. Suíte segue 26 verdes (sem teste novo:
 regra da poda; invariantes conferidos em verificação ad-hoc —
 determinismo, autoral vazia, prop dentro da célula e fora de rua,
 espaçamento de casas, contagens ≤ reserva, água sem casa).
+
+## Recorte 1:1 — frente 5: godmode/Flash, retorno e colisão fina (23/12/2026)
+
+Fecha o recorte. Diretriz do autor: sobrevoar/brincar de velocista usa o
+mapa-mundo (godmode estilo Minecraft); pousar devagar abre o recorte 1:1;
+acelerar/subir fecha o recorte e volta ao mapa-mundo sem parede invisível,
+transição escondida na névoa/velocidade.
+
+- **Movimento nos dois regimes (correção de escala):** o centro agora anda
+  via `passoCentroRecorteKm` (contrato da frente 1, antes não consumido):
+  t=0 devolve `velocidadeCamera(dist, shift)` intacta, t=1 na rua move
+  0,6·26 = 15,6 m/s (Shift ×3 depois da interpolação, senão o t=1 apagaria
+  o Shift; joystick mantém ×2,2 no regime normal). Lógica pura em
+  `main.js` (`velocidadeEfetivaKmS`, bloco da câmera).
+- **Godmode/Flash explícito:** tecla **F** e botão touch ⚡ (acima dos
+  botões subir/descer, `aria-pressed`, some no mouse como joystick/botões);
+  HUD mostra `FLASH` (+ % da rampa) junto do FPS e a mensagem explica o
+  gesto. Ligar não move a câmera: a **carga** (0→1 em ~2,0 s correndo,
+  decai em ~0,45 s parado/desligado) interpola a velocidade em log até a
+  do mapa ×5 (Shift ×1,6 extra; joystick amortece p/ ×1,15 no pleno).
+  No mapa é voo/corrida em altíssima velocidade; dentro do recorte,
+  acelerar atravessa as escalas sem salto lateral (centro contínuo).
+- **Retorno recorte→mapa sem corte:** correndo de Flash dentro da troca
+  (carga >0,35, t>0), o alvo de distância sobe sozinho até 96
+  (`distAlvoFlash`, nunca baixa o alvo, cede se o jogador comanda descer)
+  e o centro sai do gate radial — o `t`/véu da frente 1 desfaz a troca
+  dentro da névoa, reusando a mesma matemática da descida. Zoom **subir**
+  (Q/botão descer) fica ×2,2 mais rápido no Flash; **descer continua
+  devagar** mesmo no Flash (pouso devagar abre o recorte). Voando de Flash
+  (carga >0,25) a inclinação de 70° e a parede da casa não barram; o piso
+  da câmera continua impedindo enterrar, e o regime normal preserva os
+  dois bloqueios.
+- **Colisão fina no recorte:** obstáculos simples derivados dos mesmos
+  layouts que desenham (`layoutAutoralRecorte` + `layoutProceduralRecorte`
+  por slot de streaming, sincronizados/descarregados com o chunk) — caixa
+  girada (casa+anexo, galpão, banca, fardos) e cilindro (silo, copa de
+  árvore, poste, mastro), base assentada uma vez em `alturaChaoLocalM`,
+  topo acompanhando a época/obra. Câmera local: piso = chão amostrado
+  (centro + 4 cardinais a 1 m) + 1,7 m ou topo do obstáculo + 0,55 m com
+  borda suave de 1,4 m (`pisoObstaculoLocal`/`pisoComBorda`) — orbitar
+  baixo desliza por cima do telhado, não atravessa casa nem enterra em
+  dist 12–14; Y desce suavizado só no recorte pleno (t>0,85, sem atrasar
+  o enquadramento da troca). Centro andando (t>0,5, sem Flash) não
+  atravessa parede: planta + margem de corpo 0,45 m, deslize por eixo,
+  tronco (não copa) p/ árvore; nascer dentro da planta não trava (sair é
+  livre). Cerca/banco fora de propósito (baixos, atravessáveis a pé).
+  Custo: ~157 obstáculos no Baixo com rejeição por alcance, só com o
+  recorte ativo; zero draw call/tri novo, orçamento da frente 2 intacto.
+
+### Contrato fechado do recorte 1:1 (F1–F5)
+
+Mapa-mundo (km, casa-símbolo) e recorte (m locais, casa ~8 m) são o mesmo
+ponto: âncora Kuralis, eixos paralelos, conversão é translação + ×1000 sem
+pulo lateral (F1). `t` em log(dist 48→14) × gate radial (10–34 km) com véu
+`4t(1−t)` esconde a troca nos dois sentidos. Grade 3×3 de células de
+512 m com streaming amortizado e chão em `alturaChaoLocalM` (datum
+congelado) (F2); célula autoral (0,0) é a vila agroindustrial de Kuralis
+(F3) e as vizinhas são entorno procedural por bioma (F4), tudo dentro da
+reserva de instâncias/tri do Baixo (146/160, ~32,9 mil tri de teto
+47.232). Movimento escala com o regime (rua em m/s, mapa em km/s);
+godmode/Flash é o modo explícito de atravessar rápido e cair de volta no
+mapa por velocidade/altitude; colisão fina (chão + caixa/cilindro dos
+layouts) vale no regime normal e é atravessável só voando de Flash (F5).
+Escala sagrada intacta: ilha de 550.000 km², bioma por canto, `atlas/`
+intocado, WebGL2 próprio sem Three.js.
+
+### Onde olhar / risco
+
+Vista 2 (Vila de Kuralis), descer devagar (E/pinça/botão descer) até
+dist 12–14: rua a 26 m locais, andar WASD/joystick em velocidade de rua,
+encostar numa casa (centro desliza, não atravessa), orbitar baixo contra
+um telhado (câmera sobe por cima). Tecla **F** ou botão ⚡: HUD acende
+`FLASH`; segurar W/joystick p/ frente — a % da rampa sobe, a velocidade
+acelera, a altitude ganha altura e o recorte dissolve de volta ao
+mapa-mundo na névoa; no mapa, Flash voa rápido e Q sobe depressa, E
+continua descendo devagar p/ pousar de novo. Risco conhecido (só o olho
+no Moto G52 julga): rampa de 2,0 s curta/longa demais, subida automática
+de altitude lendo como câmera fugindo, ×5 rápido demais p/ ler a ilha,
+piso de telhado levantando a câmera cedo demais na órbita baixa e botão
+⚡ poluindo a coluna esquerda — números de ajuste são `FLASH_MULT`, os
+tempos de `avancarCargaFlash`, o 1,6/teto 96 de `distAlvoFlash` e a
+folga 0,55/1,4 m da colisão (`main.js`). Suíte segue 26 verdes (sem teste
+novo: regra da poda; invariantes em verificação ad-hoc — velocidade de
+rua/Shift/mapa intactas, simulação da corrida Flash saindo do recorte,
+descida monotônica do t, piso/ponto de obstáculo com casa autoral real).

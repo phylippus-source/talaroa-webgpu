@@ -225,6 +225,73 @@ const decairVelocidade = (v, dt) => {
 const passoRoda = (deltaY, deltaMode, ctrl) =>
   Math.exp((isFinite(deltaY) ? deltaY : 0) *
     (deltaMode === 1 ? 33 : deltaMode === 2 ? 400 : 1) * (ctrl ? 0.01 : 0.001));
+// Godmode/Flash (frente 5 do recorte, 23/12/2026): modo explicito (tecla
+// F / botao touch) de voo/corrida em altissima velocidade no mapa-mundo.
+// A carga (0..1) e a rampa de aceleracao: parado ou desligado ela decai,
+// correndo ela sobe em ~2,0 s — comecar a correr dentro do recorte 1:1
+// acelera atraves das escalas (rua -> bairro -> mapa) sem salto lateral,
+// e a velocidade interpola em log entre a do regime atual e a do Flash.
+// Regime normal: passoCentroRecorteKm (frente 1) manda — t=1 andar na rua
+// move o centro 0,6*distLocalM m/s, nao km/s do mapa; Shift multiplica
+// DEPOIS da interpolacao (dentro dela o t=1 apagaria o Shift) e t=0
+// devolve velocidadeCamera(dist, shift) intacta. Flash pleno ignora a
+// escala do recorte (velocidade do mapa x5): o centro sai do gate radial
+// e/ou sobe de altitude (distAlvoFlash) e o t da frente 1 desfaz a troca
+// dentro do veu de nevoa — sem parede invisivel, sem corte seco.
+const FLASH_MULT = 5;
+const avancarCargaFlash = (carga, correndo, dt) => {
+  const c = clamp(isFinite(carga) ? carga : 0, 0, 1);
+  const d = Math.max(0, isFinite(dt) ? dt : 0);
+  return correndo ? Math.min(1, c + d / 2.0) : Math.max(0, c - d / 0.45);
+};
+function velocidadeEfetivaKmS(dist, shift, cargaFlash, estadoRecorte) {
+  const estado = estadoRecorte && isFinite(estadoRecorte.t)
+    ? estadoRecorte : { t: 0, distLocalM: 640 };
+  const normal = passoCentroRecorteKm(velocidadeCamera(dist, false), estado)
+    * (shift ? 3 : 1);
+  const carga = clamp(isFinite(cargaFlash) ? cargaFlash : 0, 0, 1);
+  if (!(carga > 0)) return normal;
+  const flash = velocidadeCamera(dist, false) * FLASH_MULT * (shift ? 1.6 : 1);
+  return Math.exp(mix(Math.log(Math.max(normal, 1e-9)),
+    Math.log(Math.max(flash, 1e-9)), carga));
+}
+// Retorno recorte->mapa por altitude: correndo de Flash dentro da troca
+// (t>0), o alvo de distancia sobe sozinho ate passar do inicio da rampa
+// (48) com folga — a camera ganha altura enquanto acelera e o veu da
+// frente 1 esconde a troca de escala. Nunca baixa o alvo (pousar devagar
+// continua manual: E/botao descer sem Flash) e so age com carga alta.
+function distAlvoFlash(distTarget, cargaFlash, dt, tRecorte) {
+  const alvo = clampDist(distTarget);
+  const carga = clamp(isFinite(cargaFlash) ? cargaFlash : 0, 0, 1);
+  if (carga <= 0.35 || !(tRecorte > 0.02)) return alvo;
+  const subida = Math.max(alvo, DIST_MIN) *
+    Math.exp(Math.max(0, isFinite(dt) ? dt : 0) * 1.6 * carga);
+  return Math.max(alvo, Math.min(96, subida));
+}
+// Colisao fina do recorte (frente 5): obstaculo simples em metros locais
+// — retangulo girado (casa/galpao/banca) ou cilindro (silo/arvore/poste).
+// dx/dz = ponto menos centro do obstaculo, ja em metros locais; rot e a
+// mesma convencao do shader/pisoCasas. Piso reusa pisoComBorda (borda
+// suave: desliza por cima, sem salto nem parede invisivel longe).
+function localObstaculo(dx, dz, rot) {
+  const c = Math.cos(rot || 0), sn = Math.sin(rot || 0);
+  return [c * dx - sn * dz, sn * dx + c * dz];
+}
+function pontoEmObstaculoLocal(dx, dz, rot, hx, hz, raio, margem) {
+  const m = Math.max(0, margem || 0);
+  if (raio > 0) return Math.hypot(dx, dz) < raio + m;
+  const [lx, lz] = localObstaculo(dx, dz, rot);
+  return Math.abs(lx) < hx + m && Math.abs(lz) < hz + m;
+}
+function pisoObstaculoLocal(dx, dz, rot, hx, hz, raio, baseY, topoY) {
+  let dFora;
+  if (raio > 0) dFora = Math.hypot(dx, dz) - raio;
+  else {
+    const [lx, lz] = localObstaculo(dx, dz, rot);
+    dFora = distForaRetangulo(lx, lz, hx, hz);
+  }
+  return pisoComBorda(baseY, topoY, dFora, 1.4);
+}
 // CAMERA_PURO_FIM
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
@@ -492,7 +559,9 @@ const S = {
   camPos: [0, 700, 0], vistaAtiva: 7, qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qQuedas: 0,
   epoca: epocaInicial(), epocaAnim: false, // Escala do Tempo (item 4/5): época global da construção
   recorte: null, // recorte 1:1 (frente 1): estadoTransicaoRecorte por frame no frame(), t=0 mapa / 1 recorte
-  recorteCelulas: null // frente 2: {prontas, desejadas, fila, centro} do streaming 3x3 (HUD lê)
+  recorteCelulas: null, // frente 2: {prontas, desejadas, fila, centro} do streaming 3x3 (HUD lê)
+  flash: false, flashCarga: 0, // frente 5: godmode/Flash (tecla F/botao) + rampa de aceleracao
+  recorteCamY: null // frente 5: Y suavizado da camera local (desce sem tremer, piso manda)
 };
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
@@ -503,6 +572,8 @@ function updateFps(now) {
   if (elapsed >= 333) {
     S.fps = Math.round(S.fpsFrames * 1000 / elapsed);
     if (fpsEl) fpsEl.textContent = '· ' + S.fps + ' FPS · ' + QUAL[S.qualidade].rotulo +
+      (S.flash ? ' · FLASH' + (S.flashCarga > 0.02 && S.flashCarga < 0.99
+        ? ' ' + Math.round(S.flashCarga * 100) + '%' : '') : '') +
       (S.recorte && S.recorte.t > 0.01 ? ' · recorte ' + Math.round(S.recorte.t * 100) + '%' +
         (S.recorteCelulas ? ' · células ' + S.recorteCelulas.prontas + '/' + S.recorteCelulas.desejadas : '') : '');
     if (elapsed < 2000) avaliarQueda(now); // janela longa = aba oculta: exibe, mas não julga
@@ -583,6 +654,17 @@ function ajustarEpoca(delta) {
     : S.epoca < 0.85 ? 'alvenaria hexagonal' : 'era Tupã';
   hudMsg.textContent = 'Época da vila: ' + Math.round(S.epoca * 100) +
     '% · ' + era + ' · ,/. ajusta · T constrói do zero';
+}
+// Godmode/Flash (frente 5): alterna o modo e reflete no botao touch/HUD.
+// Ligar nao move a camera: so correndo (carga subindo) a velocidade e a
+// altitude de retorno entram; desligar decai a carga sem salto.
+function alternarFlash() {
+  S.flash = !S.flash;
+  const b = document.getElementById('flash');
+  if (b) b.setAttribute('aria-pressed', S.flash ? 'true' : 'false');
+  hudMsg.textContent = S.flash
+    ? 'Flash ligado — corra/voe rápido; no recorte, acelerar sobe de volta ao mapa-mundo · F desliga'
+    : 'Flash desligado — descer devagar abre o recorte 1:1';
 }
 function pintarBotoesQualidade() {
   document.querySelectorAll('#qualidade button').forEach(b =>
@@ -2265,14 +2347,22 @@ function initGL(note) {
     tom: gl.getUniformLocation(recProg, 'uTom') };
   // MVP local (metros): mesma convencao do mat4 do mapa via
   // posicaoCameraLocal; near/far em metros, FOV herdado do mapa p/ o
-  // enquadramento nao pular na troca. Piso simples da camera local
-  // (chao + 1,7 m); colisao fina e da frente da camera/movimento.
+  // enquadramento nao pular na troca. Colisao fina (frente 5): piso da
+  // camera = chao local amostrado ao redor (alturaChaoLocalM, fonte
+  // unica) + 1,7 m e topo dos obstaculos (casa/agro/arvore/mobilia dos
+  // layouts autoral+procedural, borda suave de pisoObstaculoLocal) —
+  // orbitar baixo desliza por cima do telhado, nunca atravessa a casa
+  // nem enterra no chao. Y desce suavizado so no recorte pleno (na troca
+  // o distLocalM muda rapido e suavizar atrasaria o enquadramento da F1).
   function mvpRecorte(aspect) {
     const centro = S.recorte.centroLocal;
     const alvoY = alturaChaoLocalM(centro.x, centro.z, datumRecorteM) + 1.3;
     const cam = posicaoCameraLocal(S.recorte, S.yaw, S.pitch, alvoY);
-    cam.pos[1] = Math.max(cam.pos[1],
-      alturaChaoLocalM(cam.pos[0], cam.pos[2], datumRecorteM) + 1.7);
+    const piso = pisoCameraLocalRecorte(cam.pos[0], cam.pos[2]);
+    cam.pos[1] = S.recorte.t > 0.85
+      ? suavizarCamY(S.recorteCamY, cam.pos[1], piso, S.dtFrame)
+      : Math.max(cam.pos[1], piso);
+    S.recorteCamY = cam.pos[1];
     let fwd = [cam.alvo[0] - cam.pos[0], cam.alvo[1] - cam.pos[1],
                cam.alvo[2] - cam.pos[2]];
     const fl = Math.hypot(...fwd) || 1; fwd = fwd.map(v => v / fl);
@@ -2673,6 +2763,7 @@ function initGL(note) {
     escreverChunk(instMobB, slot, layout.mobiliaB,
       preencherProp(instMobB.afunda));
     entornoPorSlot[slot] = layout.instancias;
+    obstaculosEntornoPorSlot[slot] = obstaculosDeLayout(layout); // frente 5
     S.recorteEntorno.instanciasAtivas =
       entornoPorSlot.reduce((s, v) => s + v, 0);
   }
@@ -2681,8 +2772,127 @@ function initGL(note) {
         instMobB])
       escreverChunk(inst, slot, [], preencherCasa);
     entornoPorSlot[slot] = 0;
+    obstaculosEntornoPorSlot[slot] = null; // frente 5: colisao do slot sai junto
     S.recorteEntorno.instanciasAtivas =
       entornoPorSlot.reduce((s, v) => s + v, 0);
+  }
+  // Colisao fina do recorte (frente 5): obstaculos simples derivados dos
+  // MESMOS layouts que desenham (autoral + procedural por slot) — caixa
+  // girada p/ casa/galpao/banca/caixa, cilindro p/ silo/arvore/poste/
+  // mastro. Base assentada uma vez (alturaChaoLocalM nao roda por frame
+  // p/ cada obstaculo); topo acompanha a epoca (obra nao colide como
+  // pronta). hx/hz/raio = planta p/ o piso da camera; *Centro = planta
+  // que bloqueia o centro andando (tronco da arvore, nao a copa).
+  // Cerca/banco ficam fora: baixos demais p/ camera (piso 1,7 m) e
+  // atravessaveis a pe sem ler como parede invisivel.
+  function obstaculoLocal(x, z, rot, hx, hz, raio, base, tipo, esc, hash,
+      hxCentro, hzCentro, raioCentro) {
+    return { x, z, rot, hx, hz, raio, base, tipo, esc, hash,
+      hxCentro: hxCentro == null ? hx : hxCentro,
+      hzCentro: hzCentro == null ? hz : hzCentro,
+      raioCentro: raioCentro == null ? raio : raioCentro,
+      alcance: Math.max(hx, hz, raio) + 2.5 };
+  }
+  function obstaculosDeLayout(layout) {
+    const lista = [];
+    for (const c of layout.casas || []) {
+      const base = alturaAutoral(c.x, c.z, 0.12), esc = c.escala;
+      lista.push(obstaculoLocal(c.x, c.z, c.rot, 3.4 * esc, 2.85 * esc, 0,
+        base, 'casa', esc, c.hash));
+      if (c.anexo) { // anexo na zona do kit (mesmos offsets do pisoCasas)
+        const [lx, hx, hz, raio, tipo] = c.anexo === 'varanda'
+          ? [3.75, 1.15, 2.05, 0, 'varanda']
+          : c.anexo === 'galpao' ? [4.6, 1.75, 2.45, 0, 'galpaoAnexo']
+          : [4.35, 0, 0, 1.45, 'siloAnexo'];
+        const co = Math.cos(c.rot), sn = Math.sin(c.rot);
+        lista.push(obstaculoLocal(c.x + lx * esc * co, c.z - lx * esc * sn,
+          c.rot, hx * esc, hz * esc, raio * esc, base, tipo, esc, c.hash));
+      }
+    }
+    const prop = (p, afunda) => {
+      const base = alturaAutoral(p.x, p.z, afunda), esc = p.escala;
+      if (p.tipo === 0) // arvore: copa p/ camera, tronco p/ centro
+        lista.push(obstaculoLocal(p.x, p.z, p.rot, 0, 0, 2.7 * esc, base,
+          'arvore', esc, p.hash, 0, 0, 0.55 * esc));
+      else if (p.tipo === 1) // silo grande: r 3,4, cone ate 16,2
+        lista.push(obstaculoLocal(p.x, p.z, p.rot, 0, 0, 3.95 * esc, base,
+          'silo', esc, p.hash, 0, 0, 3.4 * esc));
+      else if (p.tipo === 2) // galpao 26x13, topo 9,2
+        lista.push(obstaculoLocal(p.x, p.z, p.rot, 13.6 * esc, 7.2 * esc, 0,
+          base, 'galpao', esc, p.hash));
+      else if (p.tipo === 3 || p.tipo === 7) // poste/mastro: cilindro fino
+        lista.push(obstaculoLocal(p.x, p.z, p.rot, 0, 0,
+          (p.tipo === 7 ? 0.5 : 0.45) * esc, base,
+          p.tipo === 7 ? 'mastro' : 'poste', esc, p.hash));
+      else if (p.tipo === 5) // banca da praca
+        lista.push(obstaculoLocal(p.x, p.z, p.rot, 1.65 * esc, 1.15 * esc, 0,
+          base, 'banca', esc, p.hash));
+      else if (p.tipo === 6) // fardos empilhados
+        lista.push(obstaculoLocal(p.x, p.z, p.rot, 0.95 * esc, 0.75 * esc, 0,
+          base, 'caixa', esc, p.hash));
+    };
+    (layout.arvores || []).forEach(p => prop(p, 0.10));
+    (layout.agro || []).forEach(p => prop(p, 0.15));
+    (layout.mobilia || []).forEach(p => prop(p, 0.03));
+    (layout.mobiliaA || []).forEach(p => prop(p, 0.03));
+    (layout.mobiliaB || []).forEach(p => prop(p, 0.03));
+    return lista;
+  }
+  // Altura atual do obstaculo sobre a base, acompanhando a epoca com as
+  // mesmas janelas dos shaders (casa: alturaCasa; prop: crescimento g).
+  function alturaObstaculoLocal(o) {
+    const obra = progressoCasa(o.hash, S.epoca);
+    if (o.tipo === 'casa') return alturaCasa(o.hash, S.epoca, 0) * o.esc;
+    const gAnexo = crescimentoModulo(obra, 3);
+    if (o.tipo === 'varanda') return (0.5 + 2.15 * gAnexo) * o.esc;
+    if (o.tipo === 'galpaoAnexo') return 3.15 * gAnexo * o.esc;
+    if (o.tipo === 'siloAnexo') return 5.95 * gAnexo * o.esc;
+    const g = o.tipo === 'arvore'
+      ? mix(0.30, 1, smoothstep(0.10, 0.95, obra))
+      : (o.tipo === 'silo' || o.tipo === 'galpao')
+        ? smoothstep(0.72, 1, obra) : smoothstep(0.45, 0.85, obra);
+    const topo = { arvore: 7.7, silo: 16.2, galpao: 9.2, poste: 5.65,
+      mastro: 9, banca: 2.58, caixa: 2.25 }[o.tipo] || 0;
+    return topo * g * o.esc;
+  }
+  const obstaculosAutorais = obstaculosDeLayout(layoutAutoral);
+  const obstaculosEntornoPorSlot = new Array(slotsEntorno).fill(null);
+  function* obstaculosRecorte() {
+    yield* obstaculosAutorais;
+    for (const lista of obstaculosEntornoPorSlot)
+      if (lista) yield* lista;
+  }
+  // Piso da camera local: chao amostrado (centro + 4 cardinais a 1 m,
+  // encosta nao enterra a vista) + 1,7 m, ou topo do obstaculo + 0,55 m
+  // de folga — o que for maior. So roda com o recorte desenhando.
+  function pisoCameraLocalRecorte(x, z) {
+    let piso = Math.max(
+      alturaChaoLocalM(x, z, datumRecorteM),
+      alturaChaoLocalM(x + 1, z, datumRecorteM),
+      alturaChaoLocalM(x - 1, z, datumRecorteM),
+      alturaChaoLocalM(x, z + 1, datumRecorteM),
+      alturaChaoLocalM(x, z - 1, datumRecorteM)) + 1.7;
+    for (const o of obstaculosRecorte()) {
+      const dx = x - o.x, dz = z - o.z;
+      if (Math.abs(dx) > o.alcance || Math.abs(dz) > o.alcance) continue;
+      const altura = alturaObstaculoLocal(o);
+      if (!(altura > 0.2)) continue;
+      piso = Math.max(piso, pisoObstaculoLocal(dx, dz, o.rot, o.hx, o.hz,
+        o.raio, o.base, o.base + altura) + 0.55);
+    }
+    return piso;
+  }
+  // Centro andando nao atravessa parede: ponto dentro da planta (com
+  // margem de corpo 0,45 m) de obstaculo mais alto que o olho (1,55 m).
+  function centroBloqueadoLocal(x, z) {
+    for (const o of obstaculosRecorte()) {
+      const dx = x - o.x, dz = z - o.z;
+      if (Math.abs(dx) > o.alcance || Math.abs(dz) > o.alcance) continue;
+      if (!(alturaObstaculoLocal(o) > 1.55)) continue;
+      if (pontoEmObstaculoLocal(dx, dz, o.rot, o.hxCentro, o.hzCentro,
+          o.raioCentro, 0.45)) return true;
+    }
+    return false;
   }
   function ligarMalhaLocal(malha, inst) {
     const bufs = [malha.bufs[0], malha.bufs[1], malha.bufs[2],
@@ -2852,9 +3062,20 @@ function initGL(note) {
       S.epoca = Math.min(1, S.epoca + dt / 10);
       if (S.epoca >= 1) { S.epocaAnim = false; hudMsg.textContent = 'Vila pronta — época 100% · ,/. volta no tempo'; }
     }
-    // Velocidade proporcional a distancia nos dois regimes (rua x voo);
-    // joystick mantem o x2,2 conhecido do Moto G52 sobre a mesma base.
-    const passo = velocidadeCamera(S.dist, S.keys['shift']) * dt;
+    // Velocidade nos dois regimes (frente 5): normal interpola mapa x
+    // recorte via passoCentroRecorteKm (rua anda em m/s, nao km/s);
+    // Flash (tecla F/botao) rampa a carga correndo e a velocidade sobe
+    // em log ate a do mapa x5 — atravessa o recorte e cai no regime
+    // grande sem parede. Joystick mantem o x2,2 conhecido do Moto G52
+    // no regime normal e amortece p/ x1,15 no Flash pleno (senao o
+    // godmode no toque viraria teleporte ilegivel).
+    const movendo = !!(S.keys['w'] || S.keys['s'] || S.keys['a'] ||
+      S.keys['d'] || S.keys['arrowup'] || S.keys['arrowdown'] ||
+      S.keys['arrowleft'] || S.keys['arrowright'] ||
+      (S.joy && Math.hypot(S.joy.x, S.joy.y) > 0.05));
+    S.flashCarga = avancarCargaFlash(S.flashCarga, S.flash && movendo, dt);
+    const passo = velocidadeEfetivaKmS(S.dist, S.keys['shift'],
+      S.flashCarga, S.recorte) * dt;
     const fx = -Math.sin(S.yaw), fz = -Math.cos(S.yaw);
     const rx = Math.cos(S.yaw), rz = -Math.sin(S.yaw);
     let dx = 0, dz = 0;
@@ -2863,8 +3084,9 @@ function initGL(note) {
     if (S.keys['a'] || S.keys['arrowleft']) { dx -= rx * passo; dz -= rz * passo; }
     if (S.keys['d'] || S.keys['arrowright']) { dx += rx * passo; dz += rz * passo; }
     if (S.joy) {
-      dx += (fx * -S.joy.y + rx * S.joy.x) * passo * 2.2;
-      dz += (fz * -S.joy.y + rz * S.joy.x) * passo * 2.2;
+      const multJoy = mix(2.2, 1.15, S.flashCarga);
+      dx += (fx * -S.joy.y + rx * S.joy.x) * passo * multJoy;
+      dz += (fz * -S.joy.y + rz * S.joy.x) * passo * multJoy;
     }
     // Deslocamento em substeps (varredura): velocidade proporcional não
     // é desculpa pra colisão furada — cada substep testa a inclinação
@@ -2874,12 +3096,29 @@ function initGL(note) {
     const nPassos = passosVarredura(Math.hypot(dx, dz), S.dist);
     const offX = S.dist * Math.cos(S.pitch) * Math.sin(S.yaw);
     const offZ = S.dist * Math.cos(S.pitch) * Math.cos(S.yaw);
+    // Godmode voando (carga alta) nao e barrado pela inclinacao de 70
+    // graus nem pela parede da casa — e o Flash atravessando; o piso da
+    // camera (mat4/mvpRecorte) continua impedindo enterrar. Regime
+    // normal preserva os dois bloqueios, com deslize por eixo.
+    const voandoFlash = S.flashCarga > 0.25;
+    const colideCentro = S.recorte && S.recorte.t > 0.5 && !voandoFlash;
     for (let i = 0; i < nPassos && (dx || dz); i++) {
       let sx = dx / nPassos, sz = dz / nPassos;
-      if (bloqueiaSubida(S.centerX + sx, S.centerZ + sz, sx, sz, S.dist, S.pitch)) {
+      if (!voandoFlash &&
+          bloqueiaSubida(S.centerX + sx, S.centerZ + sz, sx, sz, S.dist, S.pitch)) {
         if (!bloqueiaSubida(S.centerX + sx, S.centerZ, sx, 0, S.dist, S.pitch)) sz = 0;
         else if (!bloqueiaSubida(S.centerX, S.centerZ + sz, 0, sz, S.dist, S.pitch)) sx = 0;
         else continue; // parede de frente: este substep não anda
+      }
+      if (colideCentro) { // frente 5: centro nao atravessa casa/prop 1:1
+        const cur = mundoParaLocal(S.centerX, S.centerZ);
+        // Ja nasceu dentro (desceu sobre a casa): sair e livre, sem travar.
+        if (!centroBloqueadoLocal(cur.x, cur.z) &&
+            centroBloqueadoLocal(cur.x + sx * 1000, cur.z + sz * 1000)) {
+          if (!centroBloqueadoLocal(cur.x + sx * 1000, cur.z)) sz = 0;
+          else if (!centroBloqueadoLocal(cur.x, cur.z + sz * 1000)) sx = 0;
+          else continue; // parede de frente: este substep não anda
+        }
       }
       S.centerX = clamp(S.centerX + sx, -520, 520);
       S.centerZ = clamp(S.centerZ + sz, -520, 520);
@@ -2891,9 +3130,18 @@ function initGL(note) {
     }
     // Zoom E/Q e botoes subir/descer multiplicativo (exp): descer de 170
     // a 12 leva ~2,2 s, subir de 12 a 1400 ~4 s, sem disparar perto.
-    const taxaZoom = 1.2 * (S.keys['shift'] ? 2 : 1);
-    if (S.keys['e'] || S.joyUp) S.distTarget = clampDist(S.distTarget * Math.exp(-dt * taxaZoom));
-    if (S.keys['q'] || S.joyDown) S.distTarget = clampDist(S.distTarget * Math.exp(dt * taxaZoom));
+    // Flash acelera so a SUBIDA (acelerar/subir fecha o recorte e volta
+    // ao mapa-mundo); descer continua devagar mesmo no Flash — pouso
+    // devagar e o que abre o recorte 1:1. Correndo de Flash dentro da
+    // troca, a altitude sobe sozinha (distAlvoFlash), salvo se o jogador
+    // esta comandando descer.
+    const taxaDescer = 1.2 * (S.keys['shift'] ? 2 : 1);
+    const taxaSubir = taxaDescer * (S.flash ? 2.2 : 1);
+    if (S.keys['e'] || S.joyUp) S.distTarget = clampDist(S.distTarget * Math.exp(-dt * taxaDescer));
+    if (S.keys['q'] || S.joyDown) S.distTarget = clampDist(S.distTarget * Math.exp(dt * taxaSubir));
+    if (S.flash && movendo && !(S.keys['e'] || S.joyUp))
+      S.distTarget = distAlvoFlash(S.distTarget, S.flashCarga, dt,
+        S.recorte ? S.recorte.t : 0);
     S.dist = clampDist(S.dist + (S.distTarget - S.dist) * Math.min(1, dt * 6));
     // Alvo segue o terreno: media de bordas + suavizacao temporal (o
     // bilinear de texel 1,95 km tremeria cru ao andar na rua); snap no
@@ -3187,6 +3435,7 @@ addEventListener('keydown', e => {
     src.start(); lfo.start();
     hudMsg.textContent = 'Som ligado — vento e mar sintetizados';
   } else if (e.key.toLowerCase() === 'h') document.body.classList.toggle('sem-hud');
+  else if (e.key.toLowerCase() === 'f' && !e.repeat) alternarFlash();
   else if (e.key === ',' || e.key === '.') ajustarEpoca(e.key === '.' ? 0.05 : -0.05);
   else if (e.key.toLowerCase() === 't') {
     S.epoca = 0; S.epocaAnim = true;
@@ -3228,6 +3477,8 @@ if (qualEl) ['baixo','medio','alto'].forEach(nivel => {
   qualEl.appendChild(b);
 });
 pintarBotoesQualidade();
+const flashEl = document.getElementById('flash');
+if (flashEl) flashEl.addEventListener('click', alternarFlash);
 const joyEl = document.getElementById('joystick');
 if (joyEl) {
   const setJoy = e => {
