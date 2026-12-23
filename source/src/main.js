@@ -2,6 +2,17 @@ const canvas = document.getElementById('canvas');
 const hudMsg = document.getElementById('hudText');
 const fpsEl = document.getElementById('fps');
 const errBox = document.getElementById('error');
+// GPU reiniciou/contexto perdido (acontece no G52 sob calor/memoria):
+// sem isto a tela congela sem explicacao. preventDefault habilita o
+// restored, que recarrega limpo (entrega/qualidade ja persistem).
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  if (errBox) {
+    errBox.style.display = 'block';
+    errBox.textContent = 'Contexto gráfico perdido — recarregando a ilha…';
+  }
+});
+canvas.addEventListener('webglcontextrestored', () => location.reload());
 // Estado único do jogo (Etapa 0): substitui os antigos window.__joy/__joyUp/
 // __joyDown/__cameraDist/__getDist/__talarAudio e as variáveis soltas de
 // câmera/entrada. Tudo que outra frente precise ler ou comandar mora aqui.

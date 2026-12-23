@@ -1755,3 +1755,8 @@ autor no Moto G52.
   `sessionStorage` antes do reload e o boot consome uma vez, com
   clamp/validação; abertura normal nasce igual. Avatar ativo não
   persiste (entrega já persistia; pilotar de novo é um toque).
+- **Erro visível + contexto WebGL perdido:** a caixa de erro era texto
+  vermelho solto sobre o céu, atrás do HUD — vira placa centrada
+  legível (`role=alert`). `webglcontextlost` agora avisa e o
+  `restored` recarrega limpo, em vez de congelar a tela sem
+  explicação (entrega/qualidade já persistem no reload).

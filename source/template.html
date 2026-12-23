@@ -66,6 +66,12 @@
     .sem-hud #qualidade, .sem-hud #joystick, .sem-hud #up, .sem-hud #down,
     .sem-hud #flash, .sem-hud #som, .sem-hud #hora, .sem-hud #avatar,
     .sem-hud #acao { display:none; }
+    /* Erro no meio da tela, sobre placa legivel (antes texto vermelho
+       solto sobre o ceu, atras do HUD). */
+    #error { display:none; position:absolute; z-index:20; top:50%; left:50%;
+      transform:translate(-50%,-50%); max-width:min(420px,calc(100dvw - 32px));
+      padding:14px 18px; border-radius:10px; color:#ffb3a7;
+      font:14px/1.5 monospace; text-align:center; }
     @media (min-height:700px) { #medidor { display:block; } }
     @media (pointer:fine) { #joystick,#up,#down,#flash { display:none; } #som { left:calc(14px + env(safe-area-inset-left)); bottom:calc(14px + env(safe-area-inset-bottom)); } #hora { left:calc(14px + env(safe-area-inset-left)); bottom:calc(70px + env(safe-area-inset-bottom)); } #avatar { left:calc(14px + env(safe-area-inset-left)); bottom:calc(126px + env(safe-area-inset-bottom)); } #acao { left:calc(70px + env(safe-area-inset-left)); bottom:calc(14px + env(safe-area-inset-bottom)); } #teclas { display:block; } }
     /* Retrato estreito (G52 ~393px): HUD ao lado da qualidade sobrava
@@ -100,7 +106,7 @@
     <button type="button" id="hora" class="placa" aria-label="Ciclo dia-noite: ligar ou pausar" aria-pressed="false" title="Dia/noite (N)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="12" r="4"/><path d="M9 3v2M9 19v2M2 12H0M16 12h-2M4 6l1.5 1.5M4 18l1.5-1.5M20 4a7 7 0 1 0 0 16 8.5 8.5 0 0 1 0-16z"/></svg></button>
     <button type="button" id="avatar" class="placa" aria-label="Avatar: dirigível ou a pé" aria-pressed="false" title="Avatar (G)"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="9" rx="9" ry="5"/><path d="M8 13l1 3h6l1-3M9 16h6v3H9zM3 9l-1-3M3 9l-1 3"/></svg></button>
     <button type="button" id="acao" class="placa" aria-label="Pegar ou entregar carga do Estado" title="Pegar/entregar (Enter)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/></svg></button>
-    <div id="error" style="display:none;position:absolute;top:calc(40px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));color:#ff8080;font-family:monospace"></div>
+    <div id="error" class="placa" role="alert"></div>
     <script>/*SCRIPT*/</script>
 </body>
 </html>
