@@ -666,6 +666,110 @@ function alternarFlash() {
     ? 'Flash ligado — corra/voe rápido; no recorte, acelerar sobe de volta ao mapa-mundo · F desliga'
     : 'Flash desligado — descer devagar abre o recorte 1:1';
 }
+
+// Som adaptativo (frente 1 do som, 23/12/2026): 5 camadas sintetizadas
+// sobre UM buffer de ruido marrom compartilhado (sem asset externo) —
+// mar/costa, vento de altitude, mata/varzea, vila do recorte 1:1 e vento
+// de velocidade do Flash. Orcamento G52: 21 nos fixos criados uma vez no
+// primeiro gesto (autoplay policy: nada soa antes do toque/tecla M),
+// mix recalculado a 4 Hz fora do caminho quente e aplicado com
+// setTargetAtTime (transicao suave de ganho/filtro, sem alocacao por
+// frame; sampleTMap so nessas 4 amostras/s). Desligar rampa o master a
+// zero e suspende o contexto; religar retoma os mesmos nos.
+let somCamadas = null, somUltimoUpdate = 0, somGeracao = 0;
+function criarSomAdaptativo() {
+  const AC = new (window.AudioContext || window.webkitAudioContext)();
+  const len = AC.sampleRate * 3, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; }
+  const master = AC.createGain(); master.gain.value = 0;
+  const comp = AC.createDynamicsCompressor();
+  comp.threshold.value = -18; comp.ratio.value = 6;
+  master.connect(comp); comp.connect(AC.destination);
+  const camada = (rate, tipo, freq, q) => {
+    const src = AC.createBufferSource(); src.buffer = buf; src.loop = true; src.playbackRate.value = rate;
+    const filt = AC.createBiquadFilter(); filt.type = tipo; filt.frequency.value = freq; filt.Q.value = q;
+    const gain = AC.createGain(); gain.gain.value = 0;
+    src.connect(filt); filt.connect(gain); gain.connect(master); src.start();
+    return { filt, gain };
+  };
+  const mar = camada(1, 'lowpass', 420, 0.5);       // ressaca grave da costa
+  const vento = camada(0.7, 'bandpass', 500, 0.6);   // altitude / mapa aberto
+  const mata = camada(1.8, 'highpass', 3200, 0.5);   // folhas e insetos da varzea
+  const vila = camada(0.45, 'bandpass', 850, 0.9);   // murmurio proximo do recorte
+  const flash = camada(2.4, 'bandpass', 700, 0.7);   // vento de velocidade
+  // LFOs de respiracao: profundidade acompanha o ganho da camada no mix
+  // (senao camada zerada vazaria pelo LFO somado ao parametro).
+  const lfo = (freq, destino) => {
+    const osc = AC.createOscillator(); osc.frequency.value = freq;
+    const g = AC.createGain(); g.gain.value = 0;
+    osc.connect(g); g.connect(destino.gain.gain); osc.start(); return g;
+  };
+  return { AC, master, mar, vento, mata, vila, flash,
+    marLfo: lfo(0.09, mar), mataLfo: lfo(0.13, mata) };
+}
+// Liga/desliga sincronizado: botao touch #som e tecla M chamam aqui; o
+// estado visivel (aria-pressed + icone) e o S.audioOn andam juntos.
+function alternarSom() {
+  S.audioOn = !S.audioOn;
+  somGeracao++; // invalida suspende pendente de um desligar anterior
+  const b = document.getElementById('som');
+  if (S.audioOn && !somCamadas) {
+    try { somCamadas = criarSomAdaptativo(); }
+    catch (_) { S.audioOn = false; hudMsg.textContent = 'Som indisponível neste navegador'; }
+  }
+  if (b) b.setAttribute('aria-pressed', S.audioOn ? 'true' : 'false');
+  if (!somCamadas) return;
+  const { AC, master } = somCamadas;
+  if (S.audioOn) {
+    if (AC.state === 'suspended') AC.resume();
+    master.gain.setTargetAtTime(0.9, AC.currentTime, 0.4);
+    somUltimoUpdate = 0; // mix do contexto atual ja no proximo frame
+    hudMsg.textContent = 'Som ligado — mar, mata, vento e vila seguem o lugar · M/botão desliga';
+  } else {
+    const geracao = somGeracao;
+    master.gain.setTargetAtTime(0, AC.currentTime, 0.15);
+    setTimeout(() => { if (!S.audioOn && geracao === somGeracao) AC.suspend(); }, 600);
+    hudMsg.textContent = 'Som desligado · M ou botão de som liga';
+  }
+}
+// Mix por contexto (4 Hz): costa pela altitude baixa/rio, mata pela
+// umidade em janela de altitude, vento pela altitude e pela distancia
+// da camera, vila pelo t do recorte, Flash pela carga (e abaixa as
+// outras camadas). Ganhos somados ficam abaixo do compressor.
+function atualizarSomAdaptativo(now) {
+  if (!S.audioOn || !somCamadas || now - somUltimoUpdate < 250) return;
+  somUltimoUpdate = now;
+  const c = somCamadas, t = c.AC.currentTime, tc = 0.9;
+  const a = S.ready ? sampleTMap(S.centerX, S.centerZ) : { alt: 0, moist: 0.5, river: 0 };
+  const rec = S.recorte ? clamp(S.recorte.t, 0, 1) : 0;
+  const carga = clamp(S.flashCarga || 0, 0, 1);
+  const perto = Math.max(smoothstep(420, 36, S.dist), rec);
+  const costa = Math.max(smoothstep(140, 8, a.alt), clamp(a.river, 0, 1) * 0.55);
+  const mata = smoothstep(0.34, 0.68, a.moist) * smoothstep(8, 60, a.alt) * smoothstep(1700, 750, a.alt);
+  const alto = Math.max(smoothstep(550, 2200, a.alt), smoothstep(320, 1050, S.dist) * 0.55);
+  const duck = 1 - 0.55 * carga;
+  const gMar = 0.20 * costa * (0.45 + 0.55 * perto) * duck;
+  const gMata = 0.06 * mata * (0.30 + 0.70 * perto) * duck;
+  c.mar.gain.gain.setTargetAtTime(gMar, t, tc);
+  c.marLfo.gain.setTargetAtTime(gMar * 0.45, t, tc);
+  c.mar.filt.frequency.setTargetAtTime(340 + 260 * costa, t, tc);
+  c.vento.gain.gain.setTargetAtTime((0.035 + 0.13 * alto + 0.05 * carga) * duck, t, tc);
+  c.vento.filt.frequency.setTargetAtTime(380 + 700 * alto + 500 * carga, t, tc);
+  c.mata.gain.gain.setTargetAtTime(gMata, t, tc);
+  c.mataLfo.gain.setTargetAtTime(gMata * 0.5, t, tc);
+  c.mata.filt.frequency.setTargetAtTime(2600 + 1200 * rec, t, tc);
+  c.vila.gain.gain.setTargetAtTime(0.11 * rec * duck, t, tc);
+  c.vila.filt.frequency.setTargetAtTime(700 + 300 * rec, t, tc);
+  c.flash.gain.gain.setTargetAtTime(0.22 * carga, t, 0.25);
+  c.flash.filt.frequency.setTargetAtTime(650 + 1750 * carga, t, 0.25);
+}
+// Aba oculta nao gasta bateria tocando: suspende e retoma se estava ligado.
+document.addEventListener('visibilitychange', () => {
+  if (!somCamadas) return;
+  if (document.hidden) somCamadas.AC.suspend();
+  else if (S.audioOn) somCamadas.AC.resume();
+});
 function pintarBotoesQualidade() {
   document.querySelectorAll('#qualidade button').forEach(b =>
     b.setAttribute('aria-pressed', b.dataset.nivel === S.qualidade ? 'true' : 'false'));
@@ -3209,6 +3313,7 @@ function initGL(note) {
     atualizarStreamingRecorte(); // frente 2: 3x3 amortizado (antes do HUD ler as células)
     updateFps(now);
     moveCamera(now);
+    atualizarSomAdaptativo(now);
     atualizarInstrumentos();
     const dpr = Math.min(devicePixelRatio || 1, QUAL[S.qualidade].dpr);
     const cw = Math.floor(innerWidth * dpr), ch = Math.floor(innerHeight * dpr);
@@ -3360,7 +3465,6 @@ async function init() {
   if (typeof loadHeightmap === 'function') await loadHeightmap();
   generateWorld();
   initGL('Talaroa 3D');
-  if (typeof TalaroaEditor !== 'undefined') TalaroaEditor.mountUI();
 }
 
 // --- Controles do canvas: arrastar (1 ponteiro) x pinça (>=2 ponteiros) ---
@@ -3422,21 +3526,7 @@ canvas.addEventListener('lostpointercapture', endCanvasPointer); // idempotente:
 addEventListener('keydown', e => {
   if (e.key === '0') irParaVista(7); // 0 = alias da vista geral (tecla 8)
   else if (e.key >= '1' && e.key <= '8') irParaVista(Number(e.key) - 1);
-  else if (e.key.toLowerCase() === 'm' && !S.audioOn) { S.audioOn = true;
-    const AC = new (window.AudioContext || window.webkitAudioContext)();
-    const len = AC.sampleRate * 3, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; }
-    const src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
-    const filt = AC.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 420;
-    const gain = AC.createGain(); gain.gain.value = 0.16;
-    const lfo = AC.createOscillator(); lfo.frequency.value = 0.09;
-    const lfoGain = AC.createGain(); lfoGain.gain.value = 0.07;
-    lfo.connect(lfoGain); lfoGain.connect(gain.gain);
-    src.connect(filt); filt.connect(gain); gain.connect(AC.destination);
-    src.start(); lfo.start();
-    hudMsg.textContent = 'Som ligado — vento e mar sintetizados';
-  } else if (e.key.toLowerCase() === 'h') document.body.classList.toggle('sem-hud');
+  else if (e.key.toLowerCase() === 'm' && !e.repeat) alternarSom(); else if (e.key.toLowerCase() === 'h') document.body.classList.toggle('sem-hud');
   else if (e.key.toLowerCase() === 'f' && !e.repeat) alternarFlash();
   else if (e.key === ',' || e.key === '.') ajustarEpoca(e.key === '.' ? 0.05 : -0.05);
   else if (e.key.toLowerCase() === 't') {
@@ -3481,6 +3571,8 @@ if (qualEl) ['baixo','medio','alto'].forEach(nivel => {
 pintarBotoesQualidade();
 const flashEl = document.getElementById('flash');
 if (flashEl) flashEl.addEventListener('click', alternarFlash);
+const somEl = document.getElementById('som');
+if (somEl) somEl.addEventListener('click', alternarSom);
 const joyEl = document.getElementById('joystick');
 if (joyEl) {
   const setJoy = e => {

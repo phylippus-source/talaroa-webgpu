@@ -1283,3 +1283,55 @@ folga 0,55/1,4 m da colisão (`main.js`). Suíte segue 26 verdes (sem teste
 novo: regra da poda; invariantes em verificação ad-hoc — velocidade de
 rua/Shift/mapa intactas, simulação da corrida Flash saindo do recorte,
 descida monotônica do t, piso/ponto de obstáculo com casa autoral real).
+
+## Som adaptativo + botão de toque — frente 1 do som (23/12/2026)
+
+Antes só a tecla **M** ligava (uma vez, sem desligar) um vento/mar fixo.
+Agora **M alterna** e há botão touch **#som** (44×44 px, coluna esquerda
+acima do ⚡; no mouse vai p/ o canto inferior esquerdo), com estado
+visível (`aria-pressed`, fundo latão + ondas; desligado mostra o X) —
+botão, tecla e `S.audioOn` sincronizados em `alternarSom()` (`main.js`).
+Autoplay policy: o `AudioContext` só nasce no primeiro gesto (toque ou
+M); desligar rampa o master a zero e suspende o contexto, religar retoma
+os mesmos nós; aba oculta suspende e volta retoma se estava ligado.
+
+### Contrato (camadas × contexto × orçamento)
+
+- **5 camadas sintetizadas, sem asset externo**, sobre **um** buffer de
+  ruído marrom de 3 s compartilhado: **mar/costa** (lowpass + LFO de
+  ressaca 0,09 Hz), **vento de altitude** (bandpass), **mata/várzea**
+  (highpass, folhas/insetos, LFO 0,13 Hz), **vila do recorte 1:1**
+  (bandpass grave, murmúrio próximo) e **vento de velocidade do Flash**
+  (bandpass com varredura 650→2400 Hz pela carga). Master → compressor
+  → destino; profundidade dos LFOs acompanha o ganho da camada (camada
+  zerada não vaza).
+- **Contexto** amostrado do centro (`sampleTMap`: altitude/umidade/rio)
+  + `S.dist` + `S.recorte.t` + `S.flashCarga`: costa = altitude baixa ou
+  rio, mata = umidade em janela de altitude (some no alto), vento =
+  altitude e/ou câmera longe, vila = `t` do recorte, Flash = carga
+  (abaixa as outras camadas em até 55%). Perto/recorte abre mar e mata;
+  na vista geral tudo sussurra atrás do vento.
+- **Orçamento G52:** 21 nós fixos criados uma vez; mix recalculado a
+  **4 Hz** em `atualizarSomAdaptativo(now)` (chamado do `frame`, custo
+  zero com som desligado), aplicado com `setTargetAtTime`
+  (τ≈0,9 s; Flash τ=0,25 s) — transição suave de ganho/filtro, sem
+  alocação por frame (a única alocação é o objeto do `sampleTMap`,
+  4×/s). Números de ajuste são os ganhos/frequências de
+  `atualizarSomAdaptativo` e o master 0,9 de `alternarSom`.
+- Sem teste novo (regra da poda; suíte segue 26 verdes): invariantes em
+  verificação ad-hoc com stubs de WebAudio sobre o bloco real extraído
+  do `main.js` — nada criado antes do gesto, toggle/aria/master nos dois
+  sentidos, ganhos por contexto (costa/recorte/Monte/vista geral/Flash)
+  finitos e contidos, throttle de 250 ms, religar rápido sem suspender.
+
+### Onde ouvir / risco
+
+Botão de som (ou **M**) em qualquer vista: vista 4 (praia) = mar manda;
+vista 2 descendo até o recorte 1:1 = murmúrio de vila + mata próxima;
+vista 7 (Monte Kura) = vento de altitude sem mar/mata; **F** + correr =
+vento de velocidade sobe com a % da carga e o resto recua; M/botão de
+novo silencia com fade. Risco conhecido (só o ouvido no Moto G52 julga,
+sem verificação auditiva real desta frente): camadas lendo como ruído
+genérico em vez de lugar, mata aguda demais no alto-falante do G52,
+vila virando zumbido e volume geral alto/baixo — ajuste é número em
+`atualizarSomAdaptativo`, não redesenho.
