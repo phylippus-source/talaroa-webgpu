@@ -1831,3 +1831,10 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   existem no SAIDA_LOCAL); obstáculos pré-filtrados 1× por snap.
   Aceite vista 2 ?hora=16.5: copa acesa do lado do sol, tufos sem
   nascer em rua/praça/pátio.
+- **Chão 1:1 com textura (C2-2):** recProg sai do hashR em bloco
+  (confetti 50 cm/2 m) p/ detailTex multi-escala já residente na
+  TEXTURE1 (dMacro 0,025, dMicro rotacionado 0,14, dFino 0,38 só
+  Médio/Alto via uTerreno; 2 taps Baixo, 0 VRAM extra). Rua pisada:
+  trilho de roda −12% + acostamento esverdeado; praça pedra gasta
+  com junta de lajes 2 m. Aceite vista 2 14h/16.5: zero quadrado
+  pixelado, trilho sutil, praça sem plástico creme.

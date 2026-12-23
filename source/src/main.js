@@ -3133,7 +3133,7 @@ function initGL(note) {
   `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vpos;
   uniform float uGrade; uniform float uAlfa; uniform float uVeu;
-  uniform float uEpoca;
+  uniform float uEpoca; uniform sampler2D detail; uniform float uTerreno;
   uniform vec3 uCamLocal; uniform vec2 uNevoaLocal; uniform vec2 uCentroLocal;
   out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_SOMBRA_LOCAL}${GLSL_GRADE}
@@ -3142,6 +3142,13 @@ function initGL(note) {
     vec2 p=vpos.xz;
     float distCam=length(vpos-uCamLocal);
     float detalhe=1.0-smoothstep(180.0,460.0,distCam); // longe: sem shimmer
+    // C2-2: detailTex multi-escala (ja residente, 0 VRAM extra) no
+    // lugar do hashR em bloco (confetti 50 cm/2 m). 2 taps Baixo,
+    // 3 Medio/Alto via uTerreno (mesmo limiar do terrainProg).
+    vec2 pRot=vec2(p.x*0.80-p.y*0.60,p.x*0.60+p.y*0.80);
+    float dMacro=texture(detail,p*0.025).r;   // manchas 2,5-10 m
+    float dMicro=texture(detail,pRot*0.14).g; // grao 0,15-0,6 m
+    float dFino=uTerreno>0.75?texture(detail,p*0.38).b:dMicro;
     // Frente 4: fora da celula autoral o entorno e varzea trabalhada —
     // talhao/canal continuam a mesma grade/hash da faixa autoral (sem
     // costura na borda), rua vira caminho estreito, lote some. Forca cai
@@ -3152,7 +3159,8 @@ function initGL(note) {
     // Quarteirao: variacao estavel por bloco de 64 m + grao fino contido.
     vec2 bloco=floor((p+32.0)/64.0);
     vec3 col=vcol*(0.90+0.20*hashR(bloco));
-    col*=1.0+(hashR(floor(p*2.0))-0.5)*0.10*detalhe;
+    col*=0.94+0.12*dMacro; // quebra repeticao do quarteirao
+    col*=1.0+((dMicro-0.5)*0.14+(dFino-0.5)*0.08)*detalhe;
     // Lotes de 16 m dentro do quarteirao (so leitura urbana da autoral).
     vec2 dLote=abs(mod(p+8.0,16.0)-8.0);
     float lote=1.0-smoothstep(0.10,0.38,min(dLote.x,dLote.y));
@@ -3179,7 +3187,7 @@ function initGL(note) {
       float mata=step(0.72,hashR(blocoMata+53.0))*foraAutoral
         *(1.0-smoothstep(950.0,1650.0,raioAncora));
       vec3 corMata=vec3(0.13,0.30,0.13)
-        *(0.85+0.30*hashR(floor(p*0.5))*max(detalhe,0.4));
+        *(0.80+0.40*dMacro*max(detalhe,0.4));
       col=mix(col,corMata,mata*0.75); mataFator=mata;
       vec2 dCanal=abs(mod(p+16.0,32.0)-16.0);
       float canal=1.0-smoothstep(1.0,1.7,min(dCanal.x,dCanal.y));
@@ -3193,7 +3201,7 @@ function initGL(note) {
       float patio=max(
         step(68.0,p.x)*step(p.x,164.0)*step(68.0,p.y)*step(p.y,164.0),
         step(-164.0,p.x)*step(p.x,-68.0)*step(-132.0,p.y)*step(p.y,-52.0));
-      col=mix(col,vec3(0.58,0.50,0.38)*(0.92+0.16*hashR(floor(p*0.5))),patio*0.85);
+      col=mix(col,vec3(0.58,0.50,0.38)*(0.86+0.28*dMicro),patio*0.85);
       vec2 blocoH=floor((p+32.0)/64.0);
       float horta=step(0.58,hashR(blocoH+31.0))*(1.0-bordaTalhao)
         *smoothstep(36.0,48.0,length(p))*(1.0-smoothstep(160.0,176.0,length(p)))
@@ -3215,7 +3223,19 @@ function initGL(note) {
     calcada=max(calcada,max(smoothstep(6.7,7.3,abs(p.x))*(1.0-smoothstep(8.4,9.2,abs(p.x))),
                             smoothstep(6.7,7.3,abs(p.y))*(1.0-smoothstep(8.4,9.2,abs(p.y)))));
     col=mix(col,vec3(0.60,0.56,0.46),calcada*(1.0-rua)*0.85);
-    col=mix(col,vec3(0.34,0.28,0.20),rua*0.92); // terra batida compactada
+    col=mix(col,vec3(0.34,0.28,0.20)
+      *(0.90+0.20*dMicro),rua*0.92); // terra batida compactada
+    // C2-2 rua pisada: trilho de roda compactado escurece ~12% e o
+    // acostamento esverdeia (capim invadindo a borda).
+    float dRuaMin=min(dRua.x,dRua.y);
+    float trilho=exp(-pow((dRuaMin-1.55)/0.45,2.0))*rua;
+    float trilhoAv=exp(-pow(min(abs(abs(p.x)-2.6),
+      abs(abs(p.y)-2.6))/0.55,2.0))*avenida;
+    col*=1.0-0.12*max(trilho,trilhoAv)*detalhe;
+    float bordaRua=smoothstep(ruaMeia-0.8,ruaMeia+0.5,dRuaMin)
+      *(1.0-smoothstep(ruaMeia+0.5,ruaMeia+1.6,dRuaMin));
+    col=mix(col,vec3(0.24,0.29,0.14),
+      bordaRua*0.32*(1.0-foraAutoral*0.5)*detalhe);
     // Faixa central tracejada das avenidas (some com a distancia da vila).
     float faixa=max((1.0-smoothstep(0.14,0.30,abs(p.y)))*step(mod(p.x,6.0),3.0),
                     (1.0-smoothstep(0.14,0.30,abs(p.x)))*step(mod(p.y,6.0),3.0));
@@ -3223,7 +3243,11 @@ function initGL(note) {
       *(1.0-0.75*smoothstep(650.0,1250.0,raioAncora)));
     // Praca central da ancora (raio 32 m): pedra clara, anel de borda.
     float rPraca=length(p);
-    col=mix(col,vec3(0.66,0.62,0.52),(1.0-smoothstep(30.0,34.0,rPraca))*0.80);
+    col=mix(col,vec3(0.66,0.62,0.52)*mix(0.88,1.08,dMicro),
+      (1.0-smoothstep(30.0,34.0,rPraca))*0.80); // pedra gasta (C2-2)
+    vec2 dJunta=abs(mod(p,2.0)-1.0); // junta sutil de lajes 2 m
+    col*=1.0-0.10*(1.0-smoothstep(0.03,0.09,min(dJunta.x,dJunta.y)))
+      *step(0.25,detalhe)*(1.0-smoothstep(28.0,32.0,rPraca));
     col*=1.0-0.18*(1.0-smoothstep(0.4,1.2,abs(rPraca-32.0)));
     // Praca autoral (frente 3): tanque de irrigacao no centro (mastro
     // no meio), anel de pedra e caminhos diagonais p/ as bancas.
@@ -3277,6 +3301,8 @@ function initGL(note) {
     centroLocal: gl.getUniformLocation(recProg, 'uCentroLocal'),
     solDir: gl.getUniformLocation(recProg, 'uSolDir'),
     tom: gl.getUniformLocation(recProg, 'uTom'),
+    detail: gl.getUniformLocation(recProg, 'detail'),
+    terreno: gl.getUniformLocation(recProg, 'uTerreno'),
     ...locsSombra(recProg), ...locsTinta(recProg) };
   // MVP local (metros): mesma convencao do mat4 do mapa via
   // posicaoCameraLocal; near/far em metros, FOV herdado do mapa p/ o
@@ -4485,6 +4511,10 @@ function initGL(note) {
     gl.uniform1f(recU.alfa, alfa);
     gl.uniform1f(recU.veu, S.recorte.veu);
     gl.uniform1f(recU.epoca, S.epoca); // talhao/canal nascem com a epoca
+    gl.activeTexture(gl.TEXTURE1); // C2-2: detailTex ja residente
+    gl.bindTexture(gl.TEXTURE_2D, detailTex);
+    gl.uniform1i(recU.detail, 1);
+    gl.uniform1f(recU.terreno, QUAL[S.qualidade].terreno);
     gl.uniform3fv(recU.camLocal, camPos);
     gl.uniform2f(recU.nevoaLocal, faixaLocal[0], faixaLocal[1]);
     gl.uniform2f(recU.centroLocal, S.recorte.centroLocal.x, S.recorte.centroLocal.z);
