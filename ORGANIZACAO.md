@@ -1878,3 +1878,22 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   × Ø5,0, gôndola-barco de 9,6 — maior que o deck. Física Besiege de
   corpo único, altitude e pouso intocados; quilha pousa no deck.
   Sem verificação visual; aceite no G52 em Mandlav pousado e voando.
+- **Multitouch subir+frente (23/12, relato do autor no G52):** nao dava
+  pra navegar pra cima e pra frente ao mesmo tempo. Causas: (1)
+  subir/descer soltava a captura implicita e dependia de
+  `pointerleave` num alvo de 44px — com o outro polegar no joystick,
+  o dedo do subir escorregava/assentava e o comando morria; agora o
+  botao captura o proprio pointerId e so solta no up/cancel dele
+  (classe `.segurando` acende, resetInput limpa o conjunto); (2)
+  arrasto da camera nao filtrava pointerId — movimento de outro dedo
+  vazando pro canvas roubava lastX/lastY; agora `S.dragPointerId` e o
+  dono, pinca reancora sem salto; (3) botoes de acao
+  (flash/som/hora/avatar/caixa) ativavam no click — agora no
+  pointerdown do dedo proprio, click de teclado preservado sem
+  disparo duplo; (4) ergonomica: subir/descer empilhados sobre o
+  joystick pediam dois dedos na coluna esquerda — em retrato foram
+  pro polegar direito, acima da bussola/medidor e abaixo das vistas
+  (paisagem baixa mantem a coluna esquerda, sem espaco a direita).
+  Joystick (dono+reserva), pinca e camera seguem por pointerId.
+  Sem verificacao visual; aceite no G52: polegar esquerdo empurra o
+  joystick pra frente + polegar direito segura subir, os dois juntos.

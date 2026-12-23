@@ -10,7 +10,7 @@
     <style>
     body, html { margin:0; padding:0; overflow:hidden; overscroll-behavior:none; }
     :root { --mar:rgba(9,32,44,.82); --latao:#d9b36a; --latao2:#8a6a32; --pergaminho:#f3e6c4; }
-    body { font-family:Georgia,'Times New Roman',serif; color:var(--pergaminho); -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
+    body { font-family:Georgia,'Times New Roman',serif; color:var(--pergaminho); -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; }
     #canvas { display:block; touch-action:none; width:100dvw; height:100dvh; }
     .placa { background:var(--mar); border:1px solid var(--latao); box-shadow:0 0 0 3px var(--mar),0 0 0 4px var(--latao2),0 6px 18px rgba(0,0,0,.35); }
     #hud { pointer-events:none; box-sizing:border-box; position:absolute; top:calc(14px + env(safe-area-inset-top)); left:calc(14px + env(safe-area-inset-left)); max-width:min(360px,calc(100dvw - 236px)); padding:8px 12px; border-radius:10px; font-size:13px; line-height:1.4; }
@@ -35,10 +35,15 @@
     #joystick { z-index:10; touch-action:none; position:absolute; bottom:calc(14px + env(safe-area-inset-bottom)); left:calc(14px + env(safe-area-inset-left)); width:104px; height:104px; border-radius:50%; color:var(--latao); }
     #joystick svg { pointer-events:none; stroke-width:.8; }
     #joyPino { position:absolute; left:32px; top:32px; width:40px; height:40px; border-radius:50%; background:radial-gradient(circle at 35% 30%,#fbe8b5,var(--latao) 55%,var(--latao2)); pointer-events:none; }
-    #up, #down { z-index:10; touch-action:none; position:absolute; left:calc(39px + env(safe-area-inset-left)); width:44px; height:44px; padding:10px; box-sizing:border-box; border-radius:50%; color:var(--latao); }
-    #up { bottom:calc(194px + env(safe-area-inset-bottom)); }
-    #down { bottom:calc(132px + env(safe-area-inset-bottom)); }
-    #up:active, #down:active { background:var(--latao); color:#1b2a33; }
+    /* Subir/descer no polegar DIREITO (23/12): empilhados sobre o
+       joystick, subir + frente pedia dois dedos na mesma coluna
+       esquerda. A direita, acima da bussola/medidor e abaixo das
+       vistas, o polegar direito segura a altitude enquanto o
+       esquerdo anda — multitouch de dois polegares. */
+    #up, #down { z-index:10; touch-action:none; position:absolute; right:calc(16px + env(safe-area-inset-right)); width:44px; height:44px; padding:10px; box-sizing:border-box; border-radius:50%; color:var(--latao); }
+    #up { bottom:calc(260px + env(safe-area-inset-bottom)); }
+    #down { bottom:calc(204px + env(safe-area-inset-bottom)); }
+    #up:active, #down:active, #up.segurando, #down.segurando { background:var(--latao); color:#1b2a33; }
     #flash { z-index:10; touch-action:none; position:absolute; left:calc(39px + env(safe-area-inset-left)); bottom:calc(256px + env(safe-area-inset-bottom)); width:44px; height:44px; padding:10px; box-sizing:border-box; border-radius:50%; color:var(--latao); cursor:pointer; }
     #flash[aria-pressed="true"] { background:var(--latao); color:#1b2a33; }
     #som { z-index:10; touch-action:none; position:absolute; left:calc(39px + env(safe-area-inset-left)); bottom:calc(312px + env(safe-area-inset-bottom)); width:44px; height:44px; padding:10px; box-sizing:border-box; border-radius:50%; color:var(--latao); cursor:pointer; }
@@ -84,7 +89,7 @@
        empilhar linhas sobre os botoes. */
     @media (max-height:520px) { #sites { grid-template-columns:1fr 1fr 1fr; max-height:calc(100dvh - 170px); } #teclas { display:none; }
       #hud { max-width:min(460px,calc(100dvw - 260px)); }
-      #down { bottom:calc(126px + env(safe-area-inset-bottom)); } #up { bottom:calc(176px + env(safe-area-inset-bottom)); } #flash { bottom:calc(226px + env(safe-area-inset-bottom)); }
+      #down { right:auto; left:calc(39px + env(safe-area-inset-left)); bottom:calc(126px + env(safe-area-inset-bottom)); } #up { right:auto; left:calc(39px + env(safe-area-inset-left)); bottom:calc(176px + env(safe-area-inset-bottom)); } #flash { bottom:calc(226px + env(safe-area-inset-bottom)); }
       #som { left:calc(95px + env(safe-area-inset-left)); bottom:calc(126px + env(safe-area-inset-bottom)); }
       #hora { left:calc(95px + env(safe-area-inset-left)); bottom:calc(176px + env(safe-area-inset-bottom)); }
       #avatar { left:calc(95px + env(safe-area-inset-left)); bottom:calc(226px + env(safe-area-inset-bottom)); } }

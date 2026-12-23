@@ -817,7 +817,7 @@ function qualidadeInicial() {
 const S = {
   centerX: 0, centerZ: 0, yaw: 0.78, pitch: 0.85, dist: 950, distTarget: 950, ready: false,
   targetY: null, camY: null, dtFrame: 0, pisoVarredura: -Infinity, // alvo na altura do terreno + colisão suavizada
-  dragging: false, lastX: 0, lastY: 0, velYaw: 0, velPitch: 0, ultimoArrasto: 0,
+  dragging: false, dragPointerId: null, lastX: 0, lastY: 0, velYaw: 0, velPitch: 0, ultimoArrasto: 0,
   keys: {}, joy: null, joyUp: false, joyDown: false,
   pointers: new Map(), pinchStart: 0, pinchCamStart: 0, joyPointerId: null, joyReserva: null,
   audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
@@ -4837,7 +4837,10 @@ function initGL(note) {
     return out;
   }
   canvas.onpointermove = e => {
-    if (!S.dragging) return;
+    // So o dedo dono do arrasto gira a camera: movimento de outro dedo
+    // (joystick, botao, pinca) que vaze pro canvas nao pode roubar o
+    // lastX/lastY nem saltar a vista no meio do multitouch.
+    if (!S.dragging || e.pointerId !== S.dragPointerId) return;
     const dYaw = -(e.clientX - S.lastX) * 0.005;
     const dPitch = (e.clientY - S.lastY) * 0.005;
     S.yaw += dYaw;
@@ -5508,10 +5511,12 @@ const pinchDist = () => { const [a, b] = [...S.pointers.values()]; return Math.h
 const pinchBaseline = () => { S.pinchStart = pinchDist(); S.pinchCamStart = S.ready ? S.distTarget : 950; };
 // Estado preso: blur/aba oculta podem engolir keyup/pointerup; zera tudo.
 // (As teclas em si são limpas no listener dentro de initGL.)
+const botoesSegurar = []; // {el, flag, ativos:Set} p/ resetInput limpar junto
 function resetInput() {
-  S.pointers.clear(); S.dragging = false; S.pinchStart = 0;
+  S.pointers.clear(); S.dragging = false; S.dragPointerId = null; S.pinchStart = 0;
   S.velYaw = 0; S.velPitch = 0;
   S.joyPointerId = null; S.joyReserva = null; S.joy = null; S.joyUp = false; S.joyDown = false;
+  for (const b of botoesSegurar) { b.ativos.clear(); b.el.classList.remove('segurando'); }
 }
 addEventListener('blur', resetInput);
 document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
@@ -5520,16 +5525,17 @@ canvas.addEventListener('pointerdown', e => {
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   S.velYaw = 0; S.velPitch = 0; // dedo novo segura a câmera: inércia morre
   if (S.pointers.size === 1) {
-    S.dragging = true; S.lastX = e.clientX; S.lastY = e.clientY;
+    S.dragging = true; S.dragPointerId = e.pointerId;
+    S.lastX = e.clientX; S.lastY = e.clientY;
     S.ultimoArrasto = performance.now();
-  } else { S.dragging = false; pinchBaseline(); }
+  } else { S.dragging = false; S.dragPointerId = null; pinchBaseline(); }
 });
 canvas.addEventListener('pointermove', e => {
   const p = S.pointers.get(e.pointerId);
   if (!p) return;
   p.x = e.clientX; p.y = e.clientY;
   if (S.pointers.size >= 2) {
-    S.dragging = false;
+    S.dragging = false; S.dragPointerId = null;
     const d = pinchDist();
     if (d > 0) {
       // Dedos colados (<24 px): não zooma nem ancora — reancora quando a
@@ -5543,12 +5549,13 @@ canvas.addEventListener('pointermove', e => {
 const endCanvasPointer = e => {
   if (!S.pointers.delete(e.pointerId)) return; // ponteiro já limpo (ex.: blur)
   if (S.pointers.size === 1) {
-    const [p] = [...S.pointers.values()];
-    S.dragging = true; S.lastX = p.x; S.lastY = p.y; S.pinchStart = 0;
+    const [[id, p]] = [...S.pointers.entries()];
+    S.dragging = true; S.dragPointerId = id;
+    S.lastX = p.x; S.lastY = p.y; S.pinchStart = 0;
     S.velYaw = 0; S.velPitch = 0; S.ultimoArrasto = performance.now();
-  } else if (S.pointers.size >= 2) { S.dragging = false; pinchBaseline(); } // novo par: reancora, sem salto
+  } else if (S.pointers.size >= 2) { S.dragging = false; S.dragPointerId = null; pinchBaseline(); } // novo par: reancora, sem salto
   else {
-    S.dragging = false; S.pinchStart = 0;
+    S.dragging = false; S.dragPointerId = null; S.pinchStart = 0;
     // Segurou parado antes de soltar: sem inércia fantasma do último move.
     if (performance.now() - S.ultimoArrasto > 120) { S.velYaw = 0; S.velPitch = 0; }
   }
@@ -5619,7 +5626,21 @@ pintarBotoesQualidade();
 // seguintes re-disparavam o ultimo botao tocado em vez de jogar.
 const ligarBotao = (id, fn) => {
   const el = document.getElementById(id);
-  if (el) el.addEventListener('click', () => { fn(); el.blur(); });
+  if (!el) return;
+  // Ativa no pointerdown (dedo proprio), nao no click: com um dedo
+  // segurando o joystick/subir, o toque do outro dedo nao pode esperar
+  // soltar nem ser cancelado por escorregar 1px do botao. O click
+  // seguinte do mesmo toque e ignorado; click de teclado (Enter/Espaco,
+  // sem pointerdown) continua valendo.
+  let ultimoToque = -1e9;
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    ultimoToque = performance.now(); fn(); el.blur();
+  }, { passive: false });
+  el.addEventListener('click', () => {
+    if (performance.now() - ultimoToque < 700) return;
+    fn(); el.blur();
+  });
 };
 ligarBotao('flash', alternarFlash);
 ligarBotao('som', alternarSom);
@@ -5646,7 +5667,7 @@ if (joyEl) {
   // de reserva (posição acompanhada) e assume sem re-toque quando o dono
   // solta — trocar de polegar no meio do movimento não mata o comando.
   joyEl.addEventListener('pointerdown', e => {
-    e.preventDefault();
+    e.preventDefault(); e.stopPropagation();
     if (S.joyPointerId === null) {
       S.joyPointerId = e.pointerId;
       try { joyEl.setPointerCapture(e.pointerId); } catch (_) {}
@@ -5675,22 +5696,34 @@ if (joyEl) {
   joyEl.addEventListener('pointercancel', endJoy);
   joyEl.addEventListener('lostpointercapture', endJoy);
   const upEl = document.getElementById('up'), downEl = document.getElementById('down');
-  // pointercancel/leave também limpam: deslizar o dedo para fora ou o sistema
-  // cancelar o toque não pode deixar o zoom ligado. Soltar a captura implícita
-  // do toque é o que faz o pointerleave disparar ao sair do botão.
+  // Segurar de verdade (multitouch 23/12): o botao CAPTURA o dedo dele
+  // e so solta no pointerup/cancel desse pointerId. Antes ele soltava
+  // a captura implicita e dependia de pointerleave num alvo de 44px:
+  // com o outro polegar empurrando o joystick, o dedo do subir
+  // escorregava/assentava pra fora do botao, o leave disparava e o
+  // comando morria — nao dava pra subir e andar pra frente ao mesmo
+  // tempo. Com captura, escorregar nao desliga e o movimento nao vaza
+  // pro arrasto da camera no canvas.
   const bindZoomBtn = (el, flag) => {
     if (!el) return;
     // Conjunto de ponteiros: dois dedos no botão, um solta e o outro
-    // continua segurando o zoom (antes qualquer pointerup desligava).
+    // continua segurando (antes qualquer pointerup desligava).
     const ativos = new Set();
+    botoesSegurar.push({ el, flag, ativos });
     el.addEventListener('pointerdown', e => {
-      e.preventDefault(); ativos.add(e.pointerId); S[flag] = true;
-      try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+      e.preventDefault(); e.stopPropagation();
+      ativos.add(e.pointerId); S[flag] = true;
+      el.classList.add('segurando');
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
     }, { passive: false });
-    const off = e => { ativos.delete(e.pointerId); S[flag] = ativos.size > 0; };
+    const off = e => {
+      if (!ativos.delete(e.pointerId)) return;
+      S[flag] = ativos.size > 0;
+      if (!S[flag]) el.classList.remove('segurando');
+    };
     el.addEventListener('pointerup', off);
     el.addEventListener('pointercancel', off);
-    el.addEventListener('pointerleave', off);
+    el.addEventListener('lostpointercapture', off);
   };
   bindZoomBtn(upEl, 'joyUp');
   bindZoomBtn(downEl, 'joyDown');
