@@ -4,7 +4,7 @@ import path from 'node:path';
 import { transformSync } from 'esbuild';
 
 
-const FILES = ['math.js', 'heightmap_data.js', 'world.js', 'main.js'];
+const FILES = ['math.js', 'heightmap_data.js', 'world.js', 'editor.js', 'main.js'];
 
 const readFiles = () => FILES.map(f => fs.readFileSync(path.join('./src/', f), 'utf-8')).join('\n');
 

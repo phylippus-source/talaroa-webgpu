@@ -3360,6 +3360,7 @@ async function init() {
   if (typeof loadHeightmap === 'function') await loadHeightmap();
   generateWorld();
   initGL('Talaroa 3D');
+  if (typeof TalaroaEditor !== 'undefined') TalaroaEditor.mountUI();
 }
 
 // --- Controles do canvas: arrastar (1 ponteiro) x pinça (>=2 ponteiros) ---
