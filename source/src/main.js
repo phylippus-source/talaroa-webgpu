@@ -2024,7 +2024,8 @@ function initGL(note) {
   // em ~9 frames durante a descida, sem travar o G52. Datum congelado
   // aqui (initGL roda depois do generateWorld): reamostrar faria pular.
   const datumRecorteM = altAncoraRecorteM();
-  const orcRecorte = orcamentoRecorte(S.qualidade);
+  const nivelSnapshotRecorte = S.qualidade; // geometria congela na abertura
+  const orcRecorte = orcamentoRecorte(nivelSnapshotRecorte);
   const recSeg = orcRecorte.seg, recVertsCelula = orcRecorte.vertsCelula;
   const recTrisCelula = orcRecorte.trisCelula;
   const recSlots = Array.from({ length: orcRecorte.celulas },
@@ -2104,6 +2105,7 @@ function initGL(note) {
     const plano = planoStreamingRecorte(S.recorte.celulaCentro, recMapa.keys());
     for (const chave of plano.descarregar) {
       const slot = recMapa.get(chave);
+      limparEntornoSlot(slot); // frente 4: chunk procedural do slot colapsa
       recSlots[slot] = { chave: null, cx: 0, cz: 0, pronta: false };
       recMapa.delete(chave);
     }
@@ -2116,6 +2118,7 @@ function initGL(note) {
       recSlots[slot] = { chave: cel.chave, cx: cel.cx, cz: cel.cz, pronta: false };
       recMapa.set(cel.chave, slot);
       gerarCelulaRecorte(cel, slot);
+      sincronizarEntornoCelula(cel, slot); // frente 4 (definida abaixo; só roda no frame)
       recSlots[slot].pronta = true;
       gerados += recVertsCelula;
     }
@@ -2134,6 +2137,7 @@ function initGL(note) {
   `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vpos;
   uniform float uGrade; uniform float uAlfa; uniform float uVeu;
+  uniform float uEpoca;
   uniform vec3 uCamLocal; uniform vec2 uNevoaLocal; uniform vec2 uCentroLocal;
   out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_GRADE}
@@ -2142,37 +2146,53 @@ function initGL(note) {
     vec2 p=vpos.xz;
     float distCam=length(vpos-uCamLocal);
     float detalhe=1.0-smoothstep(180.0,460.0,distCam); // longe: sem shimmer
+    // Frente 4: fora da celula autoral o entorno e varzea trabalhada —
+    // talhao/canal continuam a mesma grade/hash da faixa autoral (sem
+    // costura na borda), rua vira caminho estreito, lote some. Forca cai
+    // com a distancia da ancora e nasce com a epoca (antes: varzea/mata).
+    float foraAutoral=smoothstep(248.0,312.0,max(abs(p.x),abs(p.y)));
+    float raioAncora=length(p);
+    float agua=smoothstep(0.03,0.14,vcol.b-vcol.r); // bioma de agua nao vira talhao
     // Quarteirao: variacao estavel por bloco de 64 m + grao fino contido.
     vec2 bloco=floor((p+32.0)/64.0);
     vec3 col=vcol*(0.90+0.20*hashR(bloco));
     col*=1.0+(hashR(floor(p*2.0))-0.5)*0.10*detalhe;
-    // Lotes de 16 m dentro do quarteirao (placeholder p/ a frente 3).
+    // Lotes de 16 m dentro do quarteirao (so leitura urbana da autoral).
     vec2 dLote=abs(mod(p+8.0,16.0)-8.0);
     float lote=1.0-smoothstep(0.10,0.38,min(dLote.x,dLote.y));
-    col*=1.0-0.13*lote*detalhe;
+    col*=1.0-0.13*lote*detalhe*(1.0-foraAutoral*0.85);
     // Rua de 64 em 64 (8 m) + avenidas em cruz na ancora (14 m): espelho
     // de mascaraRuaRecorte/RECORTE_GRADE do world.js.
     vec2 dRua=abs(mod(p+32.0,64.0)-32.0);
-    // Centro autoral Kuralis (frente 3): dentro da celula (0,0) o chao
-    // le vila trabalhada — talhoes/canais da fibra na borda, patios
-    // agroindustriais, horta nos quarteiroes. Rua/praca desenham por
-    // cima: o alinhamento atravessa sem costura p/ as vizinhas (F4).
+    float bordaTalhao=smoothstep(164.0,176.0,max(abs(p.x),abs(p.y)));
+    float forcaTalhao=mix(bordaTalhao,
+      1.0-smoothstep(950.0,1650.0,raioAncora),foraAutoral)
+      *(0.22+0.78*smoothstep(0.18,0.55,uEpoca))*(1.0-agua);
+    if(forcaTalhao>0.01){
+      vec2 talhao=floor((p+256.0)/64.0);
+      float ht=hashR(talhao+7.0);
+      vec3 corTalhao=ht<0.4?vec3(0.30,0.42,0.16)
+        :ht<0.7?vec3(0.48,0.44,0.20):vec3(0.40,0.30,0.18);
+      float fileira=0.5+0.5*sin((ht<0.5?p.x:p.y)*5.2);
+      corTalhao*=0.88+0.24*fileira*max(detalhe,0.35);
+      col=mix(col,corTalhao,forcaTalhao*0.92);
+      // Mata de borda: parte dos blocos de 128 m fora da autoral fica
+      // mata escura (as arvores instanciadas agrupam nas margens).
+      vec2 blocoMata=floor((p+64.0)/128.0);
+      float mata=step(0.72,hashR(blocoMata+53.0))*foraAutoral
+        *(1.0-smoothstep(950.0,1650.0,raioAncora));
+      vec3 corMata=vec3(0.13,0.30,0.13)
+        *(0.85+0.30*hashR(floor(p*0.5))*max(detalhe,0.4));
+      col=mix(col,corMata,mata*0.75);
+      vec2 dCanal=abs(mod(p+16.0,32.0)-16.0);
+      float canal=1.0-smoothstep(1.0,1.7,min(dCanal.x,dCanal.y));
+      float margem=(1.0-smoothstep(1.7,2.6,min(dCanal.x,dCanal.y)))-canal;
+      col=mix(col,vec3(0.55,0.48,0.34),margem*forcaTalhao*0.8);
+      col=mix(col,vec3(0.10,0.30,0.32),canal*forcaTalhao*0.95);
+    }
+    // Centro autoral Kuralis (frente 3): patios agroindustriais e horta
+    // nos quarteiroes, por cima do talhao. Rua/praca desenham depois.
     if(max(abs(p.x),abs(p.y))<256.0){
-      float bordaTalhao=smoothstep(164.0,176.0,max(abs(p.x),abs(p.y)));
-      if(bordaTalhao>0.01){
-        vec2 talhao=floor((p+256.0)/64.0);
-        float ht=hashR(talhao+7.0);
-        vec3 corTalhao=ht<0.4?vec3(0.30,0.42,0.16)
-          :ht<0.7?vec3(0.48,0.44,0.20):vec3(0.40,0.30,0.18);
-        float fileira=0.5+0.5*sin((ht<0.5?p.x:p.y)*5.2);
-        corTalhao*=0.88+0.24*fileira*max(detalhe,0.35);
-        col=mix(col,corTalhao,bordaTalhao*0.92);
-        vec2 dCanal=abs(mod(p+16.0,32.0)-16.0);
-        float canal=1.0-smoothstep(1.0,1.7,min(dCanal.x,dCanal.y));
-        float margem=(1.0-smoothstep(1.7,2.6,min(dCanal.x,dCanal.y)))-canal;
-        col=mix(col,vec3(0.55,0.48,0.34),margem*bordaTalhao*0.8);
-        col=mix(col,vec3(0.10,0.30,0.32),canal*bordaTalhao*0.95);
-      }
       float patio=max(
         step(68.0,p.x)*step(p.x,164.0)*step(68.0,p.y)*step(p.y,164.0),
         step(-164.0,p.x)*step(p.x,-68.0)*step(-132.0,p.y)*step(p.y,-52.0));
@@ -2185,19 +2205,25 @@ function initGL(note) {
       col=mix(col,vec3(0.24,0.40,0.15)*(0.85+0.3*fileiraH),
         horta*0.45*max(detalhe,0.35));
     }
-    float rua=max(1.0-smoothstep(4.0,4.7,dRua.x),1.0-smoothstep(4.0,4.7,dRua.y));
+    // Fora da autoral a rua da grade afina p/ caminho de terra entre
+    // talhoes (mesmo alinhamento, sem costura); avenida continua cheia.
+    float ruaMeia=mix(4.0,1.9,foraAutoral);
+    float rua=max(1.0-smoothstep(ruaMeia,ruaMeia+0.7,dRua.x),
+                  1.0-smoothstep(ruaMeia,ruaMeia+0.7,dRua.y));
     float avenida=max(1.0-smoothstep(7.0,7.8,abs(p.x)),1.0-smoothstep(7.0,7.8,abs(p.y)));
-    rua=max(rua,avenida);
+    rua=max(rua,avenida)*(1.0-agua*0.9);
     float calcada=max(smoothstep(3.7,4.3,dRua.x)*(1.0-smoothstep(5.3,6.1,dRua.x)),
-                      smoothstep(3.7,4.3,dRua.y)*(1.0-smoothstep(5.3,6.1,dRua.y)));
+                      smoothstep(3.7,4.3,dRua.y)*(1.0-smoothstep(5.3,6.1,dRua.y)))
+      *(1.0-foraAutoral);
     calcada=max(calcada,max(smoothstep(6.7,7.3,abs(p.x))*(1.0-smoothstep(8.4,9.2,abs(p.x))),
                             smoothstep(6.7,7.3,abs(p.y))*(1.0-smoothstep(8.4,9.2,abs(p.y)))));
     col=mix(col,vec3(0.60,0.56,0.46),calcada*(1.0-rua)*0.85);
     col=mix(col,vec3(0.34,0.28,0.20),rua*0.92); // terra batida compactada
-    // Faixa central tracejada das avenidas.
+    // Faixa central tracejada das avenidas (some com a distancia da vila).
     float faixa=max((1.0-smoothstep(0.14,0.30,abs(p.y)))*step(mod(p.x,6.0),3.0),
                     (1.0-smoothstep(0.14,0.30,abs(p.x)))*step(mod(p.y,6.0),3.0));
-    col=mix(col,vec3(0.85,0.82,0.70),faixa*avenida*0.75*detalhe);
+    col=mix(col,vec3(0.85,0.82,0.70),faixa*avenida*0.75*detalhe
+      *(1.0-0.75*smoothstep(650.0,1250.0,raioAncora)));
     // Praca central da ancora (raio 32 m): pedra clara, anel de borda.
     float rPraca=length(p);
     col=mix(col,vec3(0.66,0.62,0.52),(1.0-smoothstep(30.0,34.0,rPraca))*0.80);
@@ -2209,11 +2235,11 @@ function initGL(note) {
       raioDiag*(1.0-smoothstep(28.0,32.0,rPraca))*0.5);
     col*=1.0-0.15*(1.0-smoothstep(0.3,0.9,abs(rPraca-18.0)));
     col=mix(col,vec3(0.12,0.34,0.36),(1.0-smoothstep(5.4,6.4,rPraca))*0.9);
-    // Borda da celula (512 m): linha teal discreta = streaming legivel.
+    // Borda da celula (512 m): linha teal discreta = streaming legivel
+    // (frente 4: conteudo entrou nas vizinhas, debug enfraquecido).
     vec2 dCel=abs(mod(p+256.0,512.0)-256.0);
     float borda=1.0-smoothstep(0.35,1.0,min(dCel.x,dCel.y));
-    col=mix(col,vec3(0.10,0.52,0.44),borda*mix(0.45,0.15,
-      1.0-smoothstep(0.0,6.0,abs(max(abs(p.x),abs(p.y))-256.0)))
+    col=mix(col,vec3(0.10,0.52,0.44),borda*0.16
       *(1.0-smoothstep(420.0,760.0,distCam)));
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
@@ -2231,6 +2257,7 @@ function initGL(note) {
     grade: gl.getUniformLocation(recProg, 'uGrade'),
     alfa: gl.getUniformLocation(recProg, 'uAlfa'),
     veu: gl.getUniformLocation(recProg, 'uVeu'),
+    epoca: gl.getUniformLocation(recProg, 'uEpoca'),
     camLocal: gl.getUniformLocation(recProg, 'uCamLocal'),
     nevoaLocal: gl.getUniformLocation(recProg, 'uNevoaLocal'),
     centroLocal: gl.getUniformLocation(recProg, 'uCentroLocal'),
@@ -2504,42 +2531,56 @@ function initGL(note) {
         buffer(new Float32Array(N)), buffer(new Float32Array(T))],
       comps: [3, 3, 3, 1], tris: P.length / 9, verts: P.length / 3 };
   }
-  const layoutAutoral = layoutAutoralRecorte(S.qualidade);
+  const layoutAutoral = layoutAutoralRecorte(nivelSnapshotRecorte);
   const alturaAutoral = (x, z, afunda) =>
     alturaChaoLocalM(x, z, datumRecorteM) - afunda;
-  const instanciasProp = (lista, afunda) => {
-    const i1 = [], i2 = [];
-    for (const p of lista) {
-      i1.push(p.x, alturaAutoral(p.x, p.z, afunda), p.z, p.rot);
-      i2.push(p.escala, p.tipo, p.tom, p.hash);
-    }
-    return { i1: buffer(new Float32Array(i1)),
-      i2: buffer(new Float32Array(i2)), n: lista.length };
+  // Frente 4: cada buffer de instancia ganha, depois do prefixo autoral,
+  // 9 chunks procedurais (1 por slot de streaming, teto ENTORNO_CAPS).
+  // Capacidade total <= reserva (Baixo 157/160); chunk vazio = escala 0
+  // (colapsa, sem raster). Mesmo mesh/programa/draw da frente 3.
+  const capsEntorno = ENTORNO_CAPS[nivelSnapshotRecorte]
+    || ENTORNO_CAPS.baixo;
+  const slotsEntorno = orcRecorte.celulas;
+  const instanciasProp = (lista, afunda, capChunk) => {
+    const cap = lista.length + slotsEntorno * capChunk;
+    const i1 = new Float32Array(cap * 4), i2 = new Float32Array(cap * 4);
+    lista.forEach((p, k) => {
+      i1.set([p.x, alturaAutoral(p.x, p.z, afunda), p.z, p.rot], k * 4);
+      i2.set([p.escala, p.tipo, p.tom, p.hash], k * 4);
+    });
+    return { i1: buffer(i1), i2: buffer(i2), n: cap,
+      nAutoral: lista.length, afunda, capChunk };
   };
-  // Casas: hash escolhido p/ realizar o anexo autoral da zona
-  // (varianteAnexo e a mesma conta do shader), estagio variado.
-  const casaLocalInst = (() => {
-    const i1 = [], i2 = [];
-    for (const c of layoutAutoral.casas) {
-      let hash = Math.floor(c.hash * 256) / 256;
-      for (let k = 0; k < 256; k++) {
-        const cand = ((Math.floor(c.hash * 256) + k) % 256) / 256;
-        if (varianteAnexo(cand, 0) === c.anexo) { hash = cand; break; }
-      }
-      i1.push(c.x, alturaAutoral(c.x, c.z, 0.12), c.z, c.rot);
-      i2.push(c.escala, c.telha ? 0.5 : 0, c.tom, hash);
+  // Casas: hash escolhido p/ realizar o anexo da zona (varianteAnexo e
+  // a mesma conta do shader), estagio variado. Vale p/ autoral e entorno.
+  const preencherCasa = (c, i1, i2, k) => {
+    let hash = Math.floor(c.hash * 256) / 256;
+    for (let j = 0; j < 256; j++) {
+      const cand = ((Math.floor(c.hash * 256) + j) % 256) / 256;
+      if (varianteAnexo(cand, 0) === c.anexo) { hash = cand; break; }
     }
-    return { i1: buffer(new Float32Array(i1)),
-      i2: buffer(new Float32Array(i2)), n: layoutAutoral.casas.length };
+    i1.set([c.x, alturaAutoral(c.x, c.z, 0.12), c.z, c.rot], k * 4);
+    i2.set([c.escala, c.telha ? 0.5 : 0, c.tom, hash], k * 4);
+  };
+  const casaLocalInst = (() => {
+    const cap = layoutAutoral.casas.length + slotsEntorno * capsEntorno.casas;
+    const i1 = new Float32Array(cap * 4), i2 = new Float32Array(cap * 4);
+    layoutAutoral.casas.forEach((c, k) => preencherCasa(c, i1, i2, k));
+    return { i1: buffer(i1), i2: buffer(i2), n: cap,
+      nAutoral: layoutAutoral.casas.length, capChunk: capsEntorno.casas };
   })();
   const malhaArvore = malhaProp([0]), malhaAgro = malhaProp([1, 2]);
   const malhaMobA = malhaProp([3, 4, 7]), malhaMobB = malhaProp([5, 6]);
-  const instArvore = instanciasProp(layoutAutoral.arvores, 0.10);
-  const instAgro = instanciasProp(layoutAutoral.agro, 0.15);
+  const instArvore = instanciasProp(layoutAutoral.arvores, 0.10,
+    capsEntorno.arvores);
+  const instAgro = instanciasProp(layoutAutoral.agro, 0.15,
+    capsEntorno.agro);
   const instMobA = instanciasProp(
-    layoutAutoral.mobilia.filter(p => [3, 4, 7].includes(p.tipo)), 0.03);
+    layoutAutoral.mobilia.filter(p => [3, 4, 7].includes(p.tipo)), 0.03,
+    capsEntorno.mobiliaA);
   const instMobB = instanciasProp(
-    layoutAutoral.mobilia.filter(p => [5, 6].includes(p.tipo)), 0.03);
+    layoutAutoral.mobilia.filter(p => [5, 6].includes(p.tipo)), 0.03,
+    capsEntorno.mobiliaB);
   // Cercas fundidas: trilhos seguindo o chao nas pontas + mourao
   // cruzado por segmento; anel da praca e mureta de pedra.
   const malhaCercas = (() => {
@@ -2581,10 +2622,68 @@ function initGL(note) {
   })();
   S.recorteAutoral = { instancias: layoutAutoral.instancias,
     reserva: orcRecorte.instancias,
-    tris: Math.round(casaLocalInst.n * casaPos.length / 9
-      + instArvore.n * malhaArvore.tris + instAgro.n * malhaAgro.tris
-      + instMobA.n * malhaMobA.tris + instMobB.n * malhaMobB.tris
+    tris: Math.round(casaLocalInst.nAutoral * casaPos.length / 9
+      + instArvore.nAutoral * malhaArvore.tris
+      + instAgro.nAutoral * malhaAgro.tris
+      + instMobA.nAutoral * malhaMobA.tris
+      + instMobB.nAutoral * malhaMobB.tris
       + malhaCercas.tris) };
+  // Frente 4: sincroniza o chunk procedural de um slot com a celula que
+  // o streaming gerou (layout puro por hash + amostra do bioma no centro;
+  // assentamento em alturaChaoLocalM). Descarregar colapsa o chunk.
+  // Chamadas pelo atualizarStreamingRecorte (frame, buffers ja prontos).
+  const entornoPorSlot = new Array(slotsEntorno).fill(0);
+  S.recorteEntorno = { instanciasAtivas: 0,
+    capacidade: slotsEntorno * (capsEntorno.casas + capsEntorno.arvores
+      + capsEntorno.agro + capsEntorno.mobiliaA + capsEntorno.mobiliaB),
+    reservaSobra: orcRecorte.instancias - layoutAutoral.instancias,
+    trisCapacidade: Math.round(slotsEntorno * (
+      capsEntorno.casas * casaPos.length / 9
+      + capsEntorno.arvores * malhaArvore.tris
+      + capsEntorno.agro * malhaAgro.tris
+      + capsEntorno.mobiliaA * malhaMobA.tris
+      + capsEntorno.mobiliaB * malhaMobB.tris)) };
+  function escreverChunk(inst, slot, lista, preencher) {
+    if (!inst.capChunk) return;
+    const i1 = new Float32Array(inst.capChunk * 4);
+    const i2 = new Float32Array(inst.capChunk * 4);
+    lista.slice(0, inst.capChunk).forEach((p, k) => preencher(p, i1, i2, k));
+    const off = (inst.nAutoral + slot * inst.capChunk) * 16; // bytes
+    gl.bindBuffer(gl.ARRAY_BUFFER, inst.i1);
+    gl.bufferSubData(gl.ARRAY_BUFFER, off, i1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, inst.i2);
+    gl.bufferSubData(gl.ARRAY_BUFFER, off, i2);
+  }
+  const preencherProp = afunda => (p, i1, i2, k) => {
+    i1.set([p.x, alturaAutoral(p.x, p.z, afunda), p.z, p.rot], k * 4);
+    i2.set([p.escala, p.tipo, p.tom, p.hash], k * 4);
+  };
+  function sincronizarEntornoCelula(cel, slot) {
+    const wc = localParaMundo(cel.origemX + RECORTE.celulaM / 2,
+      cel.origemZ + RECORTE.celulaM / 2);
+    const layout = layoutProceduralRecorte(cel.cx, cel.cz,
+      nivelSnapshotRecorte, sampleTMap(wc.wx, wc.wz));
+    escreverChunk(casaLocalInst, slot, layout.casas, preencherCasa);
+    escreverChunk(instArvore, slot, layout.arvores,
+      preencherProp(instArvore.afunda));
+    escreverChunk(instAgro, slot, layout.agro,
+      preencherProp(instAgro.afunda));
+    escreverChunk(instMobA, slot, layout.mobiliaA,
+      preencherProp(instMobA.afunda));
+    escreverChunk(instMobB, slot, layout.mobiliaB,
+      preencherProp(instMobB.afunda));
+    entornoPorSlot[slot] = layout.instancias;
+    S.recorteEntorno.instanciasAtivas =
+      entornoPorSlot.reduce((s, v) => s + v, 0);
+  }
+  function limparEntornoSlot(slot) {
+    for (const inst of [casaLocalInst, instArvore, instAgro, instMobA,
+        instMobB])
+      escreverChunk(inst, slot, [], preencherCasa);
+    entornoPorSlot[slot] = 0;
+    S.recorteEntorno.instanciasAtivas =
+      entornoPorSlot.reduce((s, v) => s + v, 0);
+  }
   function ligarMalhaLocal(malha, inst) {
     const bufs = [malha.bufs[0], malha.bufs[1], malha.bufs[2],
       inst.i1, inst.i2, malha.bufs[3]];
@@ -2597,9 +2696,10 @@ function initGL(note) {
       gl.vertexAttribDivisor(a, a === 3 || a === 4 ? 1 : 0);
     }
   }
-  function desenharAutoral(mvp, camPos, faixaLocal, alfa, gGrade, tom, tempo) {
-    if (Math.hypot(S.recorte.centroLocal.x, S.recorte.centroLocal.z) > 1000)
-      return; // longe da ancora: conteudo fora do fade radial
+  function desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tom, tempo) {
+    // Autoral + entorno procedural (frente 4) nos mesmos draws; longe da
+    // ancora quem apaga o autoral e o fade radial do shader (640-780 m
+    // do centro), e o entorno ao redor do centro continua desenhando.
     const comum = (progLocal, U) => {
       gl.useProgram(progLocal);
       gl.uniformMatrix4fv(U.mvp, false, mvp);
@@ -2649,6 +2749,7 @@ function initGL(note) {
     gl.uniform1f(recU.grade, gGrade);
     gl.uniform1f(recU.alfa, alfa);
     gl.uniform1f(recU.veu, S.recorte.veu);
+    gl.uniform1f(recU.epoca, S.epoca); // talhao/canal nascem com a epoca
     gl.uniform3fv(recU.camLocal, camPos);
     gl.uniform2f(recU.nevoaLocal, faixaLocal[0], faixaLocal[1]);
     gl.uniform2f(recU.centroLocal, S.recorte.centroLocal.x, S.recorte.centroLocal.z);
@@ -2666,7 +2767,7 @@ function initGL(note) {
       gl.drawElements(gl.TRIANGLES, recTrisCelula * 3, gl.UNSIGNED_INT,
         s * recTrisCelula * 3 * 4);
     }
-    desenharAutoral(mvp, camPos, faixaLocal, alfa, gGrade, tom, tempo);
+    desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tom, tempo);
     gl.disable(gl.BLEND);
   }
   let baseCam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }; // p/ o raio do ceu procedural

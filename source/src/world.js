@@ -793,3 +793,173 @@ function layoutAutoralRecorte(nivel) {
     instancias: casas.length + arvores.length + agro.length + mobilia.length };
 }
 // RECORTE_AUTORAL_PURO_FIM
+
+// --- Recorte 1:1: entorno procedural por bioma (frente 4, 23/12/2026) ---
+// As celulas vizinhas da autoral (e qualquer celula do 3x3 ao andar, sem
+// parede) ganham entorno coerente com a varzea de Kuralis / Distrito da
+// Fibra: casas esparsas do kit em 1:1 de frente p/ caminho, mata de borda
+// e quebra-vento nas margens de canal, silo/galpao pequenos, postes e
+// fardos. Talhao/canal/caminho em si sao pintados por pixel no chao
+// (main.js, mesma grade/hash da faixa autoral, sem costura na borda);
+// aqui so o layout instanciado. Puro e deterministico: hash da celula
+// (hashCelulaRecorte, sal por tipo/indice) + hash de posicao, nunca RNG
+// sequencial — mesma celula, mesmo layout, em qualquer ordem de chegada
+// ou de streaming. Celula (0,0) devolve vazio: quem planta nela e a
+// frente 3. Qualidade cai com a distancia do centro (Kuralis): anel
+// ortogonal cheio, diagonal 0,85, aneis seguintes 0,70/0,55/0,40 —
+// prefixo estavel por celula, sem pop ao cruzar fronteira. A amostra do
+// bioma (alt/moist/river no centro da celula, quem chama amostra) so
+// modula contagem: agua/rio sem casa, seco/serra com menos mata.
+// Epoca/Escala do Tempo nao mora aqui: casa/prop reusam os shaders da
+// frente 3 (uEpoca: palafita->obra->pronta, agro tarde, arvore cresce)
+// e o talhao pintado nasce com a epoca no fragmento do chao.
+// RECORTE_ENTORNO_PURO_INICIO
+// Tetos POR CELULA (snapshot da abertura). Capacidade total desenhada =
+// autoral + 9 slots x teto <= reserva da frente 2 em todo nivel:
+// Baixo 94+9x7=157/160, Medio 132+9x20=312/320, Alto 174+9x51=633/640.
+const ENTORNO_CAPS = {
+  baixo: { casas: 2, arvores: 4, agro: 1, mobiliaA: 0, mobiliaB: 0 },
+  medio: { casas: 4, arvores: 12, agro: 2, mobiliaA: 1, mobiliaB: 1 },
+  alto:  { casas: 8, arvores: 32, agro: 4, mobiliaA: 4, mobiliaB: 3 }
+};
+function layoutProceduralRecorte(cx, cz, nivel, amostra) {
+  const caps = ENTORNO_CAPS[nivel] || ENTORNO_CAPS.baixo;
+  const vazio = { casas: [], arvores: [], agro: [], mobiliaA: [],
+    mobiliaB: [], caps, anel: Math.max(Math.abs(cx), Math.abs(cz)),
+    fator: 0, instancias: 0 };
+  if (cx === 0 && cz === 0) return vazio; // autoral e da frente 3
+  const dCentro = Math.hypot(cx, cz);
+  const fator = dCentro <= 1 ? 1 : dCentro <= 1.42 ? 0.85
+    : dCentro <= 2 ? 0.70 : dCentro <= 2.83 ? 0.55 : 0.40;
+  const a = amostra || { alt: 338, moist: 0.7, river: 0 };
+  const agua = a.alt < 2 || a.river > 0.35;
+  const modCasa = agua ? 0 : a.alt > 900 ? 0.5 : 1;
+  const modArvore = agua ? 0.5 : a.moist < 0.35 ? 0.6 : a.alt > 900 ? 0.7 : 1;
+  const n = (cap, mod) => Math.round(cap * fator * mod);
+  const alvo = { casas: n(caps.casas, modCasa),
+    arvores: n(caps.arvores, modArvore), agro: n(caps.agro, modCasa),
+    mobiliaA: n(caps.mobiliaA, modCasa), mobiliaB: n(caps.mobiliaB, modCasa) };
+  const ox = cx * RECORTE.celulaM - RECORTE.celulaM / 2;
+  const oz = cz * RECORTE.celulaM - RECORTE.celulaM / 2;
+  const hc = (sal, i) => hashCelulaRecorte(cx, cz, sal * 131 + i);
+  const hp = (x, z, sal) => hash2(Math.round(x * 4) + sal * 101,
+    Math.round(z * 4) - sal * 57, 0x51f4 + sal * 7919);
+  const dentro = (x, z, margem) => x > ox + margem && x < ox + 512 - margem
+    && z > oz + margem && z < oz + 512 - margem;
+  // Casas esparsas: lotes de frente p/ as ruas/caminhos da grade de 64 m
+  // (centro 17 m da linha, como na autoral), prioridade por hash com
+  // bonus p/ avenida (x=0/z=0 continuam) e p/ lado voltado a vila.
+  const candCasas = [];
+  let idx = 0;
+  for (let i = 1; i < 8; i++) for (const lado of [-1, 1])
+    for (let j = 0; j < 8; j++, idx++) {
+      const x = ox + 64 * i + lado * 17;
+      const z = oz + 32 + 64 * j + (hc(1, idx) - 0.5) * 12;
+      if (!dentro(x, z, 20) || mascaraRuaRecorte(x, z) > 0.05) continue;
+      candCasas.push({ x, z, rot: Math.atan2(-lado, 0),
+        prioridade: hc(2, idx) * 0.75
+          + clamp(Math.hypot(x, z) / 1400, 0, 0.25)
+          - (Math.abs(ox + 64 * i) < 1 ? 0.25 : 0) });
+    }
+  for (let i = 1; i < 8; i++) for (const lado of [-1, 1])
+    for (let j = 0; j < 8; j++, idx++) {
+      const z = oz + 64 * i + lado * 17;
+      const x = ox + 32 + 64 * j + (hc(1, idx) - 0.5) * 12;
+      if (!dentro(x, z, 20) || mascaraRuaRecorte(x, z) > 0.05) continue;
+      candCasas.push({ x, z, rot: Math.atan2(0, -lado),
+        prioridade: hc(2, idx) * 0.75
+          + clamp(Math.hypot(x, z) / 1400, 0, 0.25)
+          - (Math.abs(oz + 64 * i) < 1 ? 0.25 : 0) });
+    }
+  candCasas.sort((p, q) => p.prioridade - q.prioridade);
+  const casas = [];
+  for (const c of candCasas) {
+    if (casas.length >= alvo.casas) break;
+    if (casas.some(o => Math.hypot(o.x - c.x, o.z - c.z) < 30)) continue;
+    const hb = hp(c.x, c.z, 15);
+    casas.push({ x: c.x, z: c.z, rot: c.rot,
+      escala: 1.0 + 0.25 * hp(c.x, c.z, 2), telha: hp(c.x, c.z, 3) < 0.4,
+      tom: 0.90 + 0.18 * hp(c.x, c.z, 4), hash: hp(c.x, c.z, 5),
+      anexo: hb < 0.30 ? 'varanda' : hb < 0.55 ? 'silo'
+        : hb < 0.75 ? 'galpao' : null });
+  }
+  // Mata de borda / quebra-vento: grade de 32 m com jitter, prioridade
+  // p/ margem de canal/caminho (multiplo de 64) e p/ mancha de mata
+  // (fbm continuo em coordenadas globais: mancha atravessa a borda).
+  const candArvores = [];
+  idx = 0;
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++, idx++) {
+    const x = ox + 16 + 32 * i + (hc(3, idx) - 0.5) * 20;
+    const z = oz + 16 + 32 * j + (hc(4, idx) - 0.5) * 20;
+    if (!dentro(x, z, 8) || mascaraRuaRecorte(x, z) > 0.05) continue;
+    const dGrade = Math.min(Math.abs(((x + 32) % 64 + 64) % 64 - 32),
+      Math.abs(((z + 32) % 64 + 64) % 64 - 32));
+    candArvores.push({ x, z, prioridade: hc(5, idx)
+      - (dGrade < 11 ? 0.35 : 0)
+      - 0.25 * fbm2(x * 0.004 + 7.3, z * 0.004 - 2.1, 3, 61423) });
+  }
+  candArvores.sort((p, q) => p.prioridade - q.prioridade);
+  const arvores = [];
+  for (const t of candArvores) {
+    if (arvores.length >= alvo.arvores) break;
+    if (casas.some(o => Math.hypot(o.x - t.x, o.z - t.z) < 13)) continue;
+    if (arvores.some(o => Math.hypot(o.x - t.x, o.z - t.z) < 12)) continue;
+    arvores.push({ x: t.x, z: t.z, rot: hp(t.x, t.z, 6) * Math.PI * 2,
+      escala: 0.85 + 0.5 * hp(t.x, t.z, 7), tipo: AUTORAL_TIPO.arvore,
+      tom: 0.82 + 0.38 * hp(t.x, t.z, 8), hash: hp(t.x, t.z, 9) });
+  }
+  // Agro pequeno da fibra: silo/galpao perto de cruzamento de caminho,
+  // escala menor que o patio autoral (fazenda, nao planta industrial).
+  const candAgro = [];
+  idx = 0;
+  for (let i = 1; i < 8; i++) for (let j = 1; j < 8; j++, idx++) {
+    const x = ox + 64 * i + (hc(6, idx) < 0.5 ? -26 : 26);
+    const z = oz + 64 * j + (hc(7, idx) < 0.5 ? -26 : 26);
+    if (!dentro(x, z, 22) || mascaraRuaRecorte(x, z) > 0.05) continue;
+    candAgro.push({ x, z, prioridade: hc(8, idx) });
+  }
+  candAgro.sort((p, q) => p.prioridade - q.prioridade);
+  const agro = [];
+  for (const g of candAgro) {
+    if (agro.length >= alvo.agro) break;
+    if (casas.some(o => Math.hypot(o.x - g.x, o.z - g.z) < 20)) continue;
+    if (agro.some(o => Math.hypot(o.x - g.x, o.z - g.z) < 48)) continue;
+    const silo = hp(g.x, g.z, 10) < 0.55;
+    agro.push({ x: g.x, z: g.z, rot: hp(g.x, g.z, 11) < 0.5 ? 0 : Math.PI / 2,
+      escala: silo ? 0.50 + 0.15 * hp(g.x, g.z, 12)
+        : 0.45 + 0.15 * hp(g.x, g.z, 12),
+      tipo: silo ? AUTORAL_TIPO.silo : AUTORAL_TIPO.galpao,
+      tom: 0.92 + 0.14 * hp(g.x, g.z, 13), hash: hp(g.x, g.z, 14) });
+  }
+  // Mobilia do entorno: poste ao longo da avenida/caminho central da
+  // celula e fardo de fibra junto de agro/casa (so Medio/Alto; o Baixo
+  // gasta a sobra em casa/mata/agro, que leem de longe).
+  const mobiliaA = [];
+  const eixoX = Math.abs(ox + 256) < 256; // celula cruza a avenida x=0?
+  for (let k = 0; k < alvo.mobiliaA; k++) {
+    const d = -176 + 128 * k + hc(9, k) * 24; // fora dos cruzamentos
+    const x = eixoX ? 9.5 : ox + 256 + 9.5;
+    const z = eixoX ? oz + 256 + d : oz + 256 + d;
+    if (!dentro(x, z, 6)) continue;
+    mobiliaA.push({ x, z, rot: 0, escala: 1, tipo: AUTORAL_TIPO.poste,
+      tom: 0.9 + 0.2 * hp(x, z, 12), hash: hp(x, z, 13) });
+  }
+  const mobiliaB = [];
+  const ancoras = [...agro, ...casas];
+  for (let k = 0; k < alvo.mobiliaB && ancoras.length; k++) {
+    const base = ancoras[Math.floor(hc(10, k) * ancoras.length)];
+    for (const [dx, dz] of [[11, 9], [-11, 9], [11, -9], [-11, -9]]) {
+      const x = base.x + dx + hc(11, k) * 4, z = base.z + dz + hc(12, k) * 4;
+      if (!dentro(x, z, 6) || mascaraRuaRecorte(x, z) > 0.05) continue;
+      mobiliaB.push({ x, z, rot: hp(x, z, 14) * 0.8 - 0.4, escala: 1,
+        tipo: AUTORAL_TIPO.caixa, tom: 0.9 + 0.2 * hp(x, z, 12),
+        hash: hp(x, z, 13) });
+      break;
+    }
+  }
+  return { casas, arvores, agro, mobiliaA, mobiliaB, caps,
+    anel: Math.max(Math.abs(cx), Math.abs(cz)), fator,
+    instancias: casas.length + arvores.length + agro.length
+      + mobiliaA.length + mobiliaB.length };
+}
+// RECORTE_ENTORNO_PURO_FIM

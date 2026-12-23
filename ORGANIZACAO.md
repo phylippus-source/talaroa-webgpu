@@ -1113,3 +1113,88 @@ e custo de fragmento do chão autoral somado ao mapa atrás.
 Suíte segue 26 verdes (sem teste novo: regra da poda; invariantes
 conferidos em verificação ad-hoc — casa fora de rua/praça/talhão,
 espaçamento ≥13 m, prefixo Baixo⊂Alto, instâncias ≤ reserva).
+
+## Recorte 1:1 — frente 4: entorno procedural por bioma (23/12/2026)
+
+As 8 células vizinhas da autoral — e qualquer célula do 3×3 ao andar,
+sem parede — ganham entorno de várzea trabalhada do Distrito da Fibra.
+Layout puro em `world.js` (`layoutProceduralRecorte(cx,cz,nivel,amostra)`,
+sentinelas `RECORTE_ENTORNO_PURO_*`, hash da célula + hash de posição,
+nunca RNG sequencial); streaming/render em `main.js` reusando os mesmos
+meshes/programas/draws da frente 3 (**zero draw call novo**). Godmode/
+Flash e colisão local são a frente 5 — nada disso entrou.
+
+### O que tem no entorno
+
+- **Chão pintado por pixel** (fragmento do recorte, zero tri): talhões
+  da fibra e canais de irrigação continuam a **mesma grade/hash** da
+  faixa autoral (|x|/|z|>168) p/ fora da célula — sem costura na borda;
+  blocos de 128 m viram mata de borda escura (~28%); rua da grade de
+  64 m afina p/ caminho de terra de ~3,8 m fora da autoral (mesmo
+  alinhamento, calçada/lote somem), avenidas em cruz continuam cheias
+  com faixa desvanecendo longe da vila. Força do talhão cai com o raio
+  da âncora (pleno ≤950 m, zero ≥1.650 m), some em bioma de água
+  (cor do vértice) e **nasce com a época** (`uEpoca` no chão: 0,22 em
+  época 0 → 1 a partir de ~0,55; antes lê várzea/mata).
+- **Casas esparsas do kit em 1:1** (tipo 0 Kuralis, escala 1,0–1,25,
+  lote/caminho/cerca do próprio kit, anexo varanda/silo/galpão por
+  hash): lotes de frente p/ caminho/avenida (centro 17 m da linha,
+  como na autoral), espaçamento ≥30 m, prioridade p/ avenida e p/ lado
+  voltado à vila. **Época vale igual** (palafita→obra→pronta,
+  palha→telha/alvenaria/zinco, detalhe colapsa no Baixo).
+- **Mata de borda/quebra-vento:** árvores instanciadas com prioridade
+  p/ margem de canal/caminho e mancha de mata (fbm contínuo global —
+  mancha atravessa a borda da célula), crescem com a época.
+- **Agro pequeno:** silo/galpão em escala de fazenda (0,45–0,65 do
+  pátio autoral) perto de cruzamento; Médio/Alto somam postes ao longo
+  do caminho central e fardos junto de agro/casa. Agro nasce tarde na
+  época, mobília no meio — mesma conta da frente 3.
+- **Qualidade cai com a distância do centro** (Kuralis), estável por
+  célula (sem pop ao cruzar): anel ortogonal cheio, diagonal 0,85,
+  anéis seguintes 0,70/0,55/0,40. Amostra do bioma no centro da célula
+  (`sampleTMap`) modula: água/rio sem casa/agro, seco/serra menos mata.
+  Célula (0,0) devolve vazio — autoral é só da frente 3.
+
+### Orçamento consumido (sobra da frente 3)
+
+Buffers de instância ganham, após o prefixo autoral, 9 chunks
+procedurais (1 por slot de streaming, teto `ENTORNO_CAPS` por célula);
+gerar célula sincroniza o chunk (`bufferSubData`), descarregar colapsa
+(escala 0). Capacidade desenhada ≤ reserva em todo nível; ativas nas
+8 vizinhas são menos (queda por anel). Contagem viva em
+`S.recorteEntorno` ({instanciasAtivas, capacidade, reservaSobra,
+trisCapacidade}).
+
+| Nível | teto/célula | ativas 8 vizinhas | total c/ autoral (reserva) | tri entorno ativo | tri total c/ chão (teto) |
+|---|---|---|---|---|---|
+| Baixo (G52) | 7 | 52 | 146 (160; capacidade 157) | ~3,8 mil | ~32,9 mil (47.232) |
+| Médio | 20 | 148 | 280 (320; capacidade 312) | ~9,1 mil | ~64,5 mil (99.072) |
+| Alto | 51 | 376 | 550 (640; capacidade 633) | ~21,9 mil | ~112,8 mil (188.928) |
+
+### Contrato p/ frente 5
+
+- Posições do entorno em `layoutProceduralRecorte(cx,cz,nivel,amostra)`
+  (casas com rot/escala/hash/anexo, props com tipo) p/ colisão local;
+  altura continua `alturaChaoLocalM(x,z,datum)`, topo de casa pronta
+  ~4,9×escala, silo pequeno ~16×escala, galpão pequeno ~9,2×escala.
+- Conteúdo local desenha sem gate de distância da âncora: quem apaga o
+  autoral longe é o fade radial 640–780 m do shader; entorno ao redor
+  do centro desenha em qualquer célula do gate (≤10–34 km).
+- Rua/caminho atravessa borda nos múltiplos de 64 m e avenidas nos
+  eixos; prop nunca nasce onde `mascaraRuaRecorte > 0,05`.
+
+### Onde olhar / risco
+
+Vista 2 (Vila de Kuralis), aproximar até dist 12–14 e andar p/ fora da
+célula central (WASD/joystick): talhões/canais e mata de borda
+continuando a faixa autoral, casas esparsas de frente p/ caminho,
+silo/galpão pequenos, avenida atravessando a vizinha; `?epoca=0.3` ou
+tecla T mostra entorno em palafita/obra com talhão ainda fraco.
+Risco conhecido (só o olho no Moto G52 julga): Baixo com 2 casas/4
+árvores por célula lendo ralo demais de perto, talhão pintado
+uniforme demais nas 8 vizinhas, mata de bloco desalinhada das árvores
+instanciadas (hash do fragmento × fbm do layout) e custo de fragmento
+do chão somado ao mapa atrás. Suíte segue 26 verdes (sem teste novo:
+regra da poda; invariantes conferidos em verificação ad-hoc —
+determinismo, autoral vazia, prop dentro da célula e fora de rua,
+espaçamento de casas, contagens ≤ reserva, água sem casa).
