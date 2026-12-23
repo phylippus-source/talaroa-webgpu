@@ -19,7 +19,7 @@ const build = () => {
   
   if (readable) {
     const wrapped = wrap(js);
-    const result = html.replace(/\/\*SCRIPT\*\//g, wrapped);
+    const result = html.replace(/\/\*SCRIPT\*\//g, () => wrapped);
     fs.writeFileSync('../index.html', result);
   } else {
     const minJs = transformSync(wrap(js), { minify: true, target: 'es2022', legalComments: 'none' }).code.trim();
@@ -29,11 +29,20 @@ const build = () => {
       const minified = transformSync(css, { loader: 'css', minify: true }).code.trim();
       return '<style>' + minified + '</style>';
     }).join('\n');
-    const injected = html.replace(/\/\*SCRIPT\*\//g, minJs).replace(/<style>([\s\S]*?)<\/style>/g, minCss);
+    const injected = html.replace(/\/\*SCRIPT\*\//g, () => minJs).replace(/<style>([\s\S]*?)<\/style>/g, () => minCss);
     const collapsed = injected.replace(/>\s+</g, '><');
     fs.writeFileSync('../index.html', collapsed);
   }
   
+  // Guarda anti-tela-branca (23/12/2026): replace com string interpretava
+  // $& do JS minificado e injetava /*SCRIPT*/ no meio do codigo — script
+  // inteiro morria no parse e o G52 mostrava HUD sobre branco. Callback
+  // acima resolve; esta checagem impede regressao silenciosa.
+  const finalHtml = fs.readFileSync('../index.html', 'utf-8');
+  if (finalHtml.includes('/*SCRIPT*/')) throw new Error('build: /*SCRIPT*/ vazou pro index.html');
+  const scriptFinal = finalHtml.match(/<script>([\s\S]*)<\/script>/);
+  if (!scriptFinal) throw new Error('build: <script> nao encontrado no index.html');
+  new Function(scriptFinal[1]); // parse: sintaxe quebrada nao publica
   const content = fs.readFileSync('../index.html');
   const sizeKB = (content.length / 1024).toFixed(2);
   const gzip = zlib.gzipSync(content, { level: 9 });

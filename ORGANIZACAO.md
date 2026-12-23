@@ -1850,3 +1850,16 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   blob (C1-5), partículas (C1-6), estrela do céu e janela âmbar
   usavam a forma invertida e dependiam do driver. Agora
   `1.0-smoothstep(baixo,alto,x)`, visual idêntico onde já funcionava.
+- **Tela branca 23/12 (causa raiz, nao era NaN):** screenshot do G52
+  pos-c302328/093f07e mostrou HUD vivo sobre branco, FPS parado. O
+  script publicado nem parseava: `build.mjs` fazia
+  `html.replace(/\/\*SCRIPT\*\//g, minJs)` e o replace interpreta
+  padroes `$` da string de substituicao — o minificador gerou uma
+  variavel `$` seguida de `&&`, o `$&` virou o texto casado
+  `/*SCRIPT*/` injetado no meio do codigo (`!t.avatar.pousado&&
+  /*SCRIPT*/&(...)`), SyntaxError e script inteiro morto (o auditor
+  Gemini tinha avisado no C0; entrou quando o codigo cresceu em
+  C1-5..C2-2 e a nomeacao do minificador mudou). Conserto: callback
+  `() => minJs` (idem CSS e modo readable) + guarda no build que
+  falha se `/*SCRIPT*/` vazar ou se o script final nao parsear.
+  Licao: teste verde nao prova index.html; build agora prova parse.
