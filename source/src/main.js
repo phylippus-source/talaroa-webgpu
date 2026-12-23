@@ -3823,8 +3823,12 @@ function initGL(note) {
     gl.uniform1f(casaLocalU.qual, QORDEM[S.qualidade]);
     ligarMalhaLocal({ bufs: [casaVbo, casaUvbo, casaNbo, casaModbo],
       comps: [3, 2, 3, 1], verts: casaPos.length / 3 }, casaLocalInst);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, casaPos.length / 3,
-      casaLocalInst.n);
+    // Buffers sao os deduplicados (346 v); casaPos tem 504: drawArrays
+    // com count 504 lia fora do buffer (INVALID_OPERATION, casa some).
+    // Indexado igual a casa-simbolo do mapa.
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, casaIbo);
+    gl.drawElementsInstanced(gl.TRIANGLES, casaIdx.length,
+      gl.UNSIGNED_SHORT, 0, casaLocalInst.n);
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4);
     gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
