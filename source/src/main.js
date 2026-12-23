@@ -4628,6 +4628,8 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' ||
       e.target.tagName === 'SELECT' || e.target.isContentEditable)) return;
+  if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.closest &&
+      e.target.closest('button')) return; // botao focado: Enter/Espaco clica nele
   if (e.key.toLowerCase() === 'g' && !e.repeat) alternarAvatar();
   else if (e.key === 'Enter' && !e.repeat) interagirAvatar();
   else if (e.key === '0' && !e.repeat) irParaVista(7); // 0 = alias da vista geral (tecla 8)
@@ -4663,7 +4665,7 @@ if (sitesEl) {
       const arrastou = toqueX !== null &&
         Math.hypot(e.clientX - toqueX, e.clientY - toqueY) > 12;
       toqueX = toqueY = null;
-      if (!arrastou) irParaVista(i);
+      if (!arrastou) { irParaVista(i); b.blur(); }
     });
     sitesEl.appendChild(b);
   });
@@ -4677,16 +4679,17 @@ if (qualEl) ['baixo','medio','alto'].forEach(nivel => {
   qualEl.appendChild(b);
 });
 pintarBotoesQualidade();
-const flashEl = document.getElementById('flash');
-if (flashEl) flashEl.addEventListener('click', alternarFlash);
-const somEl = document.getElementById('som');
-if (somEl) somEl.addEventListener('click', alternarSom);
-const horaEl = document.getElementById('hora');
-if (horaEl) horaEl.addEventListener('click', alternarCiclo);
-const avatarEl = document.getElementById('avatar');
-if (avatarEl) avatarEl.addEventListener('click', alternarAvatar);
-const acaoEl = document.getElementById('acao');
-if (acaoEl) acaoEl.addEventListener('click', interagirAvatar);
+// Clique devolve o foco pro jogo (blur): sem isso Espaco/Enter
+// seguintes re-disparavam o ultimo botao tocado em vez de jogar.
+const ligarBotao = (id, fn) => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('click', () => { fn(); el.blur(); });
+};
+ligarBotao('flash', alternarFlash);
+ligarBotao('som', alternarSom);
+ligarBotao('hora', alternarCiclo);
+ligarBotao('avatar', alternarAvatar);
+ligarBotao('acao', interagirAvatar);
 const joyEl = document.getElementById('joystick');
 if (joyEl) {
   const setJoy = e => {

@@ -1731,3 +1731,9 @@ autor no Moto G52.
   H/T/0–8 não repete alternar/vista/obra, roda do mouse com
   `passive:false` explícito (preventDefault garantido) e toque longo
   em canvas/controles não abre menu de contexto no meio do gesto.
+- **Botões de verdade + H oculta tudo:** subir/descer/flash/som/hora/
+  avatar/ação eram `div role=button` não focáveis — viram `<button>`
+  com foco visível, Enter/Espaço com botão focado clica nele (não
+  dispara o avatar junto) e o clique devolve o foco ao jogo (Espaço
+  seguinte não re-dispara o último botão). `.sem-hud` agora oculta
+  também qualidade, joystick e a coluna inteira.
