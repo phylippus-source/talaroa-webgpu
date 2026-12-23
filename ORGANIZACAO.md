@@ -1335,3 +1335,56 @@ sem verificação auditiva real desta frente): camadas lendo como ruído
 genérico em vez de lugar, mata aguda demais no alto-falante do G52,
 vila virando zumbido e volume geral alto/baixo — ajuste é número em
 `atualizarSomAdaptativo`, não redesenho.
+
+## Dia-noite fase 1: tinta global sincronizada (23/12/2026)
+
+Um parâmetro único, **`S.hora` (0–24)**, alimenta `tintaDia(hora, tom)`
+(bloco puro em `main.js`) e dela saem todos os uniforms de cor do frame
+via `setTinta(U, tinta)` — nenhum sistema lê a hora por conta própria.
+Trajetória fechada p/ latitude ~25°S: nasce 6h a leste, põe 18h a
+oeste, meio-dia a 65° ao norte; lua cheia oposta ao sol (`-solDir`).
+
+### Contrato (o que a tinta toca × controles × fase 2)
+
+- **Céu**: gradiente (horizonte/zenite da tinta), disco/halo tingidos e
+  com força pela elevação (somem sob o horizonte), disco+halo da lua e
+  estrelas só na noite funda (`uNoite`, branch uniforme).
+- **Névoa**: `corHorizonte` lê `uHorizonte` (já com o tom úmido) — céu,
+  névoa do mapa, chão/props do recorte e clearColor são a mesma cor por
+  construção. Feixe escala pelo `uLuz` (dourado no crepúsculo tardio,
+  zero à noite — `lacunaCopa` nem roda).
+- **Ambiente multiplicativo** pré-névoa em terreno/água, árvore/nuvem/
+  pássaro/pluma, casa-símbolo, casa 1:1, prop e chão do recorte. Shade
+  assado do vértice **não** muda (sem relight nesta fase); casa/prop
+  trocam o diff fixo pelo sol da hora + luar fraco.
+- **Água**: fresnel espelha `uCeuBaixo/uCeuAlto` da hora, glitter solar
+  tingido × força, caminho da lua prateado somado pós-ambiente.
+- **Janelas**: ~72% das casas acendem do crepúsculo em diante, emissivo
+  no shader existente (varying `vjanela` da uv original + canto da face;
+  sem geometria nova), nos dois regimes (símbolo e 1:1).
+- **Padrão 14h pausado = identidade exata** (ambiente 1, cores aprovadas,
+  sol a ~4° do antigo `SOL_DIR`): abrir o jogo não muda o visual diurno
+  nem surpreende com noite no meio da sessão. **N**/botão **#hora**
+  (44×44, acima do som) liga-pausa o ciclo (24h em 4 min); **Shift+N**
+  avança 1h e pausa; **`?hora=18.5`** fixa a hora p/ testar no celular.
+  Hora aparece na linha de FPS (`· 14:00`, `▸` quando rodando). Avanço
+  por toque fica p/ fase 2 (hoje: `?hora=` ou deixar o ciclo rodar).
+- **Orçamento G52**: só uniforms + matemática de cor; sem passe, draw
+  call ou geometria novos; Baixo igual aos outros níveis (estrelas/lua
+  são branch uniforme, só à noite). Sem teste novo (poda; suíte 26):
+  invariantes em verificação ad-hoc — identidade às 14h, noite legível
+  (ambiente azul 0,36/0,44/0,60, nunca preto), `setTinta` nos 7
+  programas, ambiente antes de toda névoa.
+- **Fase 2 (não nesta frente)**: relight do shade assado/sombras pela
+  hora, avanço de hora por toque, lua com fase, som noturno acoplado.
+
+### Onde olhar / risco
+
+`?hora=17.5` vista 4 (praia): pôr do sol no mar, glitter laranja;
+`?hora=18.2` vista 2/recorte: janelas acendendo; `?hora=0` vista 2 e
+geral: luar legível, estrelas, caminho da lua; **N** e esperar o
+crepúsculo (~30 s até escurecer). Risco conhecido (só o olho no Moto
+G52 julga, sem verificação visual real desta frente): crepúsculo
+saturado demais no fresnel, noite clara/escura demais, janela virando
+retângulo ou não acendendo, estrela tremendo ao girar — ajuste é número
+em `tintaDia`, não redesenho.

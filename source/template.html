@@ -43,17 +43,19 @@
     #som { z-index:10; touch-action:none; position:absolute; left:calc(39px + env(safe-area-inset-left)); bottom:calc(312px + env(safe-area-inset-bottom)); width:44px; height:44px; padding:10px; box-sizing:border-box; border-radius:50%; color:var(--latao); cursor:pointer; }
     #som[aria-pressed="true"] { background:var(--latao); color:#1b2a33; }
     #som .ondas { opacity:0; } #som[aria-pressed="true"] .ondas { opacity:1; }
+    #hora { z-index:10; touch-action:none; position:absolute; left:calc(39px + env(safe-area-inset-left)); bottom:calc(368px + env(safe-area-inset-bottom)); width:44px; height:44px; padding:10px; box-sizing:border-box; border-radius:50%; color:var(--latao); cursor:pointer; }
+    #hora[aria-pressed="true"] { background:var(--latao); color:#1b2a33; }
     #som[aria-pressed="true"] .corte { opacity:0; }
     .sem-hud #hud, .sem-hud #sites, .sem-hud #bussola, .sem-hud #medidor { display:none; }
     @media (min-height:700px) { #medidor { display:block; } }
-    @media (pointer:fine) { #joystick,#up,#down,#flash { display:none; } #som { left:calc(14px + env(safe-area-inset-left)); bottom:calc(14px + env(safe-area-inset-bottom)); } #teclas { display:block; } }
+    @media (pointer:fine) { #joystick,#up,#down,#flash { display:none; } #som { left:calc(14px + env(safe-area-inset-left)); bottom:calc(14px + env(safe-area-inset-bottom)); } #hora { left:calc(14px + env(safe-area-inset-left)); bottom:calc(70px + env(safe-area-inset-bottom)); } #teclas { display:block; } }
     @media (max-height:520px) { #sites { grid-template-columns:1fr 1fr 1fr; max-height:calc(100dvh - 170px); } #teclas { display:none; } }
 </style>
 </head>
 <body>
     <canvas id="canvas"></canvas>
     <div id="hud" class="placa"><b>TALAROA</b><span id="hudText"></span> <span id="fps">· — FPS</span><span id="qAviso" aria-live="polite"></span>
-        <div id="teclas">Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voar · <kbd>E</kbd><kbd>Q</kbd> altura · <kbd>Shift</kbd> rápido · <kbd>F</kbd> Flash · <kbd>1</kbd>–<kbd>8</kbd> vistas · <kbd>0</kbd> geral · <kbd>T</kbd> construir · <kbd>,</kbd><kbd>.</kbd> época · <kbd>M</kbd> som · <kbd>H</kbd> ocultar</div></div>
+        <div id="teclas">Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voar · <kbd>E</kbd><kbd>Q</kbd> altura · <kbd>Shift</kbd> rápido · <kbd>F</kbd> Flash · <kbd>1</kbd>–<kbd>8</kbd> vistas · <kbd>0</kbd> geral · <kbd>T</kbd> construir · <kbd>,</kbd><kbd>.</kbd> época · <kbd>M</kbd> som · <kbd>N</kbd> dia/noite · <kbd>H</kbd> ocultar</div></div>
     <div id="qualidade" class="placa" role="group" aria-label="Qualidade gráfica"></div>
     <div id="sites"></div>
     <div id="bussola" class="placa" aria-hidden="true"><svg viewBox="-40 -40 80 80"><circle r="31" stroke="#8a6a32"/><g id="rosa"><path d="M0-22 6 0H-6Z" fill="#c8503c" stroke="none"/><path d="M0 22 6 0H-6Z" fill="#f3e6c4" stroke="none"/><text y="-25" text-anchor="middle">N</text></g><circle r="3" fill="#d9b36a"/></svg></div>
@@ -63,6 +65,7 @@
     <div id="down" class="placa" role="button" aria-label="Descer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7 7-7M5 12l7 7 7-7"/></svg></div>
     <div id="flash" class="placa" role="button" aria-label="Flash (godmode): correr e voar rápido" aria-pressed="false" title="Flash (F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></div>
     <div id="som" class="placa" role="button" aria-label="Som adaptativo: ligar ou desligar" aria-pressed="false" title="Som (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="ondas" d="M16 9c1.2 1.8 1.2 4.2 0 6M18.5 6.5c2.4 3.4 2.4 7.6 0 11"/><path class="corte" d="M16 9l6 6M22 9l-6 6"/></svg></div>
+    <div id="hora" class="placa" role="button" aria-label="Ciclo dia-noite: ligar ou pausar" aria-pressed="false" title="Dia/noite (N)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="12" r="4"/><path d="M9 3v2M9 19v2M2 12H0M16 12h-2M4 6l1.5 1.5M4 18l1.5-1.5M20 4a7 7 0 1 0 0 16 8.5 8.5 0 0 1 0-16z"/></svg></div>
     <div id="error" style="display:none;position:absolute;top:calc(40px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));color:#ff8080;font-family:monospace"></div>
     <script>/*SCRIPT*/</script>
 </body>

@@ -383,6 +383,52 @@ function intensidadeFeixe({ dist, alturaY, dotSol, col, foco, nevoa, lacuna = 1,
     * (1 - agua * 0.85) * (0.55 + 0.45 * clamp(nevoa * 2.2, 0, 1)) * lacuna;
 }
 // LUZ_PURO_FIM
+// Dia-noite fase 1 (23/12/2026): UM parametro, S.hora (0-24), alimenta
+// tintaDia() e dela saem TODOS os uniforms de cor do frame — ceu
+// (gradiente/disco/halo/lua/estrelas), nevoa (corHorizonte, a mesma do
+// ceu), ambiente multiplicativo de terreno/arvore/casa/prop/recorte,
+// agua (fresnel/glitter solar e lunar), feixe (escala do uLuz) e janela
+// acesa das casas. Sem relight: shade assado do vertice nao muda, so a
+// tinta global; sem passe/draw call novo, so uniform + cor. Trajetoria
+// fechada p/ latitude ~25S: nasce 6h a leste (+x), poe 18h a oeste,
+// meio-dia a 65 graus ao norte (-z); as 14h (padrao) o sol fica a ~4
+// graus do SOL_DIR aprovado e a tinta e identidade EXATA (ambiente 1,
+// cores atuais) — abrir o jogo nao muda o visual diurno. Lua cheia
+// oposta ao sol (-solDir): luar azul legivel, nunca preto total.
+// Padrao PAUSADO as 14h: ciclo so roda se ele ligar (N/botao), p/ nao
+// surpreender com noite no meio da sessao; ?hora=18.5 fixa p/ testar.
+// DIA_PURO_INICIO
+const HORA_PADRAO = 14;
+function tintaDia(hora, tom) {
+  const th = (hora - 12) * Math.PI / 12; // 15 graus/hora
+  const solDir = [-Math.sin(th), 0.9063 * Math.cos(th), -0.4226 * Math.cos(th)];
+  const solY = solDir[1];
+  const dia = smoothstep(0.10, 0.38, solY);
+  const crep = (1 - dia) * smoothstep(-0.16, -0.02, solY);
+  const noite = Math.max(0, 1 - dia - crep);
+  const soma = dia + crep + noite || 1;
+  const mistura = (cDia, cCrep, cNoite) => [0, 1, 2].map(i =>
+    (cDia[i] * dia + cCrep[i] * crep + cNoite[i] * noite) / soma);
+  const baseHorizonte = [0.70 + 0.03 * tom, 0.84 + 0.02 * tom, 0.92 - 0.02 * tom];
+  const baseZenite = [0.12 + 0.03 * tom, 0.37 + 0.07 * tom, 0.79 - 0.02 * tom];
+  const solForca = clamp(solY * 2.6 + 0.30, 0, 1);
+  return {
+    solDir, tom, solForca,
+    ambiente: mistura([1, 1, 1], [0.92, 0.70, 0.55], [0.36, 0.44, 0.60]),
+    horizonte: mistura(baseHorizonte, [0.98, 0.55, 0.34], [0.10, 0.16, 0.28]),
+    zenite: mistura(baseZenite, [0.30, 0.34, 0.62], [0.03, 0.06, 0.14]),
+    nevoaAlta: mistura([0.62, 0.76, 0.90], [0.55, 0.45, 0.62], [0.08, 0.13, 0.24]),
+    ceuBaixo: mistura([0.73, 0.86, 0.90], [0.95, 0.55, 0.36], [0.10, 0.17, 0.30]),
+    ceuAlto: mistura([0.20, 0.45, 0.78], [0.32, 0.36, 0.60], [0.04, 0.08, 0.18]),
+    solTinta: mistura([1, 1, 1], [1.05, 0.62, 0.38], [0.30, 0.35, 0.50]),
+    // Feixe morre com sol baixo (lacunaCopa projeta por uSolDir.y: perto
+    // de 0 o padrao explode) e acende dourado no crepusculo tardio.
+    feixe: solForca * smoothstep(0.03, 0.16, solY) * (1.0 + 0.45 * crep),
+    noite: 1 - smoothstep(-0.22, -0.05, solY), // estrela/lua: so noite funda
+    janela: 1 - smoothstep(0.02, 0.22, solY), // acende antes do por
+  };
+}
+// DIA_PURO_FIM
 // Terreno (item 3/5 da fila de 22/12/2026): lógica de mistura de material
 // de paisagem das skills MengTo (inclinação/margem/neve) adaptada ao
 // WebGL2 próprio — sem Three.js, sem asset, sem draw call novo. O bioma
@@ -495,6 +541,14 @@ function epocaInicial() {
   const v = parseFloat(new URLSearchParams(location.search).get('epoca'));
   return isFinite(v) ? clamp(v, 0, 1) : 1;
 }
+// Hora inicial (dia-noite fase 1): ?hora=18.5 fixa p/ julgar no celular
+// sem teclado; sem parametro, 14h pausado = visual diurno aprovado.
+function horaInicial() {
+  const v = parseFloat(new URLSearchParams(location.search).get('hora'));
+  return isFinite(v) ? ((v % 24) + 24) % 24 : HORA_PADRAO;
+}
+const formatarHora = h => String(Math.floor(h)).padStart(2, '0') + ':' +
+  String(Math.floor((h % 1) * 60)).padStart(2, '0');
 // Queda automática (só desce, nunca sobe sozinha): julga janelas de ~333 ms
 // de updateFps. Carência longa porque os primeiros segundos são aquecimento
 // (compilação preguiçosa de shader no 1º draw, upload de textura/buffer,
@@ -558,6 +612,7 @@ const S = {
   audioOn: false, fps: 0, fpsFrames: 0, fpsWindowStart: 0,
   camPos: [0, 700, 0], vistaAtiva: 7, qualidade: qualidadeInicial(), qRuins: 0, qPessimos: 0, qInicio: 0, qViuBom: false, qCooldownAte: 0, qQuedas: 0,
   epoca: epocaInicial(), epocaAnim: false, // Escala do Tempo (item 4/5): época global da construção
+  hora: horaInicial(), ciclo: false, // dia-noite fase 1: hora unica, ciclo pausado por padrao
   recorte: null, // recorte 1:1 (frente 1): estadoTransicaoRecorte por frame no frame(), t=0 mapa / 1 recorte
   recorteCelulas: null, // frente 2: {prontas, desejadas, fila, centro} do streaming 3x3 (HUD lê)
   flash: false, flashCarga: 0, // frente 5: godmode/Flash (tecla F/botao) + rampa de aceleracao
@@ -575,7 +630,8 @@ function updateFps(now) {
       (S.flash ? ' · FLASH' + (S.flashCarga > 0.02 && S.flashCarga < 0.99
         ? ' ' + Math.round(S.flashCarga * 100) + '%' : '') : '') +
       (S.recorte && S.recorte.t > 0.01 ? ' · recorte ' + Math.round(S.recorte.t * 100) + '%' +
-        (S.recorteCelulas ? ' · células ' + S.recorteCelulas.prontas + '/' + S.recorteCelulas.desejadas : '') : '');
+        (S.recorteCelulas ? ' · células ' + S.recorteCelulas.prontas + '/' + S.recorteCelulas.desejadas : '') : '') +
+      ' · ' + formatarHora(S.hora) + (S.ciclo ? ' ▸' : '');
     if (elapsed < 2000) avaliarQueda(now); // janela longa = aba oculta: exibe, mas não julga
     S.fpsFrames = 0; S.fpsWindowStart = now;
   }
@@ -658,6 +714,23 @@ function ajustarEpoca(delta) {
 // Godmode/Flash (frente 5): alterna o modo e reflete no botao touch/HUD.
 // Ligar nao move a camera: so correndo (carga subindo) a velocidade e a
 // altitude de retorno entram; desligar decai a carga sem salto.
+// Dia-noite fase 1: N/botao #hora liga-pausa o ciclo (24h em 4 min);
+// Shift+N avanca 1h e pausa p/ julgar a hora fixa. ?hora= idem na URL.
+function alternarCiclo() {
+  S.ciclo = !S.ciclo;
+  const b = document.getElementById('hora');
+  if (b) b.setAttribute('aria-pressed', S.ciclo ? 'true' : 'false');
+  hudMsg.textContent = S.ciclo
+    ? 'Ciclo dia-noite ligado — ' + formatarHora(S.hora) + ', 24h em 4 min · N/botão pausa'
+    : 'Ciclo pausado às ' + formatarHora(S.hora) + ' · N/botão retoma · Shift+N avança 1h';
+}
+function avancarHora() {
+  S.ciclo = false;
+  S.hora = (S.hora + 1) % 24;
+  const b = document.getElementById('hora');
+  if (b) b.setAttribute('aria-pressed', 'false');
+  hudMsg.textContent = 'Hora: ' + formatarHora(S.hora) + ' (pausado) · Shift+N avança · N liga o ciclo';
+}
 function alternarFlash() {
   S.flash = !S.flash;
   const b = document.getElementById('flash');
@@ -1240,17 +1313,52 @@ function initGL(note) {
   hudMsg.textContent = note;
   const gl = canvas.getContext('webgl2');
   if (!gl) throw new Error('sem WebGL2 neste navegador');
-  const SOL_DIR = [-0.458, 0.815, -0.356]; // normalize(-0.45,0.8,-0.35), mesma luz do shade
+  // Luz do shade assado (vertice/chao local): fixa na fase 1, sem
+  // relight. O sol do ceu/nevoa/agua/casa vem da tinta (tintaDia).
+  const SOL_DIR = [-0.458, 0.815, -0.356]; // normalize(-0.45,0.8,-0.35)
+  // Locations da tinta por programa + set unico: todo useProgram passa
+  // por setTinta(U, tinta) e nenhum sistema le a hora por conta propria.
+  const locsTinta = p => ({ ambiente: gl.getUniformLocation(p, 'uAmbiente'),
+    horizonte: gl.getUniformLocation(p, 'uHorizonte'),
+    zenite: gl.getUniformLocation(p, 'uZenite'),
+    nevoaAlta: gl.getUniformLocation(p, 'uNevoaAlta'),
+    ceuBaixo: gl.getUniformLocation(p, 'uCeuBaixo'),
+    ceuAlto: gl.getUniformLocation(p, 'uCeuAlto'),
+    solTinta: gl.getUniformLocation(p, 'uSolTinta'),
+    solForca: gl.getUniformLocation(p, 'uSolForca'),
+    noite: gl.getUniformLocation(p, 'uNoite'),
+    janela: gl.getUniformLocation(p, 'uJanela') });
+  function setTinta(U, tinta) {
+    gl.uniform3fv(U.solDir, tinta.solDir); gl.uniform1f(U.tom, tinta.tom);
+    if (U.ambiente) gl.uniform3fv(U.ambiente, tinta.ambiente);
+    if (U.horizonte) gl.uniform3fv(U.horizonte, tinta.horizonte);
+    if (U.zenite) gl.uniform3fv(U.zenite, tinta.zenite);
+    if (U.nevoaAlta) gl.uniform3fv(U.nevoaAlta, tinta.nevoaAlta);
+    if (U.ceuBaixo) gl.uniform3fv(U.ceuBaixo, tinta.ceuBaixo);
+    if (U.ceuAlto) gl.uniform3fv(U.ceuAlto, tinta.ceuAlto);
+    if (U.solTinta) gl.uniform3fv(U.solTinta, tinta.solTinta);
+    if (U.solForca) gl.uniform1f(U.solForca, tinta.solForca);
+    if (U.noite) gl.uniform1f(U.noite, tinta.noite);
+    if (U.janela) gl.uniform1f(U.janela, tinta.janela);
+  }
   // Horizonte unico: nevoa e ceu leem a MESMA funcao, entao a linha do
   // horizonte casa por construcao. uTom = tomUmido(centro): barlavento
   // de Kuralis quente-umido; fora da fatia, base mais azul e sol menos
   // quente (bioma seco nao lava). Separado do GLSL_NEVOA p/ o ceu nao
   // carregar nevoa/feixe que nao usa (string GLSL nao minifica).
+  // Dia-noite fase 1: uniforms da tinta (tintaDia na CPU, um parametro
+  // S.hora). Declarados aqui p/ todo programa herdar; quem nao usa, o
+  // compilador otimiza fora e a location vem null (setTinta pula).
+  // uHorizonte ja traz o tom umido; as 14h tudo e a cor aprovada.
   const GLSL_HORIZONTE = `
   uniform vec3 uSolDir; uniform float uTom;
+  uniform vec3 uAmbiente; uniform vec3 uHorizonte; uniform vec3 uZenite;
+  uniform vec3 uNevoaAlta; uniform vec3 uCeuBaixo; uniform vec3 uCeuAlto;
+  uniform vec3 uSolTinta; uniform float uSolForca;
+  uniform float uNoite; uniform float uJanela;
   vec3 corHorizonte(float sol){
-    vec3 base = mix(vec3(0.70,0.84,0.92), vec3(0.73,0.86,0.90), uTom);
-    return mix(base, vec3(1.00,0.85,0.62), sol * mix(0.50, 0.75, uTom));
+    return mix(uHorizonte, vec3(1.00,0.85,0.62) * uSolTinta,
+      sol * mix(0.50, 0.75, uTom) * uSolForca);
   }`;
   const GLSL_NEVOA = `${GLSL_HORIZONTE}
   uniform vec3 uCamPos; uniform vec2 uNevoaFaixa;
@@ -1292,7 +1400,7 @@ function initGL(note) {
     f = min(f, 0.92);
     float sol = pow(max(dot(dir, uSolDir), 0.0), 6.0);
     vec3 cor = corHorizonte(sol);
-    cor = mix(cor, vec3(0.62,0.76,0.90), smoothstep(18.0, 55.0, wpos.y) * 0.45);
+    cor = mix(cor, uNevoaAlta, smoothstep(18.0, 55.0, wpos.y) * 0.45);
     vec3 saida = mix(col, cor, f);
     // Feixe de sol (sky rays analitico, espelho de intensidadeFeixe):
     // forward scattering contra a luz + piso de luz salpicada de costas
@@ -1310,7 +1418,7 @@ function initGL(note) {
       float mata = clamp((col.g - col.r) * 3.2, 0.0, 1.0) * (1.0 - agua); // mata assada na cor
       float raio = uLuz * alinh * altura * distFade * foco * (0.22 + 0.78 * mata)
         * (1.0 - agua * 0.85) * (0.55 + 0.45 * clamp(f * 2.2, 0.0, 1.0)) * lacunaCopa(wpos);
-      saida += vec3(1.00, 0.82, 0.52) * raio * 0.32;
+      saida += vec3(1.00, 0.82, 0.52) * uSolTinta * raio * 0.32;
     }
     return saida;
   }`;
@@ -1393,6 +1501,7 @@ function initGL(note) {
     vec2 sp=gl_FragCoord.xy;
     float det=texture(detail,vpos.xz*0.004).r*0.45+texture(detail,vpos.xz*0.03).g*0.35+texture(detail,vpos.xz*0.22).b*0.2;
     vec3 col=vcol*(0.92+0.16*det);
+    vec3 luar=vec3(0.0);
     if(vcol.b>vcol.r+0.12 && vcol.b>vcol.g){
       float mar=1.0-smoothstep(0.08,0.22,vpos.y); // 1=mar, 0=rio (rio nasce alt>=28)
       // Profundidade pela cor do bioma (world.js): canal verde alto =
@@ -1409,14 +1518,20 @@ function initGL(note) {
       vec2 slope=onda.xy*forca;
       float crista=clamp(onda.z,0.0,1.15);
       vec3 N=normalize(vec3(-slope.x,1.0,-slope.y));
-      col*=0.97+0.20*(max(dot(N,uSolDir),0.0)-0.815); // face p/ o sol acende
+      col*=0.97+0.20*(max(dot(N,uSolDir),0.0)-max(uSolDir.y,0.0)); // face p/ o sol acende (ref = elevacao atual)
       // Fresnel: de cima vê o turquesa do fundo, rasante espelha o céu.
       float fres=0.03+0.97*pow(1.0-max(dot(N,V),0.0),5.0);
-      vec3 ceu=mix(vec3(0.73,0.86,0.90),vec3(0.20,0.45,0.78),clamp(N.y*0.5,0.0,1.0));
+      vec3 ceu=mix(uCeuBaixo,uCeuAlto,clamp(N.y*0.5,0.0,1.0)); // fresnel espelha o ceu da hora
       col=mix(col,ceu,clamp(fres*0.65,0.0,0.65)*mar);
       // Glitter: especular fechado (faísca) + véu largo (caminho do sol).
       float ndh=max(dot(N,normalize(V+uSolDir)),0.0);
-      col+=vec3(1.0,0.88,0.66)*(pow(ndh,260.0)*1.6+pow(ndh,36.0)*0.16)*mix(0.35,1.0,mar);
+      col+=vec3(1.0,0.88,0.66)*uSolTinta*uSolForca*(pow(ndh,260.0)*1.6+pow(ndh,36.0)*0.16)*mix(0.35,1.0,mar);
+      // Caminho da lua (lua = -solDir): prateado, somado pos-ambiente
+      // em luar p/ nao apagar no azul da noite.
+      if(uNoite>0.01){
+        float ndhL=max(dot(N,normalize(V-uSolDir)),0.0);
+        luar=vec3(0.75,0.82,0.95)*uNoite*(pow(ndhL,260.0)*0.9+pow(ndhL,36.0)*0.10)*mix(0.35,1.0,mar);
+      }
       // Espuma em renda: banda que viaja p/ a margem no espaço do raso
       // (contorno paralelo à costa em qualquer porto, sem SDF), quebra
       // na crista do Gerstner, tudo recortado pela renda de noise+detalhe.
@@ -1463,6 +1578,7 @@ function initGL(note) {
       col=mix(col,col*vec3(0.96,0.99,1.02),vmat.z*(1.0-detT)*0.5);
       if(uTerreno>0.65) col+=vmat.z*pow(noise(vpos.xz*2.7),8.0)*0.10; // brilho de gelo Medio/Alto
     }
+    col=col*uAmbiente+luar; // tinta global pos-material, pre-nevoa
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
     float dith=(hash(sp)-0.5)/255.0;
@@ -1475,6 +1591,7 @@ function initGL(note) {
   void main(){
     vec3 col=vcol;
     if(modo>0.5 && vtronco>0.5) col=amostraAtlas(vec2(0.0,0.5),vuv,vec2(2.0,1.0))*vcol*1.5;
+    col*=uAmbiente;
     if(modo>0.5) col=mix(col,corHorizonte(0.2),fadeSimbolo(vpos)*0.88);
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
@@ -1545,7 +1662,8 @@ function initGL(note) {
     camPos: gl.getUniformLocation(terrainProg, 'uCamPos'), solDir: gl.getUniformLocation(terrainProg, 'uSolDir'), grade: gl.getUniformLocation(terrainProg, 'uGrade'), nevoaFaixa: gl.getUniformLocation(terrainProg, 'uNevoaFaixa'),
     luz: gl.getUniformLocation(terrainProg, 'uLuz'), tempo: gl.getUniformLocation(terrainProg, 'uTempo'), tom: gl.getUniformLocation(terrainProg, 'uTom'),
     terreno: gl.getUniformLocation(terrainProg, 'uTerreno'),
-    recorte: gl.getUniformLocation(terrainProg, 'uRecorte'), ancora: gl.getUniformLocation(terrainProg, 'uAncora') };
+    recorte: gl.getUniformLocation(terrainProg, 'uRecorte'), ancora: gl.getUniformLocation(terrainProg, 'uAncora'),
+    ...locsTinta(terrainProg) };
   const atlasTex = criarAtlasTexturas(gl, S.qualidade);
   const atlasTexel = 1 / tamanhoAtlasTexturas(S.qualidade);
   const detailTex = (() => {
@@ -1591,13 +1709,22 @@ function initGL(note) {
     vec3 dir=normalize(uFwd+uRight*(uv.x*uAspect*uTanFov)+uUp*(uv.y*uTanFov));
     float cosSol=dot(dir,uSolDir);
     vec3 horizonte=corHorizonte(pow(max(cosSol,0.0),6.0));
-    vec3 zenite=mix(vec3(0.12,0.37,0.79),vec3(0.15,0.44,0.77),uTom); // umido: zenite mais teal
-    vec3 col=mix(horizonte,zenite,pow(clamp(dir.y,0.0,1.0),0.62));
+    vec3 col=mix(horizonte,uZenite,pow(clamp(dir.y,0.0,1.0),0.62));
     col=mix(col,horizonte*0.94,1.0-smoothstep(-0.08,0.0,dir.y)); // sob o horizonte casa com o mar enevoado
-    col+=vec3(1.0,0.82,0.52)*(pow(max(cosSol,0.0),10.0)*0.14*mix(0.7,1.15,uTom)
+    col+=vec3(1.0,0.82,0.52)*uSolTinta*uSolForca*(pow(max(cosSol,0.0),10.0)*0.14*mix(0.7,1.15,uTom)
                              +pow(max(cosSol,0.0),90.0)*0.35); // halo largo + coroa
     float disco=smoothstep(0.99955,0.99985,cosSol); // raio ~1,6 grau (diorama)
-    col=mix(col,vec3(1.35,1.18,0.92),disco*0.92);
+    col=mix(col,vec3(1.35,1.18,0.92)*uSolTinta,disco*0.92*uSolForca);
+    if(uNoite>0.01){ // lua cheia oposta ao sol + estrelas, so noite funda
+      float cosLua=dot(dir,-uSolDir);
+      col+=vec3(0.82,0.88,0.98)*uNoite*(pow(max(cosLua,0.0),350.0)*0.55
+        +smoothstep(0.9993,0.9997,cosLua)*0.9); // halo lunar + disco
+      vec3 g=floor(dir*180.0);
+      float h=fract(sin(dot(g,vec3(12.9898,78.233,37.719)))*43758.5453);
+      float d=length(fract(dir*180.0)-0.5);
+      col+=vec3(0.90,0.93,1.0)*uNoite*smoothstep(0.02,0.25,dir.y)
+        *step(0.997,h)*smoothstep(0.10,0.0,d)*0.8;
+    }
     if(uGrade>0.5) col=grade(col);
     o=vec4(col,1.0);
   }`);
@@ -1610,11 +1737,13 @@ function initGL(note) {
     luz: gl.getUniformLocation(treeProg, 'uLuz'), tempo: gl.getUniformLocation(treeProg, 'uTempo'), tom: gl.getUniformLocation(treeProg, 'uTom'),
     lod: gl.getUniformLocation(treeProg, 'uLod'), lodTipo: gl.getUniformLocation(treeProg, 'uLodTipo'),
     atlas: gl.getUniformLocation(treeProg, 'uAtlas'), atlasTexel: gl.getUniformLocation(treeProg, 'uAtlasTexel'),
-    recorte: gl.getUniformLocation(treeProg, 'uRecorte'), ancora: gl.getUniformLocation(treeProg, 'uAncora') };
+    recorte: gl.getUniformLocation(treeProg, 'uRecorte'), ancora: gl.getUniformLocation(treeProg, 'uAncora'),
+    ...locsTinta(treeProg) };
   const skyU = { grade: gl.getUniformLocation(skyProg, 'uGrade'),
     fwd: gl.getUniformLocation(skyProg, 'uFwd'), right: gl.getUniformLocation(skyProg, 'uRight'), up: gl.getUniformLocation(skyProg, 'uUp'),
     aspect: gl.getUniformLocation(skyProg, 'uAspect'), tanFov: gl.getUniformLocation(skyProg, 'uTanFov'),
-    solDir: gl.getUniformLocation(skyProg, 'uSolDir'), tom: gl.getUniformLocation(skyProg, 'uTom') };
+    solDir: gl.getUniformLocation(skyProg, 'uSolDir'), tom: gl.getUniformLocation(skyProg, 'uTom'),
+    ...locsTinta(skyProg) };
   const Q = QUAL[S.qualidade];
   const G = Q.G, verts = [], cols = [], mats = [], idx = [];
   const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
@@ -1855,11 +1984,12 @@ function initGL(note) {
   layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2; layout(location=5) in float aMod;
   uniform mat4 mvp; uniform vec3 uCamPos; uniform vec4 uLod; uniform float uEpoca; uniform float uQual;
   out vec2 vuv; out vec3 vnor; out vec3 vpos; out vec3 vtom; out float vnovo;
+  out vec3 vjanela; // (uv original, acende?) p/ janela emissiva a noite
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
     float distCasa = distance(inst.xyz, uCamPos);
     if (distCasa >= uLod.w) { // culling: alem do alcance, nem rasteriza
-      vuv=vec2(0.0); vnor=vec3(0.0,1.0,0.0); vpos=inst.xyz; vtom=vec3(1.0); vnovo=0.0;
+      vuv=vec2(0.0); vnor=vec3(0.0,1.0,0.0); vpos=inst.xyz; vtom=vec3(1.0); vnovo=0.0; vjanela=vec3(0.0);
       gl_Position=vec4(0.0,0.0,-2.0,1.0); return;
     }
     float hash=inst2.w;
@@ -1938,14 +2068,29 @@ function initGL(note) {
     if(uEpoca>0.85&&fract(hash*9.17+0.41)>0.55) tint*=vec3(0.95,1.02,1.08);
     vtom=tint*inst2.z; vpos=p;
     vnovo=(1.0-smoothstep(0.97,1.0,obra))*step(0.5,aMod); // madeira nova, mais clara
+    // Janela = modulo 1 no sub-rect [0.62,0.55]-[0.94,0.95] do tile;
+    // ~72% das casas acendem (hash da instancia), sem geometria nova.
+    // cantoJanela: so os vertices da face da janela (uv nos cantos do
+    // sub-rect) — sem isso a parede modulo 1 acenderia um retangulo.
+    float cantoJanela=step(abs(uv.x-0.62),0.01)+step(abs(uv.x-0.94),0.01);
+    cantoJanela*=step(abs(uv.y-0.55),0.01)+step(abs(uv.y-0.95),0.01);
+    vjanela=vec3(uv, step(0.5,modulo)*step(modulo,1.5)*min(cantoJanela,1.0)
+      *step(fract(hash*7.13+0.31),0.72));
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
   precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in vec3 vtom; in float vnovo;
+  in vec3 vjanela;
   uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
   ${GLSL_NEVOA}${GLSL_GRADE}
   void main(){
-    float diff=max(0.0,dot(normalize(vnor),normalize(vec3(-0.45,0.8,-0.35))));
+    vec3 n=normalize(vnor);
+    float diff=max(dot(n,uSolDir),0.0)*uSolForca
+      +max(dot(n,-uSolDir),0.0)*0.30*uNoite; // sol da hora + luar
     vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
+    col*=uAmbiente;
+    float jan=vjanela.z*smoothstep(0.66,0.70,vjanela.x)*smoothstep(0.90,0.86,vjanela.x)
+      *smoothstep(0.59,0.63,vjanela.y)*smoothstep(0.91,0.87,vjanela.y);
+    col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92); // janela acesa
     col=mix(col,corHorizonte(0.2),fadeSimbolo(vpos)*0.88); // simbolo cede ao recorte
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
@@ -1956,7 +2101,8 @@ function initGL(note) {
     grade: gl.getUniformLocation(casaProg,'uGrade'), lod: gl.getUniformLocation(casaProg,'uLod'), nevoaFaixa: gl.getUniformLocation(casaProg,'uNevoaFaixa'),
     luz: gl.getUniformLocation(casaProg,'uLuz'), tempo: gl.getUniformLocation(casaProg,'uTempo'), tom: gl.getUniformLocation(casaProg,'uTom'),
     epoca: gl.getUniformLocation(casaProg,'uEpoca'), qual: gl.getUniformLocation(casaProg,'uQual'),
-    recorte: gl.getUniformLocation(casaProg,'uRecorte'), ancora: gl.getUniformLocation(casaProg,'uAncora') };
+    recorte: gl.getUniformLocation(casaProg,'uRecorte'), ancora: gl.getUniformLocation(casaProg,'uAncora'),
+    ...locsTinta(casaProg) };
   const TILE = { madeira:[0,0.5], pedra:[0.5,0.5], palha:[0,0] };
   const casaPos=[], casaUv=[], casaNor=[], casaMod=[];
   function casaFace(pts, tile, sub, modulo) {
@@ -2427,6 +2573,7 @@ function initGL(note) {
     float borda=1.0-smoothstep(0.35,1.0,min(dCel.x,dCel.y));
     col=mix(col,vec3(0.10,0.52,0.44),borda*0.16
       *(1.0-smoothstep(420.0,760.0,distCam)));
+    col*=uAmbiente; // tinta global, igual ao mapa
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.92;
@@ -2448,7 +2595,8 @@ function initGL(note) {
     nevoaLocal: gl.getUniformLocation(recProg, 'uNevoaLocal'),
     centroLocal: gl.getUniformLocation(recProg, 'uCentroLocal'),
     solDir: gl.getUniformLocation(recProg, 'uSolDir'),
-    tom: gl.getUniformLocation(recProg, 'uTom') };
+    tom: gl.getUniformLocation(recProg, 'uTom'),
+    ...locsTinta(recProg) };
   // MVP local (metros): mesma convencao do mat4 do mapa via
   // posicaoCameraLocal; near/far em metros, FOV herdado do mapa p/ o
   // enquadramento nao pular na troca. Colisao fina (frente 5): piso da
@@ -2520,6 +2668,7 @@ function initGL(note) {
   layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2; layout(location=5) in float aMod;
   uniform mat4 mvp; uniform float uEpoca; uniform float uQual;
   out vec2 vuv; out vec3 vnor; out vec3 vpos; out vec3 vtom; out float vnovo;
+  out vec3 vjanela;
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
     float hash=inst2.w;
@@ -2566,14 +2715,27 @@ function initGL(note) {
     if(uEpoca>0.85&&fract(hash*9.17+0.41)>0.55) tint*=vec3(0.95,1.02,1.08);
     vtom=tint*inst2.z; vpos=p;
     vnovo=(1.0-smoothstep(0.97,1.0,obra))*step(0.5,aMod);
+    // cantoJanela: so os vertices da face da janela (uv nos cantos do
+    // sub-rect) — sem isso a parede modulo 1 acenderia um retangulo.
+    float cantoJanela=step(abs(uv.x-0.62),0.01)+step(abs(uv.x-0.94),0.01);
+    cantoJanela*=step(abs(uv.y-0.55),0.01)+step(abs(uv.y-0.95),0.01);
+    vjanela=vec3(uv, step(0.5,modulo)*step(modulo,1.5)*min(cantoJanela,1.0)
+      *step(fract(hash*7.13+0.31),0.72)); // idem casa-simbolo
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
   precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in vec3 vtom; in float vnovo;
+  in vec3 vjanela;
   uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
   void main(){
-    float diff=max(0.0,dot(normalize(vnor),normalize(vec3(-0.45,0.8,-0.35))));
+    vec3 n=normalize(vnor);
+    float diff=max(dot(n,uSolDir),0.0)*uSolForca
+      +max(dot(n,-uSolDir),0.0)*0.30*uNoite;
     vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
+    col*=uAmbiente;
+    float jan=vjanela.z*smoothstep(0.66,0.70,vjanela.x)*smoothstep(0.90,0.86,vjanela.x)
+      *smoothstep(0.59,0.63,vjanela.y)*smoothstep(0.91,0.87,vjanela.y);
+    col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92);
     o=saidaLocal(col,vpos);
     if(o.a<0.004) discard;
     if(uGrade>0.5) o.rgb=grade(o.rgb);
@@ -2610,8 +2772,10 @@ function initGL(note) {
   uniform float uGrade; out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
   void main(){
-    float diff=max(0.0,dot(normalize(vnor),normalize(vec3(-0.45,0.8,-0.35))));
-    o=saidaLocal(vcol*(0.48+0.64*diff),vpos);
+    vec3 n=normalize(vnor);
+    float diff=max(dot(n,uSolDir),0.0)*uSolForca
+      +max(dot(n,-uSolDir),0.0)*0.30*uNoite;
+    o=saidaLocal(vcol*(0.48+0.64*diff)*uAmbiente,vpos);
     if(o.a<0.004) discard;
     if(uGrade>0.5) o.rgb=grade(o.rgb);
   }`);
@@ -2624,7 +2788,8 @@ function initGL(note) {
     centroLocal: gl.getUniformLocation(p, 'uCentroLocal'),
     solDir: gl.getUniformLocation(p, 'uSolDir'),
     tom: gl.getUniformLocation(p, 'uTom'),
-    epoca: gl.getUniformLocation(p, 'uEpoca') });
+    epoca: gl.getUniformLocation(p, 'uEpoca'),
+    ...locsTinta(p) });
   const casaLocalU = { ...uniformsLocal(casaLocalProg),
     atlas: gl.getUniformLocation(casaLocalProg, 'uAtlas'),
     qual: gl.getUniformLocation(casaLocalProg, 'uQual') };
@@ -3010,7 +3175,7 @@ function initGL(note) {
       gl.vertexAttribDivisor(a, a === 3 || a === 4 ? 1 : 0);
     }
   }
-  function desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tom, tempo) {
+  function desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo) {
     // Autoral + entorno procedural (frente 4) nos mesmos draws; longe da
     // ancora quem apaga o autoral e o fade radial do shader (640-780 m
     // do centro), e o entorno ao redor do centro continua desenhando.
@@ -3023,7 +3188,7 @@ function initGL(note) {
       gl.uniform2f(U.nevoaLocal, faixaLocal[0], faixaLocal[1]);
       gl.uniform2f(U.centroLocal, S.recorte.centroLocal.x,
         S.recorte.centroLocal.z);
-      gl.uniform3fv(U.solDir, SOL_DIR); gl.uniform1f(U.tom, tom);
+      setTinta(U, tinta);
       gl.uniform1f(U.epoca, S.epoca);
     };
     comum(propProg, propU);
@@ -3050,7 +3215,7 @@ function initGL(note) {
   // Desenha as celulas prontas por cima do mapa (crossfade por alfa).
   // Depth limpo antes: o depth do mapa e em km, nao comparavel com o
   // local em metros; dentro do recorte quem ordena e o depth local.
-  function desenharRecorte(aspect, gGrade, tom, tempo) {
+  function desenharRecorte(aspect, gGrade, tinta, tempo) {
     if (!S.recorte) return;
     const alfa = alfaRecorte(S.recorte.t);
     if (alfa <= 0.01 || !recSlots.some(s => s.pronta)) return;
@@ -3067,7 +3232,7 @@ function initGL(note) {
     gl.uniform3fv(recU.camLocal, camPos);
     gl.uniform2f(recU.nevoaLocal, faixaLocal[0], faixaLocal[1]);
     gl.uniform2f(recU.centroLocal, S.recorte.centroLocal.x, S.recorte.centroLocal.z);
-    gl.uniform3fv(recU.solDir, SOL_DIR); gl.uniform1f(recU.tom, tom);
+    setTinta(recU, tinta);
     gl.bindBuffer(gl.ARRAY_BUFFER, recVbo);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 0);
@@ -3081,7 +3246,7 @@ function initGL(note) {
       gl.drawElements(gl.TRIANGLES, recTrisCelula * 3, gl.UNSIGNED_INT,
         s * recTrisCelula * 3 * 4);
     }
-    desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tom, tempo);
+    desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo);
     gl.disable(gl.BLEND);
   }
   let baseCam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }; // p/ o raio do ceu procedural
@@ -3162,6 +3327,7 @@ function initGL(note) {
       S.velPitch = decairVelocidade(S.velPitch, dt);
     }
     // Tecla T: a vila se constrói do terreno à pronta em ~10 s.
+    if (S.ciclo) S.hora = (S.hora + dt / 10) % 24; // 24h em 240 s
     if (S.epocaAnim) {
       S.epoca = Math.min(1, S.epoca + dt / 10);
       if (S.epoca >= 1) { S.epocaAnim = false; hudMsg.textContent = 'Vila pronta — época 100% · ,/. volta no tempo'; }
@@ -3324,8 +3490,9 @@ function initGL(note) {
     gl.enable(gl.DEPTH_TEST);
     const gGrade = usePost ? 0 : 1; // grade uma vez so: cena (Baixo) ou pos
     const tom = tomUmido(S.centerX, S.centerZ); // tom quente-umido segue o centro (fatia de Kuralis)
-    const luz = QUAL[S.qualidade].luz, tempoSeg = now / 1000; // vivos: queda automatica reduz sem reload
-    gl.clearColor(0.70 + 0.03 * tom, 0.84 + 0.02 * tom, 0.92 - 0.02 * tom, 1); // = base do corHorizonte
+    const tinta = tintaDia(S.hora, tom); // dia-noite fase 1: um parametro p/ tudo
+    const luz = QUAL[S.qualidade].luz * tinta.feixe, tempoSeg = now / 1000; // feixe morre a noite
+    gl.clearColor(tinta.horizonte[0], tinta.horizonte[1], tinta.horizonte[2], 1); // = base do corHorizonte
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const m = mat4(canvas.width / canvas.height);
     const faixa = faixaNevoaRecorte(S.dist, S.recorte, faixaNevoa(S.dist));
@@ -3335,7 +3502,7 @@ function initGL(note) {
     gl.uniform3fv(skyU.fwd, baseCam.fwd); gl.uniform3fv(skyU.right, baseCam.right); gl.uniform3fv(skyU.up, baseCam.up);
     gl.uniform1f(skyU.aspect, canvas.width / canvas.height);
     gl.uniform1f(skyU.tanFov, Math.tan(meiaFov(S.dist, canvas.width / canvas.height)));
-    gl.uniform3fv(skyU.solDir, SOL_DIR); gl.uniform1f(skyU.tom, tom);
+    setTinta(skyU, tinta);
     gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
@@ -3345,8 +3512,8 @@ function initGL(note) {
     gl.uniform1i(terrainU.detail, 1);
     gl.uniform1f(terrainU.time, now / 1000);
     gl.uniform1f(terrainU.vento, QUAL[S.qualidade].vento); // vivo: queda automática acalma o mar sem reload
-    gl.uniform3fv(terrainU.camPos, S.camPos); gl.uniform3fv(terrainU.solDir, SOL_DIR); gl.uniform1f(terrainU.grade, gGrade); gl.uniform2f(terrainU.nevoaFaixa, faixa[0], faixa[1]);
-    gl.uniform1f(terrainU.luz, luz); gl.uniform1f(terrainU.tempo, tempoSeg); gl.uniform1f(terrainU.tom, tom);
+    gl.uniform3fv(terrainU.camPos, S.camPos); setTinta(terrainU, tinta); gl.uniform1f(terrainU.grade, gGrade); gl.uniform2f(terrainU.nevoaFaixa, faixa[0], faixa[1]);
+    gl.uniform1f(terrainU.luz, luz); gl.uniform1f(terrainU.tempo, tempoSeg);
     gl.uniform1f(terrainU.terreno, QUAL[S.qualidade].terreno); // vivo: queda automatica contem o detalhe
     gl.uniform2f(terrainU.recorte, S.recorte.t, S.recorte.veu); gl.uniform2f(terrainU.ancora, ANCORA_RECORTE.wx, ANCORA_RECORTE.wz);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
@@ -3376,8 +3543,8 @@ function initGL(note) {
     gl.uniformMatrix4fv(treeU.mvp, false, m);
     gl.uniform1f(treeU.time, now / 1000);
     gl.uniform1f(treeU.alpha, 1);
-    gl.uniform3fv(treeU.camPos, S.camPos); gl.uniform3fv(treeU.solDir, SOL_DIR); gl.uniform1f(treeU.grade, gGrade); gl.uniform2f(treeU.nevoaFaixa, faixa[0], faixa[1]);
-    gl.uniform1f(treeU.luz, luz); gl.uniform1f(treeU.tempo, tempoSeg); gl.uniform1f(treeU.tom, tom);
+    gl.uniform3fv(treeU.camPos, S.camPos); setTinta(treeU, tinta); gl.uniform1f(treeU.grade, gGrade); gl.uniform2f(treeU.nevoaFaixa, faixa[0], faixa[1]);
+    gl.uniform1f(treeU.luz, luz); gl.uniform1f(treeU.tempo, tempoSeg);
     gl.uniform1f(treeU.modo, 1); gl.uniform1f(treeU.vento, QUAL[S.qualidade].vento);
     gl.uniform2f(treeU.recorte, S.recorte.t, S.recorte.veu); gl.uniform2f(treeU.ancora, ANCORA_RECORTE.wx, ANCORA_RECORTE.wz);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
@@ -3422,8 +3589,8 @@ function initGL(note) {
     gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
     gl.useProgram(casaProg);
     gl.uniformMatrix4fv(casaU.mvp,false,m);
-    gl.uniform3fv(casaU.camPos,S.camPos); gl.uniform3fv(casaU.solDir,SOL_DIR); gl.uniform1f(casaU.grade,gGrade); gl.uniform2f(casaU.nevoaFaixa,faixa[0],faixa[1]);
-    gl.uniform1f(casaU.luz,luz); gl.uniform1f(casaU.tempo,tempoSeg); gl.uniform1f(casaU.tom,tom);
+    gl.uniform3fv(casaU.camPos,S.camPos); setTinta(casaU, tinta); gl.uniform1f(casaU.grade,gGrade); gl.uniform2f(casaU.nevoaFaixa,faixa[0],faixa[1]);
+    gl.uniform1f(casaU.luz,luz); gl.uniform1f(casaU.tempo,tempoSeg);
     gl.uniform4f(casaU.lod, qLod.lodPerto * 1.6, qLod.lodLonge * 1.6, qLod.lodPiso, qLod.lodSome * 1.6);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,atlasTex);
     gl.uniform1i(casaU.atlas,2);
@@ -3444,7 +3611,7 @@ function initGL(note) {
       gl.drawArraysInstanced(gl.TRIANGLES,0,casaPos.length/3,Math.min(QUAL[S.qualidade].casas,casaTotal));
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4); gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
-    desenharRecorte(canvas.width / canvas.height, gGrade, tom, tempoSeg); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
+    desenharRecorte(canvas.width / canvas.height, gGrade, tinta, tempoSeg); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
     if (usePost) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.disable(gl.DEPTH_TEST);
@@ -3528,6 +3695,7 @@ addEventListener('keydown', e => {
   else if (e.key >= '1' && e.key <= '8') irParaVista(Number(e.key) - 1);
   else if (e.key.toLowerCase() === 'm' && !e.repeat) alternarSom(); else if (e.key.toLowerCase() === 'h') document.body.classList.toggle('sem-hud');
   else if (e.key.toLowerCase() === 'f' && !e.repeat) alternarFlash();
+  else if (e.key.toLowerCase() === 'n' && !e.repeat) { if (e.shiftKey) avancarHora(); else alternarCiclo(); }
   else if (e.key === ',' || e.key === '.') ajustarEpoca(e.key === '.' ? 0.05 : -0.05);
   else if (e.key.toLowerCase() === 't') {
     S.epoca = 0; S.epocaAnim = true;
@@ -3573,6 +3741,8 @@ const flashEl = document.getElementById('flash');
 if (flashEl) flashEl.addEventListener('click', alternarFlash);
 const somEl = document.getElementById('som');
 if (somEl) somEl.addEventListener('click', alternarSom);
+const horaEl = document.getElementById('hora');
+if (horaEl) horaEl.addEventListener('click', alternarCiclo);
 const joyEl = document.getElementById('joystick');
 if (joyEl) {
   const setJoy = e => {
