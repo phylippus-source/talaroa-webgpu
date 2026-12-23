@@ -1725,3 +1725,9 @@ autor no Moto G52.
   saltava e a câmera voltava sozinha no frame seguinte (a pé,
   teleportava o personagem). `irParaVista` agora desativa o avatar
   (aria/classe sincronizados) e o HUD diz que desligou.
+- **Guardas de entrada:** Ctrl/Meta/Alt+tecla não dispara ação nem
+  movimento do jogo (atalho do navegador continua do navegador),
+  campo editável (`SELECT`/contentEditable inclusos) idem, segurar
+  H/T/0–8 não repete alternar/vista/obra, roda do mouse com
+  `passive:false` explícito (preventDefault garantido) e toque longo
+  em canvas/controles não abre menu de contexto no meio do gesto.

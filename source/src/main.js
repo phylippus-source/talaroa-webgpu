@@ -4097,10 +4097,12 @@ function initGL(note) {
     S.velPitch = clamp(S.velPitch * 0.6 + (dPitch / dtEv) * 0.4, -2.5, 2.5);
     S.lastX = e.clientX; S.lastY = e.clientY;
   };
-  canvas.onwheel = e => { e.preventDefault(); S.distTarget = clampDist(S.distTarget * passoRoda(e.deltaY, e.deltaMode, e.ctrlKey)); }; // multiplicativo: mesma sensacao perto do minimo
+  // passive:false explicito: sem ele o navegador pode tratar a roda
+  // como passiva e o preventDefault nao segurar o zoom da pagina.
+  canvas.addEventListener('wheel', e => { e.preventDefault(); S.distTarget = clampDist(S.distTarget * passoRoda(e.deltaY, e.deltaMode, e.ctrlKey)); }, { passive: false }); // multiplicativo: mesma sensacao perto do minimo
   S.ready = true; // a partir daqui comandos externos podem mexer em S.distTarget (antes: window.__cameraDist)
   const keyName = e => e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
-  addEventListener('keydown', e => { S.keys[keyName(e)] = true; if (['arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())) e.preventDefault(); });
+  addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey) return; S.keys[keyName(e)] = true; if (['arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())) e.preventDefault(); });
   addEventListener('keyup', e => S.keys[keyName(e)] = false);
   // Sem isto, trocar de app/aba com tecla ou joystick ativos deixa o estado
   // preso (keyup/pointerup nunca chegam) e a câmera anda sozinha ao voltar.
@@ -4619,16 +4621,23 @@ canvas.addEventListener('pointerup', endCanvasPointer);
 canvas.addEventListener('pointercancel', endCanvasPointer);
 canvas.addEventListener('lostpointercapture', endCanvasPointer); // idempotente: delete falha se já saiu
 addEventListener('keydown', e => {
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  // Atalho do navegador/sistema (Ctrl/Meta/Alt+tecla) nao e comando do
+  // jogo; campo editavel idem. Segurar a tecla nao repete acao de
+  // alternar/vista (H piscava o HUD, T reiniciava a obra sem parar);
+  // ,/. repete de proposito (ajuste continuo de epoca).
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' ||
+      e.target.tagName === 'SELECT' || e.target.isContentEditable)) return;
   if (e.key.toLowerCase() === 'g' && !e.repeat) alternarAvatar();
   else if (e.key === 'Enter' && !e.repeat) interagirAvatar();
-  else if (e.key === '0') irParaVista(7); // 0 = alias da vista geral (tecla 8)
-  else if (e.key >= '1' && e.key <= '8') irParaVista(Number(e.key) - 1);
-  else if (e.key.toLowerCase() === 'm' && !e.repeat) alternarSom(); else if (e.key.toLowerCase() === 'h') document.body.classList.toggle('sem-hud');
+  else if (e.key === '0' && !e.repeat) irParaVista(7); // 0 = alias da vista geral (tecla 8)
+  else if (e.key >= '1' && e.key <= '8' && !e.repeat) irParaVista(Number(e.key) - 1);
+  else if (e.key.toLowerCase() === 'm' && !e.repeat) alternarSom();
+  else if (e.key.toLowerCase() === 'h' && !e.repeat) document.body.classList.toggle('sem-hud');
   else if (e.key.toLowerCase() === 'f' && !e.repeat) alternarFlash();
   else if (e.key.toLowerCase() === 'n' && !e.repeat) { if (e.shiftKey) avancarHora(); else alternarCiclo(); }
   else if (e.key === ',' || e.key === '.') ajustarEpoca(e.key === '.' ? 0.05 : -0.05);
-  else if (e.key.toLowerCase() === 't') {
+  else if (e.key.toLowerCase() === 't' && !e.repeat) {
     S.epoca = 0; S.epocaAnim = true;
     hudMsg.textContent = 'Construindo a vila — fundação, estrutura, cobertura, anexo…';
   }
@@ -4745,4 +4754,11 @@ if (joyEl) {
   bindZoomBtn(upEl, 'joyUp');
   bindZoomBtn(downEl, 'joyDown');
 }
+// Toque longo em controle/canvas nao abre menu de contexto no meio do
+// gesto (segurar subir/joystick no G52); fora dos controles, intacto.
+addEventListener('contextmenu', e => {
+  if (e.target && e.target.closest &&
+      e.target.closest('#canvas,#joystick,#up,#down,#flash,#som,#hora,#avatar,#acao,#sites,#qualidade'))
+    e.preventDefault();
+});
 init().catch(e => showError(e.message || String(e)));
