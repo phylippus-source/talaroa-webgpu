@@ -1808,3 +1808,9 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   taps, bias do auditor), depth aproximando a transformação de cor
   (sem palafita/detalhe). `USAR_SOMBRA=false` reverte. Sem
   verificação visual; aceite ?hora=16.5 na vista 2.
+- **Partículas de perto (C1-6):** poeira de luz/pólen instanciado no
+  recorte (seed estático 256 vec4, wrapping 36×12×36 m ao redor da
+  câmera, deriva SE→NW no vertex shader, zero JS/frame), 64/128/256
+  por nível, alfa ≤0,35 com fade perto da lente, aditivo no
+  barlavento e normal na poeira seca; some à noite. Centro da caixa
+  3 m abaixo da câmera (desvio: não flutuar só na altura do olho).

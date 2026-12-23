@@ -500,9 +500,9 @@ function passoPe(a, entrada, dt) {
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
-  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:40, luz:0.5, terreno:0.7, sombraMapa:0, sombraRaio:0 },
-  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:90, luz:0.8, terreno:0.9, sombraMapa:1024, sombraRaio:140 },
-  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:148, luz:1.0, terreno:1.0, sombraMapa:2048, sombraRaio:220 }
+  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:40, luz:0.5, terreno:0.7, sombraMapa:0, sombraRaio:0, particulas:64 },
+  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:90, luz:0.8, terreno:0.9, sombraMapa:1024, sombraRaio:140, particulas:128 },
+  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:148, luz:1.0, terreno:1.0, sombraMapa:2048, sombraRaio:220, particulas:256 }
 };
 const QORDEM = { baixo:0, medio:1, alto:2 };
 const QKEY = 'talaroa:qualidade:v1';
@@ -3320,7 +3320,7 @@ function initGL(note) {
       let s = 0; for (let k = 0; k < 4; k++) s += proj[k * 4 + r] * view[c * 4 + k];
       out[c * 4 + r] = s;
     }
-    return { mvp: out, camPos: cam.pos };
+    return { mvp: out, camPos: cam.pos, right, up };
   }
   // Recorte 1:1 (frente 3): centro autoral Kuralis 1:1 na celula (0,0).
   // Layout puro em world.js (layoutAutoralRecorte, prefixo por nivel);
@@ -4191,11 +4191,97 @@ function initGL(note) {
     sombraEstado.texel = 1 / tam;
     sombraEstado.taps = QORDEM[S.qualidade] > 1 ? 5 : 1;
   }
+  // Particulas atmosfericas de perto (auditoria Gemini C1-6): poeira
+  // de luz/polen na caixa 36x12x36 m ao redor da camera, seed estatico
+  // de 256 vec4 (4 KB), zero JS/frame — wrapping e deriva no vertex
+  // shader, billboard pela base da camera. Contagens 64/128/256 por
+  // nivel (QUAL.particulas); alfa <=0,35, fade perto da lente, somem
+  // a noite (uSolForca=0). Aditivo no barlavento umido (uTom>0,3),
+  // normal na poeira seca (Suralis/Centralis).
+  const particulasProg = prog(`#version 300 es
+  layout(location=0) in vec4 seed;
+  uniform mat4 mvp; uniform vec3 uCamLocal;
+  uniform vec3 uRight; uniform vec3 uUp; uniform float uTempo;
+  out vec2 vuv; out float vDist;
+  void main(){
+    vec3 box = vec3(36.0, 12.0, 36.0);
+    vec3 centro = vec3(uCamLocal.x, uCamLocal.y - 3.0, uCamLocal.z);
+    vec3 drift = vec3(-0.7, 0.18, -0.7) * uTempo * (0.4 + seed.w)
+      + vec3(sin(uTempo * 0.7 + seed.w * 6.28) * 0.6, 0.0, 0.0);
+    vec3 p = mod(seed.xyz * box + drift - centro + box * 0.5, box)
+      - box * 0.5 + centro;
+    vec2 quad = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1))
+      * 2.0 - 1.0;
+    float raio = mix(0.06, 0.14, seed.w);
+    vec3 pos = p + (uRight * quad.x + uUp * quad.y) * raio;
+    vuv = quad * 0.5 + 0.5;
+    vDist = length(p - uCamLocal);
+    gl_Position = mvp * vec4(pos, 1.0);
+  }`, `#version 300 es
+  precision highp float; in vec2 vuv; in float vDist;
+  uniform float uSolForca; uniform float uTom; uniform float uAlfaPart;
+  out vec4 o;
+  void main(){
+    float a = 0.35 * uAlfaPart * uSolForca * (0.25 + 0.75 * uTom)
+      * smoothstep(0.5, 0.0, length(vuv - 0.5))
+      * smoothstep(1.2, 4.0, vDist);
+    if (a < 0.004) discard;
+    vec3 cor = mix(vec3(0.85, 0.78, 0.62), vec3(1.0, 0.85, 0.55), uTom);
+    o = vec4(cor, a);
+  }`);
+  const particulasU = {
+    mvp: gl.getUniformLocation(particulasProg, 'mvp'),
+    camLocal: gl.getUniformLocation(particulasProg, 'uCamLocal'),
+    right: gl.getUniformLocation(particulasProg, 'uRight'),
+    up: gl.getUniformLocation(particulasProg, 'uUp'),
+    tempo: gl.getUniformLocation(particulasProg, 'uTempo'),
+    solForca: gl.getUniformLocation(particulasProg, 'uSolForca'),
+    tom: gl.getUniformLocation(particulasProg, 'uTom'),
+    alfaPart: gl.getUniformLocation(particulasProg, 'uAlfaPart') };
+  const particulasSeed = (() => {
+    const dados = new Float32Array(256 * 4);
+    let estado = 0x9e3779b9; // mulberry32: seed estavel entre sessoes
+    const rnd = () => {
+      estado = (estado + 0x6d2b79f5) >>> 0;
+      let t = estado;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let i = 0; i < dados.length; i++) dados[i] = rnd();
+    return buffer(dados);
+  })();
+  function desenharParticulasLocal(mvp, camPos, right, up, tinta, alfa,
+      tempo) {
+    if (tinta.solForca <= 0.02) return; // noite: ar limpo, zero custo
+    gl.useProgram(particulasProg);
+    gl.uniformMatrix4fv(particulasU.mvp, false, mvp);
+    gl.uniform3fv(particulasU.camLocal, camPos);
+    gl.uniform3fv(particulasU.right, right);
+    gl.uniform3fv(particulasU.up, up);
+    gl.uniform1f(particulasU.tempo, tempo);
+    gl.uniform1f(particulasU.solForca, tinta.solForca);
+    gl.uniform1f(particulasU.tom, tinta.tom);
+    gl.uniform1f(particulasU.alfaPart, alfa);
+    gl.enable(gl.BLEND);
+    if (tinta.tom > 0.3) gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.bindBuffer(gl.ARRAY_BUFFER, particulasSeed);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 1);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4,
+      QUAL[S.qualidade].particulas);
+    gl.vertexAttribDivisor(0, 0);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+  }
   function desenharRecorte(aspect, gGrade, tinta, tempo, alvoFbo = null) {
     if (!S.recorte) return;
     const alfa = alfaRecorte(S.recorte.t);
     if (alfa <= 0.01 || !recSlots.some(s => s.pronta)) return;
-    const { mvp, camPos } = mvpRecorte(aspect);
+    const { mvp, camPos, right, up } = mvpRecorte(aspect);
     const faixaLocal = faixaNevoaLocalM(S.recorte.distLocalM);
     prepararSombraLocal(tinta, alvoFbo); // Medio/Alto; Baixo: forca=0
     gl.activeTexture(gl.TEXTURE3);
@@ -4238,6 +4324,7 @@ function initGL(note) {
         S.avatar.peRumo, 1, S.avatar.peInclinacao || 0,
         S.avatar.peArfagem || 0, S.avatar.cargaKg, gGrade, tinta, 1);
     }
+    desenharParticulasLocal(mvp, camPos, right, up, tinta, alfa, tempo);
     gl.disable(gl.BLEND);
   }
   // Avatar render: um programa simples de cor por vertice p/ os dois
