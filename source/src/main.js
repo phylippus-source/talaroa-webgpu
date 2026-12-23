@@ -5555,6 +5555,7 @@ function initGL(note) {
     moveCamera(now);
     atualizarSomAdaptativo(now);
     atualizarInstrumentos();
+    if (typeof TalaroaGameHUD !== 'undefined') TalaroaGameHUD.tick(S.centerX, S.centerZ, now);
     const qual = QUAL[S.qualidade]; // 1 lookup/frame, nao ~20
     const dpr = Math.min(devicePixelRatio || 1, qual.dpr);
     const cw = Math.floor(innerWidth * dpr), ch = Math.floor(innerHeight * dpr);
@@ -5753,6 +5754,7 @@ async function init() {
   generateWorld();
   ajustarPortosTerra(); // plataforma em terra antes de desenhar/pousar
   initGL('Talaroa 3D');
+  if (typeof TalaroaGameHUD !== 'undefined') TalaroaGameHUD.mount();
 }
 
 // --- Controles do canvas: arrastar (1 ponteiro) x pinça (>=2 ponteiros) ---
