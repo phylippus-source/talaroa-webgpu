@@ -3519,6 +3519,10 @@ function initGL(note) {
     // Copa em bipiramide de 6 lados (antes octaedro de 4: silhueta de
     // losango de qualquer angulo). Fase gira o anel p/ as duas copas nao
     // alinharem as arestas. +4 tri/copa sobre o octaedro.
+    // Auditoria Gemini C2-1: winding antigo apontava p/ dentro/baixo
+    // (normal invertida: face ao sol na sombra, copa lia cristal).
+    // Corrigido + normal esferica suave inclinada p/ cima (bent
+    // normal ny+0,65) mata a faceta hexagonal de gema.
     const bipiramide = (cx, cy, cz, rx, ry, rz, fase, cor, tipo) => {
       const top=[cx,cy+ry,cz], bot=[cx,cy-ry,cz];
       const anel=[];
@@ -3526,9 +3530,17 @@ function initGL(note) {
         const a = fase + k * Math.PI / 3;
         anel.push([cx+Math.cos(a)*rx, cy, cz+Math.sin(a)*rz]);
       }
+      const faceSuave = pts => {
+        for (const q of pts) {
+          let nx=(q[0]-cx)/rx, ny=(q[1]-cy)/ry+0.65, nz=(q[2]-cz)/rz;
+          const nl=Math.hypot(nx,ny,nz)||1;
+          P.push(q[0],q[1],q[2]); C.push(...cor);
+          N.push(nx/nl,ny/nl,nz/nl); T.push(tipo);
+        }
+      };
       for (let k = 0; k < 6; k++) {
-        face([anel[k], anel[(k+1)%6], top], cor, tipo);
-        face([anel[(k+1)%6], anel[k], bot], cor, tipo);
+        faceSuave([anel[(k+1)%6], anel[k], top]);
+        faceSuave([anel[k], anel[(k+1)%6], bot]);
       }
     };
     const MADEIRA=[0.42,0.30,0.19], MADEIRA_ESC=[0.30,0.21,0.13],
@@ -3669,6 +3681,181 @@ function initGL(note) {
       inst: { i1: buffer(new Float32Array([0, 0, 0, 0])),
         i2: buffer(new Float32Array([1, -1, 1, 0])), n: 1 } };
   })();
+  // Sub-bosque 1:1 (auditoria Gemini C2-1): capim/samambaia/arbusto
+  // em 3 laminas radiais opacas por tufo (6 tri), 1 draw, sem discard
+  // nem BLEND no recorte pleno (Early-Z no Adreno 610). Fora do
+  // ORCAMENTO_RECORTE p/ nao roubar slot de casas/agro. Assentamento
+  // com snap de grade (6/6/8 m): so recalcula ao andar o snap.
+  // Exclusoes espelham recProg (rua/avenida/praca/patios/canal) e
+  // obstaculosRecorte (casa/anexo/silo/galpao/banca).
+  const SUB_BOSQUE_CFG = {
+    baixo: { cap: 480,  passo: 1.90, raio: 26, snap: 6 },
+    medio: { cap: 1200, passo: 1.60, raio: 36, snap: 6 },
+    alto:  { cap: 3200, passo: 1.35, raio: 46, snap: 8 } };
+  const sbCfg = SUB_BOSQUE_CFG[nivelSnapshotRecorte] || SUB_BOSQUE_CFG.baixo;
+  const sbPos = [], sbDados = []; // sbDados = (fracH 0..1, lateral)
+  for (let k = 0; k < 3; k++) {
+    const a = k * Math.PI * 2 / 3 + 0.35;
+    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+    const wB = 0.14, wT = 0.032, rOut = 0.24, h = 0.56;
+    const bL=[px*-wB,0,pz*-wB], bR=[px*wB,0,pz*wB];
+    const tL=[dx*rOut+px*-wT,h,dz*rOut+pz*-wT];
+    const tR=[dx*rOut+px*wT,h,dz*rOut+pz*wT];
+    sbPos.push(...bL,...bR,...tR,...bL,...tR,...tL);
+    sbDados.push(0,-1, 0,1, 1,1, 0,-1, 1,1, 1,-1);
+  }
+  const sbVerts = sbPos.length / 3; // 18 vertices (6 tri/tufo)
+  const sbVbo = buffer(new Float32Array(sbPos));
+  const sbDbo = buffer(new Float32Array(sbDados));
+  const sbI1Data = new Float32Array(sbCfg.cap * 4);
+  const sbI2Data = new Float32Array(sbCfg.cap * 4);
+  const sbI1Buf = buffer(sbI1Data), sbI2Buf = buffer(sbI2Data);
+  let sbAtivos = 0, sbLastX = 1e9, sbLastZ = 1e9;
+  const subBosqueProg = prog(`#version 300 es
+  layout(location=0) in vec3 pos; layout(location=1) in vec2 aDados;
+  layout(location=2) in vec4 inst; layout(location=3) in vec4 inst2;
+  uniform mat4 mvp; uniform float uTempo; uniform float uEpoca;
+  uniform float uVento; uniform float uRaio; uniform vec2 uCentroLocal;
+  out vec3 vcol; out vec3 vnor; out vec3 vpos; out float vh;
+  void main(){
+    float tipo=inst2.y; float hash=inst2.w; // 0 capim 1 samambaia 2 arbusto
+    float distFade=1.0-smoothstep(uRaio*0.68,uRaio,
+      length(inst.xz-uCentroLocal));
+    float ep=mix(0.55,1.0,smoothstep(0.0,0.45,uEpoca)); // varzea ja verde
+    float c=cos(inst.w), sn=sin(inst.w);
+    float escXZ=inst2.x*distFade, escY=inst2.z*distFade*ep;
+    if (tipo>0.5 && tipo<1.5) { escXZ*=1.85; escY*=0.90; }
+    else if (tipo>1.5) { escXZ*=2.55; escY*=1.95; }
+    vec3 q=vec3(pos.x*escXZ, pos.y*escY, pos.z*escXZ);
+    float hW=aDados.x*aDados.x; // vento alisios SE->NW, ponta balanca
+    float fase=dot(inst.xz,vec2(-0.7071,-0.7071))*0.38
+      -uTempo*(1.7+hash*0.5);
+    float raj=sin(fase)+(uVento>0.6?0.40*sin(fase*2.3+1.1):0.0);
+    q.xz+=vec2(-0.7071,-0.7071)*raj*(0.09+0.07*uVento)*hW*escY;
+    vec3 p=vec3(q.x*c+q.z*sn, q.y, -q.x*sn+q.z*c)+inst.xyz;
+    vec3 nl=normalize(vec3(pos.x*1.4,0.95,pos.z*1.4)); // normal hemisferica
+    vnor=vec3(nl.x*c+nl.z*sn, nl.y, -nl.x*sn+nl.z*c);
+    vec3 corBase=tipo<0.5?vec3(0.20,0.38,0.13)
+      :tipo<1.5?vec3(0.14,0.34,0.12):vec3(0.10,0.25,0.09);
+    vec3 corPonta=tipo<0.5?vec3(0.42,0.56,0.19)
+      :tipo<1.5?vec3(0.24,0.48,0.16):vec3(0.19,0.38,0.13);
+    vcol=mix(corBase,corPonta,aDados.x)*(0.86+0.28*hash);
+    vh=aDados.x; vpos=p;
+    gl_Position=mvp*vec4(p,1.0);
+  }`, `#version 300 es
+  precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vpos; in float vh;
+  uniform float uGrade; out vec4 o;
+  ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
+  void main(){
+    vec3 n=normalize(vnor);
+    vec3 vd=normalize(vpos-uCamLocal);
+    // Translucidez falsa contra o sol (efeito Far Cry 4 barato) sobre
+    // a luz hemisferica do C1-3 (desvio: auditor previu diff proprio).
+    float backLit=max(dot(vd,uSolDir),0.0); backLit*=backLit;
+    vec3 col=iluminarHemisferio(vcol,n)
+      +vcol*vec3(0.32,0.38,0.14)*backLit*vh*uSolForca*0.75;
+    col*=mix(0.62,1.08,vh); // AO de contato na raiz
+    o=saidaLocal(col,vpos);
+    if(o.a<0.004) discard;
+    if(uGrade>0.5) o.rgb=grade(o.rgb);
+  }`);
+  const subBosqueU = { ...uniformsLocal(subBosqueProg),
+    tempo: gl.getUniformLocation(subBosqueProg, 'uTempo'),
+    vento: gl.getUniformLocation(subBosqueProg, 'uVento'),
+    raio: gl.getUniformLocation(subBosqueProg, 'uRaio') };
+  const hashSB = (x, z, sal = 0) => {
+    const v = Math.sin(x * 127.1 + z * 311.7 + sal * 74.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  function atualizarSubBosque(cx, cz) {
+    if (Math.hypot(cx - sbLastX, cz - sbLastZ) < sbCfg.snap) return;
+    sbLastX = cx; sbLastZ = cz;
+    const passo = sbCfg.passo, rMax = sbCfg.raio;
+    const i0=Math.floor((cx-rMax)/passo), i1=Math.ceil((cx+rMax)/passo);
+    const j0=Math.floor((cz-rMax)/passo), j1=Math.ceil((cz+rMax)/passo);
+    const modP = (v, m) => ((v % m) + m) % m;
+    // Pre-filtro 1x por snap (desvio: generator por candidato pesava).
+    const obst = [];
+    for (const o of obstaculosRecorte())
+      if (['casa','varanda','galpao','galpaoAnexo','silo',
+           'siloAnexo','banca'].includes(o.tipo) &&
+          Math.abs(o.x-cx) < rMax+o.alcance &&
+          Math.abs(o.z-cz) < rMax+o.alcance) obst.push(o);
+    let k = 0;
+    for (let gz = j0; gz <= j1 && k < sbCfg.cap; gz++)
+    for (let gx = i0; gx <= i1 && k < sbCfg.cap; gx++) {
+      const x=(gx+0.15+hashSB(gx,gz,1)*0.70)*passo;
+      const z=(gz+0.15+hashSB(gx,gz,2)*0.70)*passo;
+      if (Math.hypot(x-cx,z-cz) > rMax) continue;
+      const foraAut=smoothstep(248,312,Math.max(Math.abs(x),Math.abs(z)));
+      const dRuaX=Math.abs(modP(x+32,64)-32), dRuaZ=Math.abs(modP(z+32,64)-32);
+      const ruaMeia=mix(4.0,1.9,foraAut)+(foraAut<0.5?2.1:0.9);
+      if (Math.min(dRuaX,dRuaZ) < ruaMeia) continue; // rua + calcada
+      if (Math.min(Math.abs(x),Math.abs(z)) < 9.4) continue; // avenidas
+      if (Math.hypot(x,z) < 34.5) continue; // praca
+      if ((x>=66&&x<=166&&z>=66&&z<=166)||
+          (x>=-166&&x<=-66&&z>=-134&&z<=-50)) continue; // patios
+      const dCan=Math.min(Math.abs(modP(x+16,32)-16),
+        Math.abs(modP(z+16,32)-16));
+      if (dCan < 1.95) continue; // dentro da agua do canal
+      let ocupado = false;
+      for (const o of obst) {
+        if (Math.abs(x-o.x)>o.alcance || Math.abs(z-o.z)>o.alcance) continue;
+        if (pontoEmObstaculoLocal(x-o.x,z-o.z,o.rot,o.hx,o.hz,o.raio,0.55)) {
+          ocupado = true; break;
+        }
+      }
+      if (ocupado) continue;
+      const hSel=hashSB(gx,gz,3), hEsc=hashSB(gx,gz,4);
+      const margemCanal=dCan>=1.95 && dCan<3.9;
+      const mata=foraAut>0.3 &&
+        hashSB(Math.floor((x+64)/128)+53,Math.floor((z+64)/128)+53,0)>=0.72;
+      const tipo=mata ? (hSel<0.28?2:hSel<0.70?1:0)
+        : margemCanal ? (hSel<0.65?1:0)
+        : (hSel<0.10?2:hSel<0.30?1:0);
+      sbI1Data.set([x, alturaChaoLocalM(x,z,datumRecorteM)-0.04, z,
+        hashSB(gx,gz,5)*6.28318], k*4);
+      sbI2Data.set([0.8+hEsc*0.65, tipo,
+        (margemCanal?1.25:1.0)*(0.75+hEsc*0.75), hSel], k*4);
+      k++;
+    }
+    sbAtivos = k;
+    if (k > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, sbI1Buf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, sbI1Data.subarray(0, k*4));
+      gl.bindBuffer(gl.ARRAY_BUFFER, sbI2Buf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, sbI2Data.subarray(0, k*4));
+    }
+  }
+  function desenharSubBosque(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo) {
+    if (S.recorte.distLocalM > 140) return; // so perto
+    atualizarSubBosque(S.recorte.centroLocal.x, S.recorte.centroLocal.z);
+    if (sbAtivos <= 0) return;
+    gl.useProgram(subBosqueProg);
+    gl.uniformMatrix4fv(subBosqueU.mvp, false, mvp);
+    gl.uniform1f(subBosqueU.grade, gGrade);
+    gl.uniform1f(subBosqueU.alfa, alfa);
+    gl.uniform1f(subBosqueU.veu, S.recorte.veu);
+    gl.uniform3fv(subBosqueU.camLocal, camPos);
+    gl.uniform2f(subBosqueU.nevoaLocal, faixaLocal[0], faixaLocal[1]);
+    gl.uniform2f(subBosqueU.centroLocal,
+      S.recorte.centroLocal.x, S.recorte.centroLocal.z);
+    gl.uniform1f(subBosqueU.epoca, S.epoca);
+    gl.uniform1f(subBosqueU.tempo, tempo);
+    gl.uniform1f(subBosqueU.vento, QUAL[S.qualidade].vento);
+    gl.uniform1f(subBosqueU.raio, sbCfg.raio);
+    setTinta(subBosqueU, tinta);
+    const comps=[3,2,4,4], bufs=[sbVbo,sbDbo,sbI1Buf,sbI2Buf];
+    for (let a = 0; a < 4; a++) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, bufs[a]);
+      gl.enableVertexAttribArray(a);
+      gl.vertexAttribPointer(a, comps[a], gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(a, a >= 2 ? 1 : 0);
+    }
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, sbVerts, sbAtivos);
+    gl.vertexAttribDivisor(2, 0); gl.vertexAttribDivisor(3, 0);
+    gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
+  }
   S.recorteAutoral = { instancias: layoutAutoral.instancias,
     reserva: orcRecorte.instancias,
     tris: Math.round(casaLocalInst.nAutoral * casaPos.length / 9
@@ -4317,6 +4504,7 @@ function initGL(note) {
     }
     desenharBlobsLocal(mvp, tinta, alfa); // Baixo: apos chao, antes casas/arvores
     desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo);
+    desenharSubBosque(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo); // C2-1
     if (S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
       const local = mundoParaLocal(S.centerX, S.centerZ);
       const y = alturaChaoLocalM(local.x, local.z, datumRecorteM);

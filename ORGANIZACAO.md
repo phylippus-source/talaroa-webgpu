@@ -1820,3 +1820,14 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   Alto Dual-Kawase 1/2→1/4→1/8→1/4→1/2 aditivo; composição
   cena+bloom·0,6+vinheta+grade. Baixo intocado. Aceite no PC
   ?qualidade=medio&hora=0 / 16.5, sem anéis nem névoa cinza.
+- **Copa + sub-bosque (C2-1):** winding da bipirâmide estava invertido
+  (normal p/ dentro/baixo, copa lia cristal); corrigido com normal
+  esférica suave (bent ny+0,65). Sub-bosque opaco `subBosqueProg`
+  (capim/samambaia/arbusto, 3 lâminas 6 tri/tufo, 1 draw, caps
+  480/1200/3200, snap 6/6/8 m, exclusões espelhando recProg +
+  obstáculos, vento SE→NW, translucidez contra o sol, AO de raiz),
+  fora da reserva do recorte. Desvios: luz hemisférica do C1-3 no
+  lugar do diff próprio do patch; sem uniforms uLuz/lacuna (não
+  existem no SAIDA_LOCAL); obstáculos pré-filtrados 1× por snap.
+  Aceite vista 2 ?hora=16.5: copa acesa do lado do sol, tufos sem
+  nascer em rua/praça/pátio.
