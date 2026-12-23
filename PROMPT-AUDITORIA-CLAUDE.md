@@ -34,6 +34,42 @@ Tempo completa, fatiamento do main.js, posição fina de Vantapo/Vespera,
 nome final do jogo/repo.
 </mission_summary>
 
+<visual_targets>
+Do Far Cry 4 copiamos SÓ o visual e a atmosfera — nada da mecânica
+dele: sem tiro, stealth, caça, crafting, torres, postos ou habilidades.
+A mecânica de Talaroa é exploração estilo Death Stranding com carga do
+Estado (dirigível na travessia, a pé com fardo no recorte) e já está
+fechada; proposta que importar gameplay de Far Cry está fora da missão.
+Far Cry é referência de luz, névoa, vegetação, água e leitura de cena —
+e é o barlavento (Kuralis e mata úmida), não a ilha inteira: Suralis é
+savana dourada, Talavai é vale temperado claro, Centralis é planalto
+seco de céu duro, a foz NE é mangue de água barrenta, o Kura é rocha e
+neve. Alvo de selva sem tradução pro bioma é erro de cânone.
+
+Alvos explícitos por frente (detalhe com "já existe × falta" na tabela
+do README.md, seção "Alvos visuais do Far Cry 4"):
+- Luz: feixes entre copas, sol dourado baixo, sombra azulada contra luz
+  quente, penumbra de dossel. Já há feixe analítico e tinta dia-noite;
+  falta direção de sombra e penumbra de perto no recorte.
+- Névoa: baixa quente de barlavento, camadas de profundidade serra
+  atrás de serra. Já há névoa tingida e horizonte único; falta camada
+  baixa sobre várzea/rio e profundidade sem lavar a rua.
+- Vegetação de perto: sub-bosque denso em camadas, samambaia/grama
+  instanciada, copa com volume e borda irregular. É o ponto mais
+  frágil hoje: chão liso entre troncos, sem sub-bosque.
+- Materiais: madeira/pedra/palha pintados com veio e desgaste, chão
+  por material. Já há atlas procedural; falta quebrar repetição de
+  tile e oclusão de contato falsa de perto.
+- Água: turquesa raso, fresnel, espuma de margem rendilhada. Já há
+  Gerstner/glitter/fresnel no mapa; falta água dentro do recorte 1:1
+  (canal/margem) sem render target novo no Baixo.
+- Atmosfera: poeira de luz no feixe, pólen/insetos, vapor da mata,
+  pássaros. Já há pássaros/nuvens/pluma; falta partícula de perto.
+- Leitura de cena: silhueta, cor saturada com valor controlado,
+  hierarquia sem seta. Já há paleta de diorama; de perto rua/casa/mata
+  competem no mesmo valor — falta contraste e separação de planos.
+</visual_targets>
+
 <context>
 Repo: phylippus-source/talaroa-webgpu. Branch viva:
 turno-noite-20261222 (base do pacote: be21503 + README de auditoria

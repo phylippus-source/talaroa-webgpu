@@ -140,6 +140,43 @@ Frentes da missão central, em ordem de leitura de cena:
    assada/projetada, oclusão de contato falsa. Cena legível a 26 FPS
    vale mais que cena detalhada ilegível.
 
+### Alvos visuais do Far Cry 4, frente a frente — só visual, nada de mecânica
+
+**Do Far Cry 4 copiamos só o visual e a atmosfera.** Nada de gameplay
+dele: sem tiro, stealth, caça, crafting, torres, postos ou árvore de
+habilidades. A mecânica de Talaroa é outra e já está fechada:
+**exploração estilo Death Stranding com carga do Estado** — dirigível na
+travessia, a pé com fardo no recorte, terreno como antagonista. Far Cry
+entra como referência de luz, névoa, vegetação, água e leitura de cena;
+se uma proposta sua importar mecânica de Far Cry, ela está fora da
+missão, por melhor que seja.
+
+E Far Cry é o **barlavento**, não a ilha inteira: a selva úmida vale pra
+Kuralis e a mata de barlavento. O resto do país tem outra luz e outra
+cor, e achatar tudo em selva apaga o desenho do autor — Suralis é savana
+dourada de sombra de chuva, o vale do Talavai é temperado e claro,
+Centralis é planalto seco de céu duro e sombra curta, a foz NE é
+mangue quente de água barrenta, o Monte Kura é rocha escura e neve.
+Cada alvo abaixo vale onde o bioma manda; onde não manda, proponha o
+equivalente daquele bioma, não a cópia.
+
+| Frente | Copiar do Far Cry 4 (visual) | Já existe no jogo | Falta / quebra hoje |
+|---|---|---|---|
+| **Luz** | Feixes de sol entre copas, sol dourado baixo de manhã/tarde, sombra azulada fria contra luz quente, contraste de dossel (claro em cima, penumbra embaixo) | Feixes analíticos na névoa com foco em Kuralis, céu procedural com disco/halo, tinta dia-noite sincronizada, janelas âmbar no crepúsculo | Feixe some ou achata de perto no recorte; sombra de perto sem direção legível; penumbra de mata não existe — chão da floresta lê chapado |
+| **Névoa** | Névoa baixa quente de barlavento, camadas de profundidade (serra atrás de serra desbotando), umidade visível no ar | Névoa tingida por distância/hora, horizonte único céu/mar, véu do recorte | Camadas de profundidade fracas de perto; névoa do recorte pode lavar a rua; falta a faixa baixa sobre várzea/rio ao amanhecer |
+| **Vegetação de perto** | Sub-bosque denso em camadas (grama, samambaia, arbusto, tronco, copa), copa com volume e borda irregular, palmeira de costa, clareira com luz caindo | Árvores instanciadas com LOD/impostor, bipirâmide no recorte, mata de borda procedural, talhões do Distrito da Fibra | O ponto mais frágil: sem sub-bosque, chão liso entre troncos, copa-losango já reprovada uma vez; falta grama/samambaia instanciada e copa com volume a 2–20 m |
+| **Materiais** | Madeira, pedra e palha pintados com veio e desgaste, telha com variação, chão com detalhe por material (lama, areia molhada, pedra) | Atlas procedural madeira/pedra/palha/telha, terreno por material (rocha por declive, areia, neve), veio Besiege nos objetos | Repetição de tile visível de perto, desgaste/oclusão de contato falsos ausentes, rua/praça do recorte sem textura que leia chão pisado |
+| **Água** | Turquesa raso virando azul fundo, fresnel com céu refletido, espuma de margem rendilhada, brilho do sol na superfície | Gerstner com glitter, fresnel, espuma de costa, turquesa raso por bioma, rio com fluxo animado | Água dentro do recorte 1:1 (canal, margem, poça) não existe — recorte hoje é seco; reflexo de perto sem render target novo no Baixo é o desafio |
+| **Atmosfera** | Poeira de luz e partículas no ar, pássaros, insetos/pólen sobre a mata, vapor subindo da floresta depois da chuva | Pássaros instanciados, nuvens, pluma do Kura, som adaptativo por contexto | Partícula de perto (poeira no feixe, pólen, vapor da várzea) ausente; ar do recorte lê vazio entre câmera e casa |
+| **Leitura de cena** | Silhueta clara contra céu/névoa, cor saturada com valor controlado, hierarquia: o olho sabe onde ir (rua, praça, porto) sem seta | Paleta de diorama saturada, HUD atlas, seta de rumo na bússola, casas por bioma legíveis de longe | De perto a hierarquia some: rua, casa e mata competem no mesmo valor; falta contraste de valor e oclusão de contato pra separar planos |
+
+Regra de leitura da tabela: "já existe" não é "pronto" — é o ponto de
+partida que você mede e melhora com número. "Falta" é onde a imersão
+quebra hoje no olho do autor. Toda solução continua devendo custo nos
+três níveis (Baixo Moto G52, Médio PC modesto, Alto Ryzen/3060 Ti) e
+respeito ao bioma: alvo de selva aplicado em Suralis ou Centralis sem
+tradução é erro de cânone, não capricho visual.
+
 Entrega da missão central: **soluções executáveis pelo enxame Muse a
 partir da sua branch `auditoria-claude`**, cada uma com números (custo por
 nível de qualidade, ver harness abaixo), evidência `arquivo:linha`,
