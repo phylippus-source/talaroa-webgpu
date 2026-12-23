@@ -1863,3 +1863,18 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   `() => minJs` (idem CSS e modo readable) + guarda no build que
   falha se `/*SCRIPT*/` vazar ou se o script final nao parsear.
   Licao: teste verde nao prova index.html; build agora prova parse.
+- **Dirigível em escala moderna (23/12, pedido do autor):** referência
+  de proporção = modelo 3D do Zeppelin NT LZ N07 (CGTrader, unidades
+  reais) + ficha oficial ZLT — dirigível moderno em produção em 2026:
+  75 m, envelope Ø14,2 m (19,5 m é largura total com lemes), altura
+  17,4 m, gôndola 11,6 m, hélice Ø2,7 m, lemes em Y invertido. Malha
+  procedural refeita em metros reais (zero asset externo), envelope
+  esbelto 5,3:1, gôndola colada sob o envelope, carga no gancho sob a
+  popa. Escala fixa de mundo 0,16 (não cresce mais com a distância da
+  câmera): 12 unidades de comprimento, Ø2,3, altura 2,8 — dentro do
+  anel de pouso do porto (deck Ø17 ≈ pátio de 106 m; 1 unidade =
+  6,25 m nesta âncora; casas-símbolo seguem exageradas de propósito).
+  Antes, em Mandlav (dist 110): 16,5 de comprimento × 10,3 de altura
+  × Ø5,0, gôndola-barco de 9,6 — maior que o deck. Física Besiege de
+  corpo único, altitude e pouso intocados; quilha pousa no deck.
+  Sem verificação visual; aceite no G52 em Mandlav pousado e voando.

@@ -4580,8 +4580,9 @@ function initGL(note) {
   ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}
   void main(){
     vec3 n=normalize(vnor);
-    float veio=0.92+0.08*sin(vlocal.x*46.0+vlocal.y*23.0+vlocal.z*31.0);
-    float tabua=0.94+0.06*step(0.5,fract(vlocal.y*7.0+vlocal.x*2.0));
+    vec3 vw=vlocal*uEscala; // mundo: dirigivel em metros, personagem em m
+    float veio=0.92+0.08*sin(vw.x*6.0+vw.y*3.0+vw.z*4.0);
+    float tabua=0.94+0.06*step(0.5,fract(vw.y*2.2+vw.x*0.6));
     vec3 col=iluminarHemisferio(vcol*veio*tabua,n)
       *mix(1.0,contatoAO(vlocal.y*uEscala),uContato);
     o=vec4(col,1.0);
@@ -4629,13 +4630,23 @@ function initGL(note) {
     LATAO_AV = [0.85,0.66,0.35];
   const VIDRO_AV = [0.10,0.23,0.28], OCRE_AV = [0.78,0.52,0.20];
   const malhaDirigivel = malhaAvatar((face, caixa) => {
-    // Conserto 23/12 (leitura no G52: "peixe/baleia verde"): envelope
-    // menor e com faixas EM ANEL (listra longitudinal lia como peixe),
-    // gondola grande e baixa com cabine de vidro, tirantes grossos,
-    // helices laterais e carga no conves traseiro — silhueta Besiege
-    // legivel de cima e de lado. ~408 tri, mesmo 1 draw de sempre.
-    const aneis = [[-1.0,0.02],[-0.84,0.17],[-0.5,0.27],[0,0.30],
-      [0.5,0.27],[0.82,0.19],[1.0,0.03]];
+    // Redesenho 23/12 (autor: "muito fora de escala"): referencia de
+    // proporcao = modelo 3D do Zeppelin NT LZ N07 (CGTrader, unidades
+    // reais) + ficha oficial ZLT — o dirigivel moderno em producao em
+    // 2026: 75 m de comprimento, envelope Ø14,2 m (19,5 m e a largura
+    // total com lemes), altura total 17,4 m, gondola de 11,6 m, helice
+    // Ø2,7 m, lemes em Y invertido. Malha procedural em METROS reais
+    // (nariz +x, centro do envelope na origem, quilha em y=-10,3);
+    // nenhum asset externo entra no jogo. Antes: envelope 2x0,6 com
+    // gondola-barco pendurada ate -0,95 (altura/comprimento 0,63,
+    // contra 0,23 do NT) e escala que crescia com a distancia da
+    // camera — 16,5 km de comprimento na vista de Mandlav (dist 110),
+    // maior que o deck do porto (Ø17). Agora tamanho fixo de mundo
+    // (ver desenharDirigivel): 12 unidades, dentro do anel de pouso.
+    // Envelope esbelto (razao 75/14,2 = 5,3), perfil NT: nariz
+    // rombudo, Ø maximo a frente do meio, cauda longa afilada.
+    const aneis = [[37.5,0.4],[35,3.2],[30,5.4],[22,6.7],[12,7.1],
+      [0,7.0],[-12,6.4],[-22,5.2],[-30,3.6],[-35,1.9],[-37.5,0.5]];
     const SEG = 8;
     for (let r = 0; r < aneis.length - 1; r++)
       for (let k = 0; k < SEG; k++) {
@@ -4645,38 +4656,46 @@ function initGL(note) {
               [x0,Math.cos(a1)*r0,Math.sin(a1)*r0],
               [x1,Math.cos(a1)*r1,Math.sin(a1)*r1],
               [x1,Math.cos(a0)*r1,Math.sin(a0)*r1]],
-          r % 2 ? CREME_AV : VERDE_AV);
+          r === 4 || r === 8 ? VERDE_AV : CREME_AV); // faixa central + cauda
       }
-    // Lemes em cruz creme com ponta verde (cauda de dirigivel, nao peixe).
-    caixa(-0.88,0.16,0, 0.42,0.52,0.05, CREME_AV);
-    caixa(-0.88,0.40,0, 0.42,0.10,0.06, VERDE_AV);
-    caixa(-0.88,0,0, 0.42,0.05,0.72, CREME_AV);
-    caixa(-0.88,0,0.33, 0.42,0.06,0.10, VERDE_AV);
-    caixa(-0.88,0,-0.33, 0.42,0.06,0.10, VERDE_AV);
-    // Gondola-barco: casco largo, quilha escura, borda de latao, proa.
-    caixa(0.02,-0.72,0, 1.16,0.30,0.56, MADEIRA_AV);
-    caixa(0.02,-0.90,0, 0.92,0.10,0.40, ESCURO_AV); // quilha (fundo -0,95)
-    caixa(0.02,-0.55,0, 1.22,0.07,0.62, LATAO_AV); // borda do conves
-    caixa(0.66,-0.72,0, 0.16,0.24,0.40, MADEIRA_AV); // proa em degrau
-    // Cabine na frente: corpo creme, faixa de vidro, teto verde.
-    caixa(0.34,-0.365,0, 0.42,0.30,0.46, CREME_AV);
-    caixa(0.34,-0.32,0, 0.44,0.12,0.48, VIDRO_AV);
-    caixa(0.34,-0.20,0, 0.48,0.05,0.52, VERDE_AV);
-    // Tirantes grossos ligando gondola ao envelope.
-    for (const sx of [-0.45,0.55]) for (const sz of [-0.20,0.20])
-      caixa(sx,-0.42,sz, 0.06,0.34,0.06, ESCURO_AV);
-    // Bracos laterais com helice (pa vertical + cubo de latao).
-    for (const sz of [-0.56,0.56]) {
-      caixa(-0.18,-0.62,sz * 0.72, 0.08,0.06,0.30, ESCURO_AV);
-      caixa(-0.24,-0.62,sz, 0.03,0.52,0.09, MADEIRA_AV);
-      caixa(-0.20,-0.62,sz, 0.10,0.10,0.10, LATAO_AV);
+    // Lemes em Y invertido do NT (largura total 19,5 m: pontas em
+    // z=+-9,75), trapezoides finos com leme verde na borda de fuga.
+    const leme = (pts, cor) => { face(pts, cor); face([...pts].reverse(), cor); };
+    leme([[-36,1.5,0],[-25,2.5,0],[-28,7.6,0],[-34,7.6,0]], CREME_AV); // dorsal
+    leme([[-34,7.6,0],[-28,7.6,0],[-27,5.4,0],[-33,5.2,0]], VERDE_AV);
+    for (const sz of [-1, 1]) {
+      leme([[-36,-1.5,sz*2.2],[-25,-2.5,sz*3.4],
+            [-28,-7.4,sz*9.75],[-34,-7.4,sz*9.75]], CREME_AV); // diagonal
+      leme([[-34,-7.4,sz*9.75],[-28,-7.4,sz*9.75],
+            [-27,-5.2,sz*7.6],[-33,-5.0,sz*7.6]], VERDE_AV);
     }
-    // Carga do Estado no conves traseiro (parte 1: some sem carga):
-    // caixa ocre larga com cintas escuras e tampa — visivel de cima.
-    caixa(-0.34,-0.385,0, 0.52,0.26,0.58, OCRE_AV, 1);
-    caixa(-0.46,-0.385,0, 0.07,0.28,0.60, ESCURO_AV, 1);
-    caixa(-0.22,-0.385,0, 0.07,0.28,0.60, ESCURO_AV, 1);
-    caixa(-0.34,-0.24,0, 0.56,0.05,0.62, MADEIRA_AV, 1);
+    // Gondola do NT: cabine de 11,6 m colada sob o envelope dianteiro
+    // (centro x=+12), faixa de vidro panoramica, carenagem de ligacao.
+    caixa(12,-9.0,0, 11.6,2.6,2.8, CREME_AV); // cabine
+    caixa(13.5,-8.7,0, 8.5,1.0,2.92, VIDRO_AV); // vidro
+    caixa(12,-7.55,0, 9.0,0.55,2.2, VERDE_AV); // carenagem/teto
+    caixa(18.2,-9.1,0, 1.6,2.0,2.2, CREME_AV); // proa da cabine
+    caixa(12,-10.15,0, 9.0,0.35,2.0, ESCURO_AV); // quilha (fundo -10,3)
+    caixa(12,-7.82,0, 11.8,0.18,3.0, LATAO_AV); // friso de latao
+    for (const sx of [8,16]) for (const sz of [-1.0,1.0])
+      caixa(sx,-7.3,sz, 0.35,1.4,0.35, ESCURO_AV); // tirantes curtos
+    // Motores laterais em bracos (NT: helice vetorial Ø2,7 m) +
+    // motor de cauda. Cruz de pas fixa (sem giro: 1 draw, Besiege).
+    for (const sz of [-1, 1]) {
+      caixa(2,-6.2,sz*5.0, 0.5,0.4,4.6, ESCURO_AV); // braco
+      caixa(2,-6.2,sz*7.2, 3.2,1.1,1.1, MADEIRA_AV); // nacela
+      caixa(0.2,-6.2,sz*7.2, 0.18,2.7,0.45, MADEIRA_AV); // pa vertical
+      caixa(0.2,-6.2,sz*7.2, 0.18,0.45,2.7, MADEIRA_AV); // pa horizontal
+      caixa(0.35,-6.2,sz*7.2, 0.5,0.5,0.5, LATAO_AV); // cubo
+    }
+    caixa(-24,-5.8,0, 3.0,1.0,1.0, MADEIRA_AV); // nacela de cauda
+    caixa(-25.8,-5.8,0, 0.18,2.7,0.45, MADEIRA_AV);
+    caixa(-25.8,-5.8,0, 0.18,0.45,2.7, MADEIRA_AV);
+    // Carga do Estado sob a popa da gondola (parte 1: some sem carga),
+    // no gancho de carga do NT — caixa ocre com cintas, visivel de lado.
+    caixa(4.5,-9.4,0, 3.4,1.7,2.4, OCRE_AV, 1);
+    caixa(3.6,-9.4,0, 0.4,1.8,2.5, ESCURO_AV, 1);
+    caixa(5.4,-9.4,0, 0.4,1.8,2.5, ESCURO_AV, 1);
   });
   // Plataformas de pouso dos portos-porta (conserto 23/12): deck
   // octogonal em terra firme com anel de latao, mastro de amarracao
@@ -4760,14 +4779,22 @@ function initGL(note) {
   function desenharDirigivel(mvp, gGrade, tinta, tempo, planos) {
     const a = S.avatar;
     if (S.recorte && S.recorte.t > 0.85) return; // recorte pleno: a pe
-    const escala = clamp(S.dist * 0.075, 2.4, 16);
-    // Conserto 23/12: altMin*ALT_TO_Y = 0,72 Y contra escala-simbolo
-    // ~8 enterrava gondola/carga ~7 Y sob a agua/terra (so o envelope
-    // meio submerso aparecia: "baleia"). O centro sobe escala*0,98 p/
-    // a quilha (local -0,95) pousar no deck da plataforma (+0,9 Y).
-    const y = groundHeight(a.wx, a.wz) + a.altM * ALT_TO_Y + escala * 0.98 +
+    // Escala fixa de mundo (redesenho 23/12): malha em metros reais do
+    // Zeppelin NT (75 m) x 0,16 = 12 unidades de comprimento, Ø2,3,
+    // altura total 2,8 — cabe dentro do anel de pouso do porto
+    // (Ø12,4-14) sobre o deck Ø17, que assim representa um patio de
+    // ~106 m (1 unidade = 6,25 m nesta ancora). Casas-símbolo seguem
+    // exageradas de proposito (vila legivel); o dirigivel nao cresce
+    // mais com a distancia da camera. Antes: clamp(dist*0.075,2.4,16)
+    // dava 16,5 de comprimento e 10,3 de altura em Mandlav (dist 110).
+    const escala = 0.16;
+    // Centro sobe escala*10,3 (quilha local -10,3 m) + 0,18 p/ a
+    // quilha pousar no deck da plataforma (topo gy+0,9, altMin 60 m
+    // x ALT_TO_Y = 0,72). Fisica/altitude intocadas.
+    const y = groundHeight(a.wx, a.wz) + a.altM * ALT_TO_Y +
+      escala * 10.3 + 0.18 +
       Math.sin(tempo * 0.7) * 0.06 * (a.pousado ? 0.3 : 1);
-    if (planos && !esferaVisivel(planos, a.wx, y, a.wz, escala * 1.4)) return;
+    if (planos && !esferaVisivel(planos, a.wx, y, a.wz, escala * 40)) return;
     desenharAvatar(malhaDirigivel, mvp, [a.wx, y, a.wz], a.rumo, escala,
       a.rolagem || 0,
       clamp(a.vAlt * 0.0022, -0.14, 0.14) + (a.arfagemCarga || 0),
