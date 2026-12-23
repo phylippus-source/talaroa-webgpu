@@ -817,3 +817,14 @@ continua existindo) e zinco: parte das coberturas de telha vira chapa
 cinza-azulada por hash, sem atlas novo. Colisão do galpão incluída.
 Risco: relevo de janela/porta é overdraw de fragmento com a câmera
 colada na vila — validar FPS dentro da vila, não na vista geral.
+
+## Casas frente 3: escala e rua (23/12/2026)
+
+Mesh 144 → 168 tri (teto 180). Lote hexagonal plano (anel de pedra,
+raio 6,85) + caminho da porta nascem com a fundação; cerca fecha com o
+anexo e é detalhe (some no Baixo). Sem colisão, sem draw call novo, sem
+quebrar a escala sagrada: quarteirão-símbolo ao redor da casa-símbolo,
+leitura urbana p/ câmera a distância 12. Risco: lote gira/escala com a
+instância, então hexágonos vizinhos não tessellam perfeito — lê como
+quarteirão orgânico, não grade; em encosta o anel plano pode enterrar
+um lado.

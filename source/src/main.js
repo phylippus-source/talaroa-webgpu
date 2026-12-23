@@ -1671,7 +1671,11 @@ function initGL(note) {
     float tipo=floor(inst2.y+0.001);
     vec2 limAnexo = tipo<0.5?vec2(0.35,0.80):tipo<1.5?vec2(0.30,0.30):
       tipo<2.5?vec2(0.60,0.60):tipo<3.5?vec2(0.45,0.55):vec2(0.55,0.55);
-    if (modulo>2.5) { // anexo: varanda (3) ou silo (4), variante por tipo
+    if (modulo>5.5) { // rua: lote/caminho (6) nasce com a fundacao,
+      // cerca (7) fecha com o anexo; sem colisao, e leitura urbana.
+      g = modulo<6.5 ? smoothstep(0.00,0.25,obra) : smoothstep(0.80,1.00,obra);
+      ancora=vec3(0.0,0.0,0.0);
+    } else if (modulo>2.5) { // anexo: varanda (3) ou silo (4), variante por tipo
       float v=fract(hash*13.73+0.37);
       float quer = modulo<3.5 ? step(v,limAnexo.x-0.0001)
         : modulo<4.5 ? step(limAnexo.x,v)*step(v,(tipo<0.5?0.65:limAnexo.y)-0.0001)
@@ -1824,6 +1828,21 @@ function initGL(note) {
   casaFace([[6.2,0,2.2],[6.2,0,-2.2],[6.2,2.2,-2.2],[6.2,2.2,2.2]],'madeira',E,5);
   casaFace([[2.85,2.2,2.45],[6.35,2.2,2.45],[6.35,3.15,0],[2.85,3.15,0]],'palha',E,5);
   casaFace([[6.35,2.2,-2.45],[2.85,2.2,-2.45],[2.85,3.15,0],[6.35,3.15,0]],'palha',E,5);
+  // Escala e rua (frente 3): o que a camera a distancia 12 ve — lote
+  // hexagonal (urbanismo canonico), caminho da porta e cerca. Tudo plano
+  // no mesmo mesh, sem colisao e sem quebrar a escala sagrada: e o
+  // quarteirao-simbolo ao redor da casa-simbolo. Cerca e detalhe.
+  for (let k=0;k<6;k++) {
+    const a0=k*Math.PI/3, a1=(k+1)*Math.PI/3; // segmento k=1 centrado em +z: frente da porta
+    const P=(r,a)=>[Math.cos(a)*r,0.12,Math.sin(a)*r];
+    casaFace([P(6.15,a0),P(6.15,a1),P(6.85,a1),P(6.85,a0)],'pedra',E,6);
+    if (k!==1) { // segmento da frente fica aberto p/ o caminho
+      const Q=(r,a,y)=>[Math.cos(a)*r,y,Math.sin(a)*r];
+      casaFace([Q(6.5,a0,0.12),Q(6.5,a1,0.12),Q(6.5,a1,0.67),Q(6.5,a0,0.67)],
+        'madeira',[0.4,0.42,0.6,0.58],7.5);
+    }
+  }
+  casaFace([[-0.9,0.13,2.7],[0.9,0.13,2.7],[0.9,0.13,6.85],[-0.9,0.13,6.85]],'pedra',E,6);
   // Palafita do tipo 4 (aMod 0,25): 4 postes + laje de deck; nos outros
   // tipos colapsa no shader e a fundacao solida aparece.
   for (const sx of [-1,1]) for (const sz of [-1,1]) {
