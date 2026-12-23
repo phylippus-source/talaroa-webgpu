@@ -47,13 +47,13 @@ talaroa-webgpu/
 │   │   └── main.js     ← 1.404 linhas: todo o resto (ver divisão abaixo)
 │   ├── template.html   ← casca HTML/CSS do HUD e dos controles
 │   ├── build.mjs       ← concatena src/*.js num escopo só, minifica, gera ../index.html
-│   ├── test_world.mjs      ← mundo e cor (25 testes)
-│   ├── test_qualidade.mjs  ← níveis e queda automática (25 testes)
-│   ├── test_besiege.mjs    ← paleta/texturas (7 testes)
-│   ├── test_hud.mjs        ← HUD atlas (10 testes)
-│   ├── test_lod.mjs        ← LOD/impostores (10 testes)
-│   ├── test_vistas.mjs     ← vistas temporárias de foco (11 testes)
-│   ├── test_camera.mjs     ← câmera exploradora (11 testes)
+│   ├── test_world.mjs      ← cânone do relevo/hash e colisão (6 testes)
+│   ├── test_qualidade.mjs  ← níveis, queda automática e persistência (9 testes)
+│   ├── test_besiege.mjs    ← construção modular por época (1 teste)
+│   ├── test_hud.mjs        ← HUD (0 testes: eram só string/forma, podados)
+│   ├── test_lod.mjs        ← LOD/impostores e pluma (2 testes)
+│   ├── test_vistas.mjs     ← vistas temporárias de foco (2 testes)
+│   ├── test_camera.mjs     ← câmera exploradora e colisão (6 testes)
 │   ├── package.json / package-lock.json
 │   └── node_modules/   ← só esbuild (não versionar)
 ├── .gitignore
@@ -69,7 +69,23 @@ preserva esses dois caminhos.
 - **Um arquivo publicado, zero asset externo.** O jogo inteiro é o
   `index.html` gerado (~54 KB); textura, som e mundo nascem de código.
 - **Fonte separada do build.** Edita-se `source/`, o build gera a raiz.
-- **Testes por assunto**, 85 no total, rodando sobre o código real.
+- **Testes por assunto**, 26 no total (poda de 23/12/2026, abaixo),
+  rodando sobre o código real em ~3,4 s.
+
+## Testes: poda e regra (23/12/2026)
+
+A bateria chegou a 108 testes e ~48 s (o `test_world` rodava
+`generateWorld` dentro de `vm.createContext`, ~60× mais lento que no
+contexto principal). Podada para **26 testes de comportamento em ~3,4 s**,
+sem mudar comportamento do jogo:
+
+- **Fica** só lógica que já quebrou ou decide dinheiro: queda de
+  qualidade e persistência, colisão/câmera, LOD, hash/métricas do relevo
+  canônico, construção modular por época.
+- **Sai** teste de enfeite visual, asserção de string em shader/template
+  e teste de forma do código — presença de texto não prova comportamento.
+- **Regra daqui pra frente:** teste novo só entra se um bug real o
+  justificar; a bateria inteira roda em menos de 10 s.
 - **Atlas isolado** em pasta própria, sem misturar com o jogo.
 
 ## O que precisa de intervenção
