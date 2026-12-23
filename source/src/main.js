@@ -2153,6 +2153,38 @@ function initGL(note) {
     // Rua de 64 em 64 (8 m) + avenidas em cruz na ancora (14 m): espelho
     // de mascaraRuaRecorte/RECORTE_GRADE do world.js.
     vec2 dRua=abs(mod(p+32.0,64.0)-32.0);
+    // Centro autoral Kuralis (frente 3): dentro da celula (0,0) o chao
+    // le vila trabalhada — talhoes/canais da fibra na borda, patios
+    // agroindustriais, horta nos quarteiroes. Rua/praca desenham por
+    // cima: o alinhamento atravessa sem costura p/ as vizinhas (F4).
+    if(max(abs(p.x),abs(p.y))<256.0){
+      float bordaTalhao=smoothstep(164.0,176.0,max(abs(p.x),abs(p.y)));
+      if(bordaTalhao>0.01){
+        vec2 talhao=floor((p+256.0)/64.0);
+        float ht=hashR(talhao+7.0);
+        vec3 corTalhao=ht<0.4?vec3(0.30,0.42,0.16)
+          :ht<0.7?vec3(0.48,0.44,0.20):vec3(0.40,0.30,0.18);
+        float fileira=0.5+0.5*sin((ht<0.5?p.x:p.y)*5.2);
+        corTalhao*=0.88+0.24*fileira*max(detalhe,0.35);
+        col=mix(col,corTalhao,bordaTalhao*0.92);
+        vec2 dCanal=abs(mod(p+16.0,32.0)-16.0);
+        float canal=1.0-smoothstep(1.0,1.7,min(dCanal.x,dCanal.y));
+        float margem=(1.0-smoothstep(1.7,2.6,min(dCanal.x,dCanal.y)))-canal;
+        col=mix(col,vec3(0.55,0.48,0.34),margem*bordaTalhao*0.8);
+        col=mix(col,vec3(0.10,0.30,0.32),canal*bordaTalhao*0.95);
+      }
+      float patio=max(
+        step(68.0,p.x)*step(p.x,164.0)*step(68.0,p.y)*step(p.y,164.0),
+        step(-164.0,p.x)*step(p.x,-68.0)*step(-132.0,p.y)*step(p.y,-52.0));
+      col=mix(col,vec3(0.58,0.50,0.38)*(0.92+0.16*hashR(floor(p*0.5))),patio*0.85);
+      vec2 blocoH=floor((p+32.0)/64.0);
+      float horta=step(0.58,hashR(blocoH+31.0))*(1.0-bordaTalhao)
+        *smoothstep(36.0,48.0,length(p))*(1.0-smoothstep(160.0,176.0,length(p)))
+        *smoothstep(8.0,11.0,min(dRua.x,dRua.y));
+      float fileiraH=0.5+0.5*sin(p.x*4.4+hashR(blocoH)*6.28);
+      col=mix(col,vec3(0.24,0.40,0.15)*(0.85+0.3*fileiraH),
+        horta*0.45*max(detalhe,0.35));
+    }
     float rua=max(1.0-smoothstep(4.0,4.7,dRua.x),1.0-smoothstep(4.0,4.7,dRua.y));
     float avenida=max(1.0-smoothstep(7.0,7.8,abs(p.x)),1.0-smoothstep(7.0,7.8,abs(p.y)));
     rua=max(rua,avenida);
@@ -2170,10 +2202,19 @@ function initGL(note) {
     float rPraca=length(p);
     col=mix(col,vec3(0.66,0.62,0.52),(1.0-smoothstep(30.0,34.0,rPraca))*0.80);
     col*=1.0-0.18*(1.0-smoothstep(0.4,1.2,abs(rPraca-32.0)));
+    // Praca autoral (frente 3): tanque de irrigacao no centro (mastro
+    // no meio), anel de pedra e caminhos diagonais p/ as bancas.
+    float raioDiag=1.0-smoothstep(1.2,2.2,abs(abs(p.x)-abs(p.y)));
+    col=mix(col,vec3(0.72,0.66,0.54),
+      raioDiag*(1.0-smoothstep(28.0,32.0,rPraca))*0.5);
+    col*=1.0-0.15*(1.0-smoothstep(0.3,0.9,abs(rPraca-18.0)));
+    col=mix(col,vec3(0.12,0.34,0.36),(1.0-smoothstep(5.4,6.4,rPraca))*0.9);
     // Borda da celula (512 m): linha teal discreta = streaming legivel.
     vec2 dCel=abs(mod(p+256.0,512.0)-256.0);
     float borda=1.0-smoothstep(0.35,1.0,min(dCel.x,dCel.y));
-    col=mix(col,vec3(0.10,0.52,0.44),borda*0.45*(1.0-smoothstep(420.0,760.0,distCam)));
+    col=mix(col,vec3(0.10,0.52,0.44),borda*mix(0.45,0.15,
+      1.0-smoothstep(0.0,6.0,abs(max(abs(p.x),abs(p.y))-256.0)))
+      *(1.0-smoothstep(420.0,760.0,distCam)));
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.92;
@@ -2231,10 +2272,371 @@ function initGL(note) {
     }
     return { mvp: out, camPos: cam.pos };
   }
+  // Recorte 1:1 (frente 3): centro autoral Kuralis 1:1 na celula (0,0).
+  // Layout puro em world.js (layoutAutoralRecorte, prefixo por nivel);
+  // aqui so assentamento em alturaChaoLocalM + render. Casas reusam o
+  // MESMO mesh/atlas do kit modular (tipo 0 Kuralis, casa ~7-9 m) com
+  // epoca/Escala do Tempo valendo igual (uEpoca, detalhe colapsa no
+  // Baixo via uQual); props instanciados por tipo (arvore/agro/mobilia)
+  // crescem com a obra; cercas fundidas numa malha estatica. Consumo da
+  // reserva da frente 2: Baixo 94/160 instancias (sobram 66 p/ a F4),
+  // tris contados em S.recorteAutoral. Nevoa/alfa iguais aos do chao
+  // (metros, crossfade, fade radial 640-780) p/ nascer junto no veu.
+  const GLSL_SAIDA_LOCAL = `
+  uniform float uAlfa; uniform float uVeu; uniform vec3 uCamLocal;
+  uniform vec2 uNevoaLocal; uniform vec2 uCentroLocal;
+  vec4 saidaLocal(vec3 col, vec3 vpos){
+    float distCam=length(vpos-uCamLocal);
+    vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
+    float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.92;
+    f=mix(f,0.92,uVeu*0.45);
+    col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f);
+    float alfa=uAlfa*(1.0-smoothstep(640.0,780.0,length(vpos.xz-uCentroLocal)));
+    return vec4(col,alfa);
+  }`;
+  const casaLocalProg = prog(`#version 300 es
+  layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec3 nor;
+  layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2; layout(location=5) in float aMod;
+  uniform mat4 mvp; uniform float uEpoca; uniform float uQual;
+  out vec2 vuv; out vec3 vnor; out vec3 vpos; out vec3 vtom; out float vnovo;
+  void main(){
+    float c=cos(inst.w), sn=sin(inst.w);
+    float hash=inst2.w;
+    float obra=clamp((uEpoca-hash*0.55)/0.45,0.0,1.0); // progressoCasa
+    float modulo=floor(aMod+0.001);
+    float detalhe=step(0.4,fract(aMod))*step(uQual,0.5); // colapsa no Baixo
+    float g; vec3 ancora;
+    if (modulo<0.5)      { g=smoothstep(0.00,0.25,obra); ancora=vec3(0.0,0.0,0.0); }
+    else if (modulo<1.5) { g=smoothstep(0.22,0.58,obra); ancora=vec3(0.0,0.7,0.0); }
+    else if (modulo<2.5) { g=smoothstep(0.55,0.82,obra); ancora=vec3(0.0,2.7,0.0); }
+    else if (modulo>5.5) { // lote/caminho (6) com a fundacao, cerca (7) no fim
+      g = modulo<6.5 ? smoothstep(0.00,0.25,obra) : smoothstep(0.80,1.00,obra);
+      ancora=vec3(0.0,0.0,0.0);
+    } else { // anexo Kuralis: varanda (3), silo (4) ou galpao (5) por hash
+      float v=fract(hash*13.73+0.37);
+      float quer = modulo<3.5 ? step(v,0.3499)
+        : modulo<4.5 ? step(0.35,v)*step(v,0.6499)
+        : step(0.65,v)*step(v,0.7999);
+      g=smoothstep(0.80,1.00,obra)*quer;
+      ancora=vec3(modulo<3.5?3.4:modulo<4.5?4.35:4.6,0.0,0.0);
+    }
+    g*=1.0-detalhe;
+    // Escala do Tempo: toda casa comeca palafita e assenta no chao.
+    float palafita=step(uEpoca,0.22+hash*0.20);
+    if (modulo<0.5) g*= fract(aMod)>0.1 ? palafita : 1.0-palafita;
+    vec3 q=ancora+(pos-ancora)*g;
+    float morphZ=mix(1.0,2.29,palafita); // fundacao vira palafita alta
+    float yF=0.7*morphZ, yP=yF+2.0;
+    q.y = q.y<0.7 ? q.y*morphZ : q.y<2.7 ? yF+(q.y-0.7) : yP+(q.y-2.7);
+    vec3 p=q*inst2.x;
+    p=vec3(p.x*c+p.z*sn, p.y, -p.x*sn+p.z*c)+inst.xyz;
+    vnor=vec3(nor.x*c+nor.z*sn, nor.y, -nor.x*sn+nor.z*c);
+    vuv=uv;
+    float telha=step(0.25,fract(inst2.y));
+    if(uEpoca<0.30) telha=0.0;
+    if(uEpoca>0.60&&fract(hash*3.71+0.07)>0.40) telha=1.0;
+    if(uv.y<0.5) vuv.x+=telha*0.5; // palha -> telha
+    if(uEpoca>0.60&&modulo>0.5&&modulo<1.5&&uv.y>=0.5&&uv.x<0.5
+       &&fract(hash*5.13+0.29)>0.45) vuv.x+=0.5; // parede vira alvenaria
+    vec3 tint=vec3(1.05,0.98,0.88);
+    if((modulo>1.5&&modulo<2.5||modulo>2.5&&modulo<3.5)&&telha>0.5
+       &&fract(hash*7.31+0.13)>0.72) tint*=vec3(0.72,0.80,0.92); // zinco
+    if(uEpoca<0.30) tint*=vec3(0.92,0.85,0.75);
+    if(uEpoca>0.85&&fract(hash*9.17+0.41)>0.55) tint*=vec3(0.95,1.02,1.08);
+    vtom=tint*inst2.z; vpos=p;
+    vnovo=(1.0-smoothstep(0.97,1.0,obra))*step(0.5,aMod);
+    gl_Position=mvp*vec4(p,1.0);
+  }`, `#version 300 es
+  precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in vec3 vtom; in float vnovo;
+  uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
+  ${GLSL_HORIZONTE}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
+  void main(){
+    float diff=max(0.0,dot(normalize(vnor),normalize(vec3(-0.45,0.8,-0.35))));
+    vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
+    o=saidaLocal(col,vpos);
+    if(o.a<0.004) discard;
+    if(uGrade>0.5) o.rgb=grade(o.rgb);
+  }`);
+  const propProg = prog(`#version 300 es
+  layout(location=0) in vec3 pos; layout(location=1) in vec3 col; layout(location=2) in vec3 nor;
+  layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2; layout(location=5) in float aTipo;
+  uniform mat4 mvp; uniform float uEpoca; uniform float uTempo;
+  out vec3 vcol; out vec3 vnor; out vec3 vpos;
+  void main(){
+    float c=cos(inst.w), sn=sin(inst.w);
+    float tipo=inst2.y, hash=inst2.w;
+    float obra=clamp((uEpoca-hash*0.55)/0.45,0.0,1.0);
+    // Crescimento com a epoca: arvore engrossa, agro sobe tarde,
+    // mobilia entra no meio da obra; cerca fundida (tipo -1) sempre.
+    float g = tipo<-0.5 ? 1.0
+      : tipo<0.5 ? mix(0.30,1.0,smoothstep(0.10,0.95,obra))
+      : tipo<2.5 ? smoothstep(0.72,1.0,obra)
+      : smoothstep(0.45,0.85,obra);
+    if (aTipo>=0.0 && abs(aTipo-tipo)>0.5) g=0.0; // sub-geometria alheia
+    float xz = tipo>-0.5 && tipo<0.5 ? mix(0.45,1.0,g) : step(0.001,g);
+    vec3 q=vec3(pos.x*xz, pos.y*g, pos.z*xz)*inst2.x;
+    if (tipo>-0.5 && tipo<0.5 && pos.y>2.0) // copa balanca nos alisios
+      q.xz+=vec2(-0.7071,-0.7071)*sin(uTempo*0.9+hash*6.283)*0.07*(pos.y/7.0)*inst2.x;
+    vec3 p=vec3(q.x*c+q.z*sn, q.y, -q.x*sn+q.z*c)+inst.xyz;
+    vnor=vec3(nor.x*c+nor.z*sn, nor.y, -nor.x*sn+nor.z*c);
+    vcol=col*inst2.z;
+    if (tipo>-0.5 && tipo<0.5 && pos.y>2.0) // copa varia por arvore
+      vcol=mix(vcol, vcol*vec3(1.18,1.04,0.55), fract(hash*7.7)*0.7);
+    vpos=p;
+    gl_Position=mvp*vec4(p,1.0);
+  }`, `#version 300 es
+  precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vpos;
+  uniform float uGrade; out vec4 o;
+  ${GLSL_HORIZONTE}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
+  void main(){
+    float diff=max(0.0,dot(normalize(vnor),normalize(vec3(-0.45,0.8,-0.35))));
+    o=saidaLocal(vcol*(0.48+0.64*diff),vpos);
+    if(o.a<0.004) discard;
+    if(uGrade>0.5) o.rgb=grade(o.rgb);
+  }`);
+  const uniformsLocal = p => ({ mvp: gl.getUniformLocation(p, 'mvp'),
+    grade: gl.getUniformLocation(p, 'uGrade'),
+    alfa: gl.getUniformLocation(p, 'uAlfa'),
+    veu: gl.getUniformLocation(p, 'uVeu'),
+    camLocal: gl.getUniformLocation(p, 'uCamLocal'),
+    nevoaLocal: gl.getUniformLocation(p, 'uNevoaLocal'),
+    centroLocal: gl.getUniformLocation(p, 'uCentroLocal'),
+    solDir: gl.getUniformLocation(p, 'uSolDir'),
+    tom: gl.getUniformLocation(p, 'uTom'),
+    epoca: gl.getUniformLocation(p, 'uEpoca') });
+  const casaLocalU = { ...uniformsLocal(casaLocalProg),
+    atlas: gl.getUniformLocation(casaLocalProg, 'uAtlas'),
+    qual: gl.getUniformLocation(casaLocalProg, 'uQual') };
+  const propU = { ...uniformsLocal(propProg),
+    tempo: gl.getUniformLocation(propProg, 'uTempo') };
+  // Geometria de prop por tipo (cor no vertice, normal por face):
+  // malhas separadas p/ nao pagar vertice de tipo alheio alem do teto.
+  function malhaProp(tipos) {
+    const P = [], C = [], N = [], T = [];
+    const face = (pts, cor, tipo) => {
+      const [a, b, c2] = pts;
+      const u = [b[0]-a[0], b[1]-a[1], b[2]-a[2]];
+      const v = [c2[0]-a[0], c2[1]-a[1], c2[2]-a[2]];
+      let n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+      const nl = Math.hypot(...n) || 1; n = n.map(x => x / nl);
+      for (const i of (pts.length === 4 ? [0,1,2,0,2,3] : [0,1,2])) {
+        P.push(...pts[i]); C.push(...cor); N.push(...n); T.push(tipo);
+      }
+    };
+    const caixa = (cx, cy, cz, sx, sy, sz, cor, tipo) => {
+      const x0=cx-sx/2, x1=cx+sx/2, y0=cy-sy/2, y1=cy+sy/2, z0=cz-sz/2, z1=cz+sz/2;
+      face([[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]], cor, tipo);
+      face([[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]], cor, tipo);
+      face([[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1]], cor, tipo);
+      face([[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]], cor, tipo);
+      face([[x0,y1,z0],[x0,y1,z1],[x1,y1,z1],[x1,y1,z0]], cor, tipo);
+    };
+    const prisma = (cx, cz, r0, r1, y0, y1, n, cor, tipo) => {
+      for (let k = 0; k < n; k++) {
+        const a0 = k * Math.PI * 2 / n + Math.PI / n;
+        const a1 = (k + 1) * Math.PI * 2 / n + Math.PI / n;
+        face([[cx+Math.cos(a1)*r0,y0,cz+Math.sin(a1)*r0],
+              [cx+Math.cos(a0)*r0,y0,cz+Math.sin(a0)*r0],
+              [cx+Math.cos(a0)*r1,y1,cz+Math.sin(a0)*r1],
+              [cx+Math.cos(a1)*r1,y1,cz+Math.sin(a1)*r1]], cor, tipo);
+      }
+    };
+    const cone = (cx, cz, r, y0, y1, n, cor, tipo) => {
+      for (let k = 0; k < n; k++) {
+        const a0 = k * Math.PI * 2 / n + Math.PI / n;
+        const a1 = (k + 1) * Math.PI * 2 / n + Math.PI / n;
+        face([[cx+Math.cos(a1)*r,y0,cz+Math.sin(a1)*r],
+              [cx+Math.cos(a0)*r,y0,cz+Math.sin(a0)*r],
+              [cx,y1,cz]], cor, tipo);
+      }
+    };
+    const octa = (cx, cy, cz, rx, ry, rz, cor, tipo) => {
+      const top=[cx,cy+ry,cz], bot=[cx,cy-ry,cz];
+      const anel=[[cx+rx,cy,cz],[cx,cy,cz+rz],[cx-rx,cy,cz],[cx,cy,cz-rz]];
+      for (let k = 0; k < 4; k++) {
+        face([anel[k], anel[(k+1)%4], top], cor, tipo);
+        face([anel[(k+1)%4], anel[k], bot], cor, tipo);
+      }
+    };
+    const MADEIRA=[0.42,0.30,0.19], MADEIRA_ESC=[0.30,0.21,0.13],
+      PEDRA=[0.56,0.52,0.45], ZINCO=[0.62,0.68,0.72], ESCURO=[0.16,0.13,0.10];
+    for (const tipo of tipos) {
+      if (tipo === 0) { // arvore de varzea: tronco + copa dupla
+        prisma(0, 0, 0.34, 0.20, 0, 2.8, 5, MADEIRA_ESC, 0);
+        octa(0, 5.4, 0, 2.7, 2.3, 2.7, [0.20,0.38,0.14], 0);
+        octa(1.3, 6.6, 0.7, 1.7, 1.5, 1.7, [0.27,0.46,0.16], 0);
+      } else if (tipo === 1) { // silo grande da fibra
+        prisma(0, 0, 3.4, 3.4, 0, 13, 8, [0.68,0.62,0.52], 1);
+        cone(0, 0, 3.95, 13, 16.2, 8, ZINCO, 1);
+        caixa(0, 2.2, 3.45, 2.2, 4.4, 0.3, ESCURO, 1);
+      } else if (tipo === 2) { // galpao agroindustrial 26x13 m
+        caixa(0, 3, 0, 26, 6, 13, MADEIRA, 2);
+        face([[-13.6,6,7.2],[13.6,6,7.2],[13.6,9.2,0],[-13.6,9.2,0]], ZINCO, 2);
+        face([[13.6,6,-7.2],[-13.6,6,-7.2],[-13.6,9.2,0],[13.6,9.2,0]], ZINCO, 2);
+        face([[13,6,6.5],[13,6,-6.5],[13,9.2,0]], MADEIRA_ESC, 2);
+        face([[-13,6,-6.5],[-13,6,6.5],[-13,9.2,0]], MADEIRA_ESC, 2);
+        face([[-4,0,6.56],[4,0,6.56],[4,4.6,6.56],[-4,4.6,6.56]], ESCURO, 2);
+      } else if (tipo === 3) { // poste da avenida
+        prisma(0, 0, 0.14, 0.11, 0, 5.4, 4, ESCURO, 3);
+        caixa(0, 5.5, 0.55, 0.5, 0.22, 1.3, ESCURO, 3);
+        caixa(0, 5.32, 1.05, 0.42, 0.18, 0.6, [0.85,0.82,0.70], 3);
+      } else if (tipo === 4) { // banco da praca
+        caixa(0, 0.48, 0, 2.2, 0.14, 0.65, MADEIRA, 4);
+        caixa(-0.85, 0.22, 0, 0.16, 0.44, 0.55, PEDRA, 4);
+        caixa(0.85, 0.22, 0, 0.16, 0.44, 0.55, PEDRA, 4);
+        caixa(0, 0.85, -0.34, 2.2, 0.5, 0.1, MADEIRA, 4);
+      } else if (tipo === 5) { // banca da praca
+        caixa(0, 0.55, 0, 2.6, 1.1, 1.4, MADEIRA, 5);
+        for (const sx of [-1,1]) for (const sz of [-1,1])
+          prisma(sx*1.35, sz*0.85, 0.07, 0.07, 0, 2.45, 4, MADEIRA_ESC, 5);
+        caixa(0, 2.52, 0, 3.3, 0.12, 2.3, [0.16,0.42,0.24], 5);
+      } else if (tipo === 6) { // fardos de fibra empilhados
+        caixa(0, 0.65, 0, 1.7, 1.3, 1.3, [0.72,0.60,0.34], 6);
+        caixa(0.25, 1.75, 0.1, 1.3, 0.95, 1.05, [0.80,0.68,0.40], 6);
+      } else if (tipo === 7) { // mastro do tanque da praca
+        prisma(0, 0, 0.16, 0.10, 0, 9, 5, MADEIRA_ESC, 7);
+        caixa(0, 0.35, 0, 1.6, 0.7, 1.6, PEDRA, 7);
+        face([[0.1,8.9,0],[2.4,8.55,0],[2.4,7.9,0],[0.1,7.75,0]],
+          [0.14,0.50,0.22], 7);
+      }
+    }
+    return { bufs: [buffer(new Float32Array(P)), buffer(new Float32Array(C)),
+        buffer(new Float32Array(N)), buffer(new Float32Array(T))],
+      comps: [3, 3, 3, 1], tris: P.length / 9, verts: P.length / 3 };
+  }
+  const layoutAutoral = layoutAutoralRecorte(S.qualidade);
+  const alturaAutoral = (x, z, afunda) =>
+    alturaChaoLocalM(x, z, datumRecorteM) - afunda;
+  const instanciasProp = (lista, afunda) => {
+    const i1 = [], i2 = [];
+    for (const p of lista) {
+      i1.push(p.x, alturaAutoral(p.x, p.z, afunda), p.z, p.rot);
+      i2.push(p.escala, p.tipo, p.tom, p.hash);
+    }
+    return { i1: buffer(new Float32Array(i1)),
+      i2: buffer(new Float32Array(i2)), n: lista.length };
+  };
+  // Casas: hash escolhido p/ realizar o anexo autoral da zona
+  // (varianteAnexo e a mesma conta do shader), estagio variado.
+  const casaLocalInst = (() => {
+    const i1 = [], i2 = [];
+    for (const c of layoutAutoral.casas) {
+      let hash = Math.floor(c.hash * 256) / 256;
+      for (let k = 0; k < 256; k++) {
+        const cand = ((Math.floor(c.hash * 256) + k) % 256) / 256;
+        if (varianteAnexo(cand, 0) === c.anexo) { hash = cand; break; }
+      }
+      i1.push(c.x, alturaAutoral(c.x, c.z, 0.12), c.z, c.rot);
+      i2.push(c.escala, c.telha ? 0.5 : 0, c.tom, hash);
+    }
+    return { i1: buffer(new Float32Array(i1)),
+      i2: buffer(new Float32Array(i2)), n: layoutAutoral.casas.length };
+  })();
+  const malhaArvore = malhaProp([0]), malhaAgro = malhaProp([1, 2]);
+  const malhaMobA = malhaProp([3, 4, 7]), malhaMobB = malhaProp([5, 6]);
+  const instArvore = instanciasProp(layoutAutoral.arvores, 0.10);
+  const instAgro = instanciasProp(layoutAutoral.agro, 0.15);
+  const instMobA = instanciasProp(
+    layoutAutoral.mobilia.filter(p => [3, 4, 7].includes(p.tipo)), 0.03);
+  const instMobB = instanciasProp(
+    layoutAutoral.mobilia.filter(p => [5, 6].includes(p.tipo)), 0.03);
+  // Cercas fundidas: trilhos seguindo o chao nas pontas + mourao
+  // cruzado por segmento; anel da praca e mureta de pedra.
+  const malhaCercas = (() => {
+    const P = [], C = [], N = [], T = [];
+    const quad = (pts, cor, n) => {
+      for (const i of [0,1,2,0,2,3]) {
+        P.push(...pts[i]); C.push(...cor); N.push(...n); T.push(-1);
+      }
+    };
+    for (const s of layoutAutoral.cercas) {
+      const y1 = alturaAutoral(s.x1, s.z1, 0.02);
+      const y2 = alturaAutoral(s.x2, s.z2, 0.02);
+      const dx = s.x2 - s.x1, dz = s.z2 - s.z1;
+      const len = Math.hypot(dx, dz) || 1;
+      const n = [-dz / len, 0, dx / len];
+      if (s.tipo === 1) { // mureta da praca
+        quad([[s.x1,y1,s.z1],[s.x2,y2,s.z2],[s.x2,y2+0.55,s.z2],
+              [s.x1,y1+0.55,s.z1]], [0.56,0.52,0.45], n);
+        const ox = n[0] * 0.18, oz = n[2] * 0.18;
+        quad([[s.x1-ox,y1+0.55,s.z1-oz],[s.x2-ox,y2+0.55,s.z2-oz],
+              [s.x2+ox,y2+0.55,s.z2+oz],[s.x1+ox,y1+0.55,s.z1+oz]],
+          [0.62,0.58,0.50], [0, 1, 0]);
+      } else {
+        for (const [h0, h1] of [[0.42, 0.56], [0.76, 0.90]])
+          quad([[s.x1,y1+h0,s.z1],[s.x2,y2+h0,s.z2],[s.x2,y2+h1,s.z2],
+                [s.x1,y1+h1,s.z1]], [0.38,0.27,0.17], n);
+        const px = s.x1, pz = s.z1, py = y1;
+        quad([[px-0.09,py,pz],[px+0.09,py,pz],[px+0.09,py+1.0,pz],
+              [px-0.09,py+1.0,pz]], [0.30,0.21,0.13], [0, 0, 1]);
+        quad([[px,py,pz-0.09],[px,py,pz+0.09],[px,py+1.0,pz+0.09],
+              [px,py+1.0,pz-0.09]], [0.30,0.21,0.13], [1, 0, 0]);
+      }
+    }
+    return { bufs: [buffer(new Float32Array(P)), buffer(new Float32Array(C)),
+        buffer(new Float32Array(N)), buffer(new Float32Array(T))],
+      comps: [3, 3, 3, 1], tris: P.length / 9, verts: P.length / 3,
+      inst: { i1: buffer(new Float32Array([0, 0, 0, 0])),
+        i2: buffer(new Float32Array([1, -1, 1, 0])), n: 1 } };
+  })();
+  S.recorteAutoral = { instancias: layoutAutoral.instancias,
+    reserva: orcRecorte.instancias,
+    tris: Math.round(casaLocalInst.n * casaPos.length / 9
+      + instArvore.n * malhaArvore.tris + instAgro.n * malhaAgro.tris
+      + instMobA.n * malhaMobA.tris + instMobB.n * malhaMobB.tris
+      + malhaCercas.tris) };
+  function ligarMalhaLocal(malha, inst) {
+    const bufs = [malha.bufs[0], malha.bufs[1], malha.bufs[2],
+      inst.i1, inst.i2, malha.bufs[3]];
+    const comps = [malha.comps[0], malha.comps[1], malha.comps[2], 4, 4,
+      malha.comps[3]];
+    for (let a = 0; a < 6; a++) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, bufs[a]);
+      gl.enableVertexAttribArray(a);
+      gl.vertexAttribPointer(a, comps[a], gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(a, a === 3 || a === 4 ? 1 : 0);
+    }
+  }
+  function desenharAutoral(mvp, camPos, faixaLocal, alfa, gGrade, tom, tempo) {
+    if (Math.hypot(S.recorte.centroLocal.x, S.recorte.centroLocal.z) > 1000)
+      return; // longe da ancora: conteudo fora do fade radial
+    const comum = (progLocal, U) => {
+      gl.useProgram(progLocal);
+      gl.uniformMatrix4fv(U.mvp, false, mvp);
+      gl.uniform1f(U.grade, gGrade); gl.uniform1f(U.alfa, alfa);
+      gl.uniform1f(U.veu, S.recorte.veu);
+      gl.uniform3fv(U.camLocal, camPos);
+      gl.uniform2f(U.nevoaLocal, faixaLocal[0], faixaLocal[1]);
+      gl.uniform2f(U.centroLocal, S.recorte.centroLocal.x,
+        S.recorte.centroLocal.z);
+      gl.uniform3fv(U.solDir, SOL_DIR); gl.uniform1f(U.tom, tom);
+      gl.uniform1f(U.epoca, S.epoca);
+    };
+    comum(propProg, propU);
+    gl.uniform1f(propU.tempo, tempo);
+    for (const [malha, inst] of [[malhaCercas, malhaCercas.inst],
+        [malhaArvore, instArvore], [malhaAgro, instAgro],
+        [malhaMobA, instMobA], [malhaMobB, instMobB]]) {
+      if (!inst.n) continue;
+      ligarMalhaLocal(malha, inst);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, malha.verts, inst.n);
+    }
+    comum(casaLocalProg, casaLocalU);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+    gl.uniform1i(casaLocalU.atlas, 2);
+    gl.uniform1f(casaLocalU.qual, QORDEM[S.qualidade]);
+    ligarMalhaLocal({ bufs: [casaVbo, casaUvbo, casaNbo, casaModbo],
+      comps: [3, 2, 3, 1], verts: casaPos.length / 3 }, casaLocalInst);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, casaPos.length / 3,
+      casaLocalInst.n);
+    gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4);
+    gl.disableVertexAttribArray(5);
+    gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
+  }
   // Desenha as celulas prontas por cima do mapa (crossfade por alfa).
   // Depth limpo antes: o depth do mapa e em km, nao comparavel com o
   // local em metros; dentro do recorte quem ordena e o depth local.
-  function desenharRecorte(aspect, gGrade, tom) {
+  function desenharRecorte(aspect, gGrade, tom, tempo) {
     if (!S.recorte) return;
     const alfa = alfaRecorte(S.recorte.t);
     if (alfa <= 0.01 || !recSlots.some(s => s.pronta)) return;
@@ -2264,6 +2666,7 @@ function initGL(note) {
       gl.drawElements(gl.TRIANGLES, recTrisCelula * 3, gl.UNSIGNED_INT,
         s * recTrisCelula * 3 * 4);
     }
+    desenharAutoral(mvp, camPos, faixaLocal, alfa, gGrade, tom, tempo);
     gl.disable(gl.BLEND);
   }
   let baseCam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }; // p/ o raio do ceu procedural
@@ -2587,7 +2990,7 @@ function initGL(note) {
       gl.drawArraysInstanced(gl.TRIANGLES,0,casaPos.length/3,Math.min(QUAL[S.qualidade].casas,casaTotal));
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4); gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
-    desenharRecorte(canvas.width / canvas.height, gGrade, tom); // frente 2: chão 1:1 por cima do mapa (alfa do crossfade)
+    desenharRecorte(canvas.width / canvas.height, gGrade, tom, tempoSeg); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
     if (usePost) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.disable(gl.DEPTH_TEST);

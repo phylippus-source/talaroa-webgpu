@@ -1025,3 +1025,91 @@ Suíte segue 26 verdes (sem teste novo: regra da poda; invariantes
 conferidos em verificação ad-hoc — orçamento derivado, prioridade/fila/
 descarte cruzando célula e diagonal, semente estável, máscara de rua,
 micro-relevo limitado, alfa/faixa).
+
+## Recorte 1:1 — frente 3: centro autoral Kuralis (23/12/2026)
+
+A célula autoral (0,0) preenchida em escala real: vila agroindustrial
+trabalhada do Distrito da Fibra — não selva virgem, não diorama fofo.
+Layout puro e determinístico em `world.js` (`layoutAutoralRecorte`,
+sentinelas `RECORTE_AUTORAL_PURO_*`, hash por posição, nunca RNG
+sequencial); assentamento/render em `main.js` (bloco "frente 3" dentro
+do `initGL`, antes do `desenharRecorte`). Entorno procedural é a
+frente 4, godmode/Flash é a frente 5 — nada disso entrou.
+
+### O que tem na célula (512×512 m, origem na âncora)
+
+- **Alinhamento intacto:** quarteirões de 64 m, avenidas de 14 m em
+  cruz (x=0/z=0), praça r=32 m, ruas atravessando os pátios como vias
+  internas e saindo pelas bordas sem costura p/ as vizinhas. Borda
+  teal de debug enfraquecida só no perímetro autoral (conteúdo entrou;
+  nas vizinhas segue legível p/ a frente 4).
+- **Casas do kit de Kuralis em 1:1:** mesmo mesh/atlas modular
+  (168 tri, teto 180), escala 1,02–1,32 (casa ~7–9 m), lotes de 16 m
+  de frente p/ rua com lote hexagonal/caminho/cerca do próprio kit,
+  assentadas em `alturaChaoLocalM` (afundadas 0,12 m). Anexo autoral
+  por zona — varanda perto da praça, silo/galpão perto do pátio da
+  fibra — realizado escolhendo o hash que produz a variante
+  (`varianteAnexo`, mesma conta do shader). **Época/Escala do Tempo
+  vale igual:** `uEpoca` global, palafita→fundação→estrutura→
+  cobertura→anexo, palha→telha/alvenaria/zinco, detalhe colapsa no
+  Baixo via `uQual`. Nível só muda o prefixo por prioridade (núcleo
+  sempre presente, extra preenche p/ fora): 36/48/60 casas.
+- **Praça:** tanque de irrigação pintado no centro com mastro de
+  bandeira verde, anel de pedra, caminhos diagonais, 4 bancas,
+  6 bancos, 8 árvores de sombra, mureta baixa com vão nas avenidas.
+- **Agroindustrial:** pátio SE (terra compactada pintada, cerca com
+  vão nas ruas) com galpão 26×13 m + fila de 3 silos grandes da fibra
+  (r=3,4 m, h≈16 m) e fardos empilhados; pátio NW com galpão + silo
+  (Médio/Alto ganham 2º galpão SE e mais silos). Agro nasce tarde na
+  época (obra 0,72–1,0), mobília no meio, árvore cresce de muda.
+- **Várzea trabalhada:** pomar SW em grade cercado, fileiras de
+  árvores nas avenidas, quebra-vento na borda, horta pintada em parte
+  dos quarteirões do núcleo e faixa de talhões da fibra na borda da
+  célula (|x| ou |z| > 168: talhões geométricos verde/dourado/arado
+  com fileiras de plantio e canais de irrigação com margem, pintados
+  por pixel no chão — zero tri, segue o relevo exato). Cercas de
+  madeira fundidas numa malha só (212 segmentos seguindo o chão).
+
+### Orçamento consumido (reserva da frente 2)
+
+Instâncias por nível (prefixo determinístico) e triângulos do
+conteúdo autoral (casas 168 tri, árvore 26, agro ≤54, mobília
+≤90/72 por malha, cercas ~1,6 mil fundidos); o resto da reserva é da
+frente 4. Contagem viva em `S.recorteAutoral` ({instancias, reserva,
+tris}). Draw calls novos: 6 (cercas, árvores, agro, mobília ×2,
+casas), só com `t` subindo e centro a ≤1000 m da âncora; névoa/alfa/
+fade radial idênticos aos do chão (nasce junto dentro do véu).
+
+| Nível | inst. autoral / reserva | sobra p/ F4 | tri autoral | tri total c/ chão (teto) |
+|---|---|---|---|---|
+| Baixo (G52) | 94 / 160 | 66 | ~10,6 mil | ~29,1 mil (47.232) |
+| Médio | 132 / 320 | 188 | ~13,9 mil | ~55,4 mil (99.072) |
+| Alto | 174 / 640 | 466 | ~17,2 mil | ~90,9 mil (188.928) |
+
+### Contrato p/ frentes 4–5
+
+- Frente 4 **não planta sobre a célula (0,0)** e consome só a sobra da
+  reserva (66 instâncias no Baixo p/ as 8 vizinhas); rua/avenida
+  atravessam a borda nos múltiplos de 64 m e nos eixos — vizinha
+  procedural continua o alinhamento e pode espelhar talhão/canal da
+  borda autoral (faixa >168 m) p/ não ter costura de bioma.
+- Frente 5: posições autorais em `layoutAutoralRecorte(nivel)`
+  (casas com rot/escala/hash/anexo, agro com tipo) p/ colisão local;
+  altura do chão continua `alturaChaoLocalM(x,z,datum)`, casa pronta
+  tem topo ~4,9×escala (silo do kit ~5,95×escala, silo grande ~16 m,
+  galpão ~9,2 m). `S.recorteAutoral` expõe o consumo do orçamento.
+
+### Onde olhar / risco
+
+Vista 2 (Vila de Kuralis) e aproximar até dist 12–14: praça com
+tanque/mastro/bancas no centro, casas de frente p/ avenida com
+varanda/silo/galpão, pátio da fibra à SE (galpão + 3 silos), pomar à
+SW, talhões/canais fechando a borda da célula. Tecla T / `?epoca=0.5`
+mostra a vila em obra também em 1:1. Risco conhecido (só o olho no
+Moto G52 julga): lote hexagonal plano do kit pode flutuar/enterrar
+nas bordas em micro-relevo, densidade do Baixo (36 casas) lendo
+rala na vista de bairro, talhão pintado brigando com a cor do bioma,
+e custo de fragmento do chão autoral somado ao mapa atrás.
+Suíte segue 26 verdes (sem teste novo: regra da poda; invariantes
+conferidos em verificação ad-hoc — casa fora de rua/praça/talhão,
+espaçamento ≥13 m, prefixo Baixo⊂Alto, instâncias ≤ reserva).

@@ -590,3 +590,206 @@ const faixaNevoaLocalM = distLocalM => [
 // da névoa da troca) e está pleno antes de t=1 — sem pop nos extremos.
 const alfaRecorte = t => smoothstep(0.18, 0.72, clamp(isFinite(t) ? t : 0, 0, 1));
 // RECORTE_CELULAS_PURO_FIM
+
+// --- Recorte 1:1: centro autoral Kuralis (frente 3, 23/12/2026) ---
+// Layout autoral da celula (0,0) em metros locais: vila agroindustrial
+// trabalhada (Distrito da Fibra), nao selva nem diorama. Puro e
+// deterministico (hash2 por posicao, nunca RNG sequencial): o mesmo
+// layout em qualquer ordem/qualidade — nivel so muda o PREFIXO por
+// prioridade (nucleo sempre presente, extra preenche pra fora).
+// Alinhamento da frente 2 intacto: quarteiroes de 64 m, avenidas em
+// cruz x=0/z=0, praca r=32; casa de frente p/ rua, lote de 16 m.
+// Zonas: praca+anel de casas, nucleo habitado r<~176, patio
+// agroindustrial SE (galpoes+silos da fibra) e NW, pomar SW, faixa de
+// talhoes/canais na borda (|x| ou |z| > 168, pintada no chao pelo
+// main.js). Frente 4 nao planta sobre esta celula; frente 5 usa
+// casas/agro daqui p/ colisao local. Assentamento em altura e do
+// main.js (alturaChaoLocalM, fonte unica).
+// RECORTE_AUTORAL_PURO_INICIO
+// Tetos por nivel (snapshot da abertura, como ORCAMENTO_RECORTE):
+// instancias da celula autoral; o resto da reserva e da frente 4
+// (Baixo: 94 de 160, sobram 66 p/ as 8 vizinhas).
+const AUTORAL_CAPS = {
+  baixo: { casas: 36, arvores: 30, agro: 6, mobilia: 22 },
+  medio: { casas: 48, arvores: 44, agro: 8, mobilia: 32 },
+  alto:  { casas: 60, arvores: 64, agro: 9, mobilia: 44 }
+};
+// Tipos de prop (aTipo no main.js): 0 arvore, 1 silo grande,
+// 2 galpao grande, 3 poste, 4 banco, 5 banca, 6 caixa/fardo, 7 mastro.
+const AUTORAL_TIPO = { arvore: 0, silo: 1, galpao: 2, poste: 3,
+  banco: 4, banca: 5, caixa: 6, mastro: 7 };
+// Retangulos sem casa (patios agro + pomar): [x0,z0,x1,z1].
+const AUTORAL_SEM_CASA = [
+  [60, 60, 172, 172],     // patio agroindustrial SE (Distrito da Fibra)
+  [-172, -140, -60, -44], // patio NW (galpao + silos)
+  [-124, 68, -68, 124]    // pomar SW (grade de arvores)
+];
+function layoutAutoralRecorte(nivel) {
+  const caps = AUTORAL_CAPS[nivel] || AUTORAL_CAPS.baixo;
+  // sal desloca ix/iy (como hashCelulaRecorte): so mudar a semente do
+  // hash2 mexe nos bits baixos e os hashes ficariam quase iguais.
+  const h = (x, z, sal) => hash2(Math.round(x * 4) + sal * 101,
+    Math.round(z * 4) - sal * 57, 0x3f3a + sal * 7919);
+  // Casas: lotes na borda de cada quarteirao (centro 17 m da linha da
+  // rua = calcada + caminho do kit), frente p/ rua, 3 lotes por lado.
+  const candCasas = [];
+  for (const bx of [-160, -96, -32, 32, 96, 160])
+    for (const bz of [-160, -96, -32, 32, 96, 160])
+      for (const [nx, nz] of [[0, -1], [0, 1], [-1, 0], [1, 0]])
+        for (const off of [-16, 0, 16]) {
+          const x = bx + nx * 17 + (nz !== 0 ? off : 0);
+          const z = bz + nz * 17 + (nx !== 0 ? off : 0);
+          const r = Math.hypot(x, z);
+          if (r < 44 || Math.max(Math.abs(x), Math.abs(z)) > 176) continue;
+          if (AUTORAL_SEM_CASA.some(([a, b, c, d]) =>
+            x > a && x < c && z > b && z < d)) continue;
+          if (mascaraRuaRecorte(x, z) > 0.05) continue;
+          const ha = h(x, z, 1), hb = h(x, z, 15); // anexo desacoplado da prioridade
+          // Anexo desejado por zona: varanda perto da praca, silo/galpao
+          // perto do patio da fibra, mistura no resto (main.js escolhe o
+          // hash que realiza a variante via varianteAnexo).
+          const pertoFibra = Math.hypot(x - 116, z - 116) < 120 ||
+            Math.hypot(x + 116, z + 92) < 100;
+          const anexo = r < 72 ? (hb < 0.6 ? 'varanda' : null)
+            : pertoFibra ? (hb < 0.45 ? 'silo' : hb < 0.7 ? 'galpao' : 'varanda')
+            : (hb < 0.35 ? 'varanda' : hb < 0.6 ? 'silo'
+              : hb < 0.75 ? 'galpao' : null);
+          candCasas.push({ x, z, rot: Math.atan2(nx, nz),
+            escala: 1.02 + 0.30 * h(x, z, 2), telha: h(x, z, 3) < 0.45,
+            tom: 0.90 + 0.18 * h(x, z, 4), hash: h(x, z, 5), anexo,
+            prioridade: r / 650 + ha * 0.6 });
+        }
+  candCasas.sort((a, b) => a.prioridade - b.prioridade);
+  const casas = [];
+  for (const c of candCasas) {
+    if (casas.length >= caps.casas) break;
+    if (casas.some(o => Math.hypot(o.x - c.x, o.z - c.z) < 13)) continue;
+    casas.push(c);
+  }
+  // Arvores de varzea trabalhada: anel da praca, fileiras nas avenidas,
+  // pomar em grade, quebra-vento na borda dos talhoes. Cotas por faixa
+  // p/ o Baixo ja mostrar todas as leituras, nao so o centro.
+  const faixasArvore = [[], [], [], []];
+  const arv = (faixa, x, z, escala) => faixasArvore[faixa].push({ x, z,
+    rot: h(x, z, 6) * Math.PI * 2, escala: escala * (0.85 + 0.45 * h(x, z, 7)),
+    tipo: AUTORAL_TIPO.arvore, tom: 0.85 + 0.35 * h(x, z, 8), hash: h(x, z, 9) });
+  for (const graus of [25, 55, 125, 155, 205, 235, 305, 335]) {
+    const a = graus * Math.PI / 180; // fora do leito das avenidas
+    arv(0, Math.cos(a) * 25, Math.sin(a) * 25, graus % 60 < 30 ? 1.05 : 0.9);
+  }
+  for (const d of [44, 76, 108, 140, 172])
+    for (const s of [-1, 1]) for (const lado of [-11, 11]) {
+      arv(1, lado, s * d, 1.0); arv(1, s * d, lado, 1.0);
+    }
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++)
+    arv(2, -96 + (i - 1.5) * 13, 96 + (j - 1.5) * 13, 0.8);
+  for (let d = -176; d <= 176; d += 32) { // +16 da grade: fora dos cruzamentos
+    arv(3, -184, d, 1.1); arv(3, 184, d, 1.1);
+    arv(3, d, -184, 1.1); arv(3, d, 184, 1.1);
+  }
+  const cotasArvore = [8, Math.round(caps.arvores * 0.45),
+    Math.round(caps.arvores * 0.2), caps.arvores];
+  const arvores = [];
+  faixasArvore.forEach((faixa, i) => {
+    let n = 0;
+    for (const a of faixa) {
+      if (arvores.length >= caps.arvores || n >= cotasArvore[i]) break;
+      if (arvores.some(o => Math.hypot(o.x - a.x, o.z - a.z) < 9)) continue;
+      arvores.push(a); n++;
+    }
+  });
+  for (const faixa of faixasArvore) for (const a of faixa) {
+    if (arvores.length >= caps.arvores) break;
+    if (!arvores.includes(a) &&
+        !arvores.some(o => Math.hypot(o.x - a.x, o.z - a.z) < 9)) arvores.push(a);
+  }
+  // Agroindustrial: galpoes e silos grandes autorais (ordem = prioridade
+  // do prefixo). Ruas x=128/z=128 atravessam o patio como vias internas.
+  const agroTodos = [
+    { x: 96, z: 88, rot: 0, escala: 1.0, tipo: AUTORAL_TIPO.galpao },
+    { x: 146, z: 80, rot: 0, escala: 1.0, tipo: AUTORAL_TIPO.silo },
+    { x: 146, z: 100, rot: 0, escala: 1.08, tipo: AUTORAL_TIPO.silo },
+    { x: 146, z: 120, rot: 0, escala: 0.94, tipo: AUTORAL_TIPO.silo },
+    { x: -104, z: -92, rot: Math.PI / 2, escala: 0.92, tipo: AUTORAL_TIPO.galpao },
+    { x: -146, z: -76, rot: 0, escala: 0.95, tipo: AUTORAL_TIPO.silo },
+    { x: 96, z: 148, rot: 0, escala: 0.8, tipo: AUTORAL_TIPO.galpao },
+    { x: -146, z: -100, rot: 0, escala: 1.02, tipo: AUTORAL_TIPO.silo },
+    { x: 146, z: 148, rot: 0, escala: 0.9, tipo: AUTORAL_TIPO.silo }
+  ].map(p => ({ ...p, tom: 0.92 + 0.14 * h(p.x, p.z, 10), hash: h(p.x, p.z, 11) }));
+  const agro = agroTodos.slice(0, caps.agro);
+  // Mobilia urbana/agro: mastro da praca, bancas, bancos, postes das
+  // avenidas, fardos de fibra nos patios. Ordem da lista = prioridade.
+  const mob = [];
+  const addMob = (tipo, x, z, rot, escala) => mob.push({ x, z, rot, escala,
+    tipo, tom: 0.9 + 0.2 * h(x, z, 12), hash: h(x, z, 13) });
+  addMob(AUTORAL_TIPO.mastro, 0, 0, 0, 1.0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    addMob(AUTORAL_TIPO.banca, sx * 19, sz * 19, Math.atan2(-sx, -sz), 1.0);
+  for (let k = 0; k < 6; k++) {
+    const a = (15 + k * 60) * Math.PI / 180;
+    addMob(AUTORAL_TIPO.banco, Math.cos(a) * 16, Math.sin(a) * 16,
+      Math.atan2(-Math.cos(a), -Math.sin(a)), 1.0);
+  }
+  for (const d of [40, 104]) for (const s of [-1, 1]) {
+    addMob(AUTORAL_TIPO.poste, 9.5, s * d, 0, 1.0);
+    addMob(AUTORAL_TIPO.poste, s * d, -9.5, 0, 1.0);
+  }
+  for (const [x, z] of [[78, 116], [86, 118], [112, 116], [78, 140],
+      [116, 140], [-84, -124], [-84, -60], [140, 140], [70, 84], [-124, -60]])
+    addMob(AUTORAL_TIPO.caixa, x, z, h(x, z, 14) * 0.8 - 0.4, 1.0);
+  for (const d of [72, 136, 168]) for (const s of [-1, 1]) {
+    addMob(AUTORAL_TIPO.poste, -9.5, s * d, 0, 1.0);
+    addMob(AUTORAL_TIPO.poste, s * d, 9.5, 0, 1.0);
+  }
+  const mobilia = mob.slice(0, caps.mobilia);
+  // Cercas (geometria fundida no main.js, nao instanciada): perimetros
+  // dos patios/pomar, anel baixo da praca e linhas da borda dos
+  // talhoes, com vao onde rua/avenida atravessa. tipo 0 madeira, 1 pedra.
+  const cercas = [];
+  const cerca = (x1, z1, x2, z2, tipo) => {
+    const len = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.round(len / 16));
+    for (let i = 0; i < n; i++)
+      cercas.push({ x1: x1 + (x2 - x1) * i / n, z1: z1 + (z2 - z1) * i / n,
+        x2: x1 + (x2 - x1) * (i + 1) / n, z2: z1 + (z2 - z1) * (i + 1) / n, tipo });
+  };
+  const perimetro = (x0, z0, x1, z1, vaos) => {
+    // vaos: [eixo, posicao] onde rua atravessa (vao de 16 m centrado).
+    const lados = [[x0, z0, x1, z0], [x1, z0, x1, z1],
+                   [x1, z1, x0, z1], [x0, z1, x0, z0]];
+    for (const [ax, az, bx, bz] of lados) {
+      const horiz = az === bz;
+      const cortes = vaos.filter(([eixo, p]) =>
+        horiz ? (eixo === 'x' && p > Math.min(ax, bx) && p < Math.max(ax, bx))
+              : (eixo === 'z' && p > Math.min(az, bz) && p < Math.max(az, bz)))
+        .map(([, p]) => p).sort((a, b) => horiz ? (ax < bx ? a - b : b - a)
+                                                : (az < bz ? a - b : b - a));
+      let ini = horiz ? ax : az;
+      const fim = horiz ? bx : bz, dir = Math.sign(fim - ini) || 1;
+      for (const p of [...cortes, fim]) {
+        const ate = p === fim ? fim : p - dir * 8;
+        if (Math.abs(ate - ini) > 2)
+          cerca(horiz ? ini : ax, horiz ? az : ini,
+                horiz ? ate : ax, horiz ? az : ate, 0);
+        ini = p + dir * 8;
+      }
+    }
+  };
+  perimetro(68, 68, 164, 164, [['x', 128], ['z', 128]]);
+  perimetro(-164, -132, -68, -52, [['x', -128], ['z', -64]]);
+  perimetro(-124, 68, -68, 124, [['z', 96]]);
+  for (let k = 0; k < 24; k++) { // anel da praca, vao nas avenidas
+    const a0 = k * Math.PI / 12, a1 = (k + 1) * Math.PI / 12, am = (a0 + a1) / 2;
+    if (Math.abs(Math.cos(am)) > 0.94 || Math.abs(Math.sin(am)) > 0.94) continue;
+    cerca(Math.cos(a0) * 30.5, Math.sin(a0) * 30.5,
+          Math.cos(a1) * 30.5, Math.sin(a1) * 30.5, 1);
+  }
+  for (const s of [-1, 1]) {
+    perimetro(s * 180, -176, s * 180, 176, [['z', -128], ['z', -64],
+      ['z', 0], ['z', 64], ['z', 128]]);
+    perimetro(-176, s * 180, 176, s * 180, [['x', -128], ['x', -64],
+      ['x', 0], ['x', 64], ['x', 128]]);
+  }
+  return { casas, arvores, agro, mobilia, cercas, caps,
+    instancias: casas.length + arvores.length + agro.length + mobilia.length };
+}
+// RECORTE_AUTORAL_PURO_FIM
