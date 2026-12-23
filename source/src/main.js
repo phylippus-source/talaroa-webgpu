@@ -2114,7 +2114,7 @@ function initGL(note) {
       // escalam pela luminancia do canto: shade assado do global e cor
       // crua do patch mantem a relacao com o entorno (sem costura nova).
       float detT=det;
-      if(uTerreno>0.65) detT=detT*0.75+noise(vpos.xz*0.55)*0.25; // 1 oitava so Medio/Alto
+      if(uTerreno>0.75) detT=detT*0.75+noise(vpos.xz*0.55)*0.25; // 1 oitava so Medio/Alto (Baixo=0,7 nao passa: limiar era 0,65 e ligava no G52)
       float d=vmat.x+(detT-0.5)*0.16;
       float a=vmat.y+(detT-0.5)*7.0;
       float mRocha=smoothstep(0.26,0.55,d)*0.78*smoothstep(8.0,60.0,vmat.y)*(1.0-vmat.z*0.85);
@@ -2139,7 +2139,7 @@ function initGL(note) {
       // Neve: sombra azulada nos graos baixos do detalhe, sem empurrar
       // b-r p/ a faixa da agua no canto (deteccao ja foi em vcol).
       col=mix(col,col*vec3(0.96,0.99,1.02),vmat.z*(1.0-detT)*0.5);
-      if(uTerreno>0.65) col+=vmat.z*pow(noise(vpos.xz*2.7),8.0)*0.10; // brilho de gelo Medio/Alto
+      if(uTerreno>0.75&&vmat.z>0.01) col+=vmat.z*pow(noise(vpos.xz*2.7),8.0)*0.10; // brilho de gelo Medio/Alto, so onde ha neve
     }
     col=col*uAmbiente+luar; // tinta global pos-material, pre-nevoa
     col=nevoa(col,vpos);
