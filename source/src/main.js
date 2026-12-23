@@ -824,6 +824,7 @@ const S = {
     vx: 0, vz: 0, altM: 60, vAlt: 0, rumo: 0.78, pousado: true,
     portoPerto: 0, distPortoKm: 0, cargaKg: 0, cargaNome: '',
     origem: 0, destino: 1, entregas: 0, depositoPraca: false,
+    depositoKg: 0, depositoNome: '',
     peX: 0, peZ: 0, peRumo: 0, peInclinacao: 0, peBalanco: 0,
     rolagem: 0, velRolagem: 0, compensacao: 0, massaKg: 900, arfagemCarga: 0,
     peVx: 0, peVz: 0 }
@@ -998,6 +999,9 @@ function textoObjetivo() {
     if (a.cargaKg > 0)
       return '◆ Carga nas costas (' + cargaCostasKg(a.cargaKg) +
         ' kg) · deposite na praça a ' + Math.round(dPraca) + ' m' + vel;
+    if (a.depositoPraca)
+      return '◆ Carga depositada no ponto do Estado da praça a ' +
+        Math.round(dPraca) + ' m · Enter perto dela retira' + vel;
     return '◆ A pé em Kuralis · ponto do Estado na praça a ' +
       Math.round(dPraca) + ' m' + vel;
   }
@@ -1009,6 +1013,9 @@ function textoObjetivo() {
         ? PORTOS[a.origem].nome + ' → ' + PORTOS[a.destino].nome +
           ' · ' + a.cargaKg + ' kg a bordo'
         : 'carga do Estado em ' + PORTOS[a.origem].nome);
+  if (a.cargaLocal)
+    return '◆ Fardo de fibra nas costas (' + a.cargaKg +
+      ' kg) · desça em Kuralis e entregue no galpão da fibra';
   const voo = ' · alt ' + Math.round(a.altM) + ' m · ' +
     Math.hypot(a.vx, a.vz).toFixed(1).replace('.', ',') + ' km/s';
   if (a.cargaKg > 0) {
@@ -1076,10 +1083,16 @@ function interagirAvatar() {
       hudMsg.textContent = 'Fardo entregue no galpão da fibra. ' +
         'O Estado agradece. Entregas: ' + a.entregas;
     } else if (a.cargaKg > 0 && !a.cargaLocal && dPraca <= 7) {
-      a.depositoPraca = true; a.cargaKg = 0;
+      // Guarda kg/nome reais: retirar devolve a MESMA carga (antes
+      // depositar 240 kg e retirar criava 120 kg do nada).
+      a.depositoPraca = true; a.depositoKg = a.cargaKg;
+      a.depositoNome = a.cargaNome; a.cargaKg = 0; a.cargaNome = '';
       hudMsg.textContent = 'Carga depositada no ponto do Estado da praça';
     } else if (a.cargaKg <= 0 && dPraca <= 7 && a.depositoPraca) {
-      a.depositoPraca = false; a.cargaKg = 120; a.cargaLocal = false;
+      a.depositoPraca = false;
+      a.cargaKg = a.depositoKg > 0 ? a.depositoKg : 120; // save antigo sem kg
+      a.cargaNome = a.depositoNome || 'carga do Estado';
+      a.depositoKg = 0; a.depositoNome = ''; a.cargaLocal = false;
       hudMsg.textContent = 'Carga retirada do ponto do Estado · leve ao dirigível';
     } else if (a.cargaKg <= 0 && dPraca <= 7) {
       a.cargaKg = 36; a.cargaLocal = true; a.cargaNome = 'fardo de fibra';
@@ -1092,6 +1105,10 @@ function interagirAvatar() {
           ' m · Enter perto dela pega/entrega';
     }
     salvarEntrega(); atualizarObjetivo();
+    return;
+  }
+  if (a.cargaLocal) { // fardo do recorte nao vira carga de porto
+    hudMsg.textContent = 'Fardo de fibra é do recorte · desça em Kuralis e entregue no galpão';
     return;
   }
   if (!a.pousado) {
@@ -1130,6 +1147,8 @@ function salvarEntrega() {
     localStorage.setItem('talaroa:entrega:v1', JSON.stringify({
       origem: a.origem, destino: a.destino, cargaKg: a.cargaKg,
       cargaNome: a.cargaNome, cargaLocal: !!a.cargaLocal,
+      depositoPraca: !!a.depositoPraca, depositoKg: a.depositoKg || 0,
+      depositoNome: a.depositoNome || '',
       entregas: a.entregas, wx: a.wx, wz: a.wz, pousado: a.pousado
     }));
   } catch (e) { /* sem storage: entrega vive na sessao */ }
@@ -1140,9 +1159,18 @@ function salvarEntrega() {
     const salvo = JSON.parse(localStorage.getItem('talaroa:entrega:v1') || 'null');
     if (salvo && PORTOS[salvo.origem] && PORTOS[salvo.destino]) {
       a.origem = salvo.origem; a.destino = salvo.destino;
-      a.cargaKg = Math.max(0, salvo.cargaKg || 0);
+      a.cargaKg = isFinite(salvo.cargaKg)
+        ? clamp(salvo.cargaKg, 0, 1000) : 0;
       a.cargaNome = salvo.cargaNome || ''; a.cargaLocal = !!salvo.cargaLocal;
-      a.entregas = Math.max(0, salvo.entregas || 0);
+      a.depositoPraca = !!salvo.depositoPraca;
+      a.depositoKg = isFinite(salvo.depositoKg)
+        ? clamp(salvo.depositoKg, 0, 1000) : 0;
+      a.depositoNome = salvo.depositoNome || '';
+      // Fardo local nao sobrevive ao reload como carga a bordo do
+      // dirigivel: volta pra praca, pegavel de novo a pe.
+      if (a.cargaLocal) { a.cargaKg = 0; a.cargaNome = ''; a.cargaLocal = false; }
+      a.entregas = isFinite(salvo.entregas)
+        ? Math.max(0, Math.floor(salvo.entregas)) : 0;
       if (isFinite(salvo.wx) && isFinite(salvo.wz)) {
         a.wx = salvo.wx; a.wz = salvo.wz; a.pousado = !!salvo.pousado;
       }
@@ -1155,6 +1183,7 @@ function salvarEntrega() {
     const j = PORTOS.findIndex(p => p.nome.toLowerCase() === para);
     if (i >= 0 && j >= 0 && i !== j) {
       a.origem = i; a.destino = j; a.cargaKg = 0; a.cargaLocal = false;
+      a.depositoPraca = false; a.depositoKg = 0; a.depositoNome = '';
       a.wx = PORTOS[i].wx; a.wz = PORTOS[i].wz; a.pousado = true;
       a.vx = 0; a.vz = 0; a.altM = AVATAR.altMinM;
     }

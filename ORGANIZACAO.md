@@ -1713,3 +1713,10 @@ autor no Moto G52.
   única de botões chegava a `bottom:424px` e som/hora/avatar nasciam
   fora da tela (~393 px de altura) — vira duas colunas de três acima
   do joystick. Só CSS do template, geometria conferida por conta.
+- **Depósito da praça persiste a carga real:** depositar guardava só
+  um booleano (não salvo) e retirar inventava 120 kg — depositar
+  240 kg perdia metade e recarregar apagava o depósito. Agora
+  kg/nome do depósito salvam/restauram, o objetivo a pé avisa a carga
+  depositada, fardo local não vira carga de porto (nem subindo do
+  recorte com ele, nem no reload: volta pra praça) e save corrompido
+  (NaN/kg absurdo) é grampeado na restauração.
