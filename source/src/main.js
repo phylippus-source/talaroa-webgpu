@@ -294,6 +294,83 @@ function pisoObstaculoLocal(dx, dz, rot, hx, hz, raio, baseY, topoY) {
 }
 // CAMERA_PURO_FIM
 
+// Avatar (23/12/2026): decisao do autor — carga do Estado entre
+// portos-porta, hibrido Death Stranding: dirigivel na travessia longa
+// no mapa-mundo, a pe com carga no recorte 1:1. PORTOS deriva de
+// REF_SITES como VISTAS_FOCO/VILAS_CASA (world.js/heightmap intactos):
+// Mandlav e Suralis reusam o centro das vilas existentes; Vantapo (NE)
+// e Vespera (NW) ainda nao tem sitio/vila no codigo, entao pousam nas
+// ancoras geograficas mais proximas (Barra do Talavai e Enseada do
+// Poente) — posicao fina dos dois e pendencia de canone do autor, nao
+// fato novo. Fisica pura/testavel entre sentinelas, sem DOM/WebGL.
+// AVATAR_PURO_INICIO
+const PORTOS = [
+  { nome: 'Mandlav', wx: REF_SITES[3].wx + 8, wz: REF_SITES[3].wz + 4 },
+  { nome: 'Suralis', wx: REF_SITES[5].wx + 57, wz: REF_SITES[5].wz - 14 },
+  { nome: 'Vantapo', wx: REF_SITES[7].wx - 25, wz: REF_SITES[7].wz + 25 },
+  { nome: 'Vespera', wx: REF_SITES[6].wx, wz: REF_SITES[6].wz }
+];
+const CARGAS_ESTADO = [
+  ['peças de turbina', 240], ['sementes', 180], ['medicamentos', 90],
+  ['correio oficial', 60], ['livros', 150], ['componentes de rádio', 120]
+];
+const AVATAR = {
+  cruzeiroKmS: 9, rapidoKmS: 26, // travessia de ~600 km em ~1-2 min
+  resposta: 0.55, // 1/s: inercia/deriva do dirigivel (nao e aviao)
+  ventoKmS: 0.12, // alisios de SE empurrando p/ NW, deriva visivel
+  subidaMS: 55, altMinM: 60, altMaxM: 1800, altPousoM: 85,
+  raioPousoKm: 22, velPousoKmS: 3.2
+};
+// Um passo do dirigivel: velocidade persegue o desejado com atraso
+// (deriva), vento soma, altitude idem. Pousado so sai com comando de
+// subir; pousa perto de porto, baixo e devagar. Estado entra e sai
+// como objeto simples (wx/wz km, vx/vz km/s, altM/vAlt m, pousado).
+function passoDirigivel(a, entrada, dt) {
+  const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
+  const ix = clamp(isFinite(entrada.x) ? entrada.x : 0, -1, 1);
+  const iz = clamp(isFinite(entrada.z) ? entrada.z : 0, -1, 1);
+  const mag = Math.min(1, Math.hypot(ix, iz));
+  const teto = entrada.rapido ? AVATAR.rapidoKmS : AVATAR.cruzeiroKmS;
+  const k = 1 - Math.exp(-AVATAR.resposta * d);
+  if (a.pousado && !(entrada.subir > 0)) {
+    a.vx *= Math.exp(-3 * d); a.vz *= Math.exp(-3 * d);
+    a.vAlt = 0; a.altM = AVATAR.altMinM;
+  } else {
+    a.pousado = false;
+    const alvoVx = mag > 0.01 ? ix / Math.max(1, Math.hypot(ix, iz)) * teto * mag : 0;
+    const alvoVz = mag > 0.01 ? iz / Math.max(1, Math.hypot(ix, iz)) * teto * mag : 0;
+    a.vx += (alvoVx - a.vx) * k;
+    a.vz += (alvoVz - a.vz) * k;
+    const alvoVAlt = clamp((entrada.subir || 0) - (entrada.descer || 0), -1, 1)
+      * AVATAR.subidaMS;
+    a.vAlt += (alvoVAlt - a.vAlt) * (1 - Math.exp(-1.8 * d));
+    a.altM = clamp(a.altM + a.vAlt * d, AVATAR.altMinM, AVATAR.altMaxM);
+    if (a.altM <= AVATAR.altMinM && a.vAlt < 0) a.vAlt = 0;
+  }
+  a.wx = clamp(a.wx + (a.vx - AVATAR.ventoKmS * (a.pousado ? 0 : 1)) * d, -520, 520);
+  a.wz = clamp(a.wz + (a.vz - AVATAR.ventoKmS * (a.pousado ? 0 : 1)) * d, -520, 520);
+  const vel = Math.hypot(a.vx, a.vz);
+  if (vel > 0.25) a.rumo = Math.atan2(a.vx, a.vz);
+  const porto = portoProximo(a.wx, a.wz);
+  if (!a.pousado && porto.distKm <= AVATAR.raioPousoKm &&
+      a.altM <= AVATAR.altPousoM && vel <= AVATAR.velPousoKmS &&
+      !(entrada.subir > 0)) {
+    a.pousado = true; a.altM = AVATAR.altMinM; a.vAlt = 0;
+  }
+  a.portoPerto = porto.indice; a.distPortoKm = porto.distKm;
+  return a;
+}
+function portoProximo(wx, wz) {
+  let indice = 0, distKm = Infinity;
+  PORTOS.forEach((p, i) => {
+    const d = Math.hypot(wx - p.wx, wz - p.wz);
+    if (d < distKm) { distKm = d; indice = i; }
+  });
+  return { indice, distKm };
+}
+const distPortoKm = (a, i) => Math.hypot(a.wx - PORTOS[i].wx, a.wz - PORTOS[i].wz);
+// AVATAR_PURO_FIM
+
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
   baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:40, luz:0.5, terreno:0.7 },
@@ -616,7 +693,15 @@ const S = {
   recorte: null, // recorte 1:1 (frente 1): estadoTransicaoRecorte por frame no frame(), t=0 mapa / 1 recorte
   recorteCelulas: null, // frente 2: {prontas, desejadas, fila, centro} do streaming 3x3 (HUD lê)
   flash: false, flashCarga: 0, // frente 5: godmode/Flash (tecla F/botao) + rampa de aceleracao
-  recorteCamY: null // frente 5: Y suavizado da camera local (desce sem tremer, piso manda)
+  recorteCamY: null, // frente 5: Y suavizado da camera local (desce sem tremer, piso manda)
+  // Avatar: nasce pousado em Mandlav sem carga; objetivo inicial e
+  // pegar carga do Estado ali e levar a Suralis. ativo=false = camera
+  // exploradora livre de sempre (dirigivel continua visivel pousado).
+  avatar: { ativo: false, modo: 'dirigivel', wx: -253.6295086, wz: 293.9137798, // = PORTOS[0] (literal: S e extraido por teste sem o bloco)
+    vx: 0, vz: 0, altM: 60, vAlt: 0, rumo: 0.78, pousado: true,
+    portoPerto: 0, distPortoKm: 0, cargaKg: 0, cargaNome: '',
+    origem: 0, destino: 1, entregas: 0, depositoPraca: false,
+    peX: 0, peZ: 0, peRumo: 0, peInclinacao: 0, peBalanco: 0 }
 };
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
@@ -633,6 +718,7 @@ function updateFps(now) {
         (S.recorteCelulas ? ' · células ' + S.recorteCelulas.prontas + '/' + S.recorteCelulas.desejadas : '') : '') +
       ' · ' + formatarHora(S.hora) + (S.ciclo ? ' ▸' : '');
     if (elapsed < 2000) avaliarQueda(now); // janela longa = aba oculta: exibe, mas não julga
+    atualizarObjetivo(); // 3 Hz junto do FPS: km inteiro, sem string por frame
     S.fpsFrames = 0; S.fpsWindowStart = now;
   }
 }
@@ -676,13 +762,26 @@ document.addEventListener('visibilitychange', () => {
 // Instrumentos do HUD: bússola, medidor de altura, pino do joystick e sítio ativo.
 const hudEl = id => document.getElementById(id);
 const rosaEl = hudEl('rosa'), pinoAltEl = hudEl('medidorPino'), pinoJoyEl = hudEl('joyPino');
+const objSetaEl = hudEl('objSeta');
 let hudChave = '';
 function atualizarInstrumentos() {
   const jx = S.joy ? S.joy.x : 0, jy = S.joy ? S.joy.y : 0;
-  const chave = [S.yaw, S.pitch, S.dist, S.centerX, S.centerZ, jx, jy, S.vistaAtiva].map(v => v.toFixed(2)).join();
+  const alvoPorto = PORTOS[S.avatar.cargaKg > 0 ? S.avatar.destino : S.avatar.origem];
+  const chave = [S.yaw, S.pitch, S.dist, S.centerX, S.centerZ, jx, jy, S.vistaAtiva,
+    S.avatar.wx, S.avatar.wz, alvoPorto.wx, alvoPorto.wz].map(v => v.toFixed(2)).join();
   if (chave === hudChave) return;
   hudChave = chave;
   if (rosaEl) rosaEl.setAttribute('transform', 'rotate(' + (S.yaw * 180 / Math.PI) + ')');
+  if (objSetaEl) {
+    // Seta do objetivo na bussola: rumo ao porto-alvo relativo ao
+    // olhar da camera (norte = -wz). Ajuste de sinal e numero, nao
+    // redesenho, se o olho no G52 disser que espelhou.
+    const dx = alvoPorto.wx - S.avatar.wx, dz = alvoPorto.wz - S.avatar.wz;
+    const rumoAlvo = Math.atan2(dx, -dz);
+    const rumoOlhar = Math.atan2(-Math.sin(S.yaw), Math.cos(S.yaw));
+    objSetaEl.setAttribute('transform',
+      'rotate(' + ((rumoAlvo - rumoOlhar) * 180 / Math.PI) + ')');
+  }
   if (pinoAltEl) pinoAltEl.style.bottom = (100 * fracaoMedidor(S.dist)) + '%';
   if (pinoJoyEl) pinoJoyEl.style.transform = 'translate(' + (jx * 32) + 'px,' + (jy * 32) + 'px)';
   const ativa = indiceVistaAtiva(S.centerX, S.centerZ, S.vistaAtiva);
@@ -738,6 +837,101 @@ function alternarFlash() {
   hudMsg.textContent = S.flash
     ? 'Flash ligado — corra/voe rápido; no recorte, acelerar sobe de volta ao mapa-mundo · F desliga'
     : 'Flash desligado — descer devagar abre o recorte 1:1';
+}
+// Avatar: G/botao alterna entre camera exploradora livre e avatar
+// (dirigivel no mapa, a pe no recorte pleno). Ativar centra a camera
+// no avatar sem teleportar o avatar; desativar devolve a camera livre
+// onde ela esta. Objetivo persistente em #objetivo (hudMsg e
+// transitorio: vista/epoca/som sobrescrevem).
+const objetivoEl = document.getElementById('objetivo');
+let objetivoChave = '';
+function textoObjetivo() {
+  const a = S.avatar;
+  const fmtKm = d => d < 10 ? d.toFixed(1).replace('.', ',') + ' km'
+    : Math.round(d) + ' km';
+  if (a.modo === 'pe' && a.ativo) {
+    const dPraca = Math.hypot(a.peX, a.peZ);
+    return a.cargaKg > 0
+      ? '◆ Carga nas costas (' + a.cargaKg + ' kg) · praça a ' +
+        Math.round(dPraca) + ' m'
+      : '◆ A pé em Kuralis · ponto do Estado na praça a ' +
+        Math.round(dPraca) + ' m';
+  }
+  if (a.cargaKg > 0) {
+    const d = distPortoKm(a, a.destino);
+    return a.pousado && a.portoPerto === a.destino
+      ? '◆ Pousado em ' + PORTOS[a.destino].nome + ' · entregue a carga'
+      : '◆ ' + PORTOS[a.origem].nome + ' → ' + PORTOS[a.destino].nome +
+        ' · ' + fmtKm(d) + ' · ' + a.cargaKg + ' kg';
+  }
+  const d = distPortoKm(a, a.origem);
+  return a.pousado && a.portoPerto === a.origem
+    ? '◆ Carga do Estado em ' + PORTOS[a.origem].nome + ' · pegue a carga'
+    : '◆ Carga do Estado em ' + PORTOS[a.origem].nome + ' · ' + fmtKm(d);
+}
+function atualizarObjetivo() {
+  if (!objetivoEl) return;
+  const texto = textoObjetivo();
+  if (texto === objetivoChave) return;
+  objetivoChave = texto;
+  objetivoEl.textContent = texto;
+}
+function alternarAvatar() {
+  const a = S.avatar;
+  a.ativo = !a.ativo;
+  const b = document.getElementById('avatar');
+  if (b) b.setAttribute('aria-pressed', a.ativo ? 'true' : 'false');
+  document.body.classList.toggle('avatar-ativo', a.ativo);
+  if (a.ativo) {
+    if (S.recorte && S.recorte.t > 0.85) {
+      a.modo = 'pe';
+      a.peX = S.recorte.centroLocal.x; a.peZ = S.recorte.centroLocal.z;
+      hudMsg.textContent = 'Avatar a pé — joystick/WASD anda, carga pesa na subida · G sai';
+    } else {
+      a.modo = 'dirigivel';
+      S.centerX = a.wx; S.centerZ = a.wz;
+      if (S.ready) { S.distTarget = 110; S.targetY = null; }
+      hudMsg.textContent = a.pousado
+        ? 'Dirigível pousado em ' + PORTOS[a.portoPerto].nome +
+          ' — Q/botão subir decola, WASD/joystick voa · G sai'
+        : 'Dirigível — WASD/joystick voa com deriva, Q/E sobe/desce · G sai';
+    }
+  } else {
+    hudMsg.textContent = 'Câmera exploradora livre · G volta ao avatar';
+  }
+  atualizarObjetivo();
+}
+function interagirAvatar() {
+  const a = S.avatar;
+  if (!a.ativo) { alternarAvatar(); return; }
+  if (a.modo === 'pe') {
+    hudMsg.textContent = 'Ponto do Estado é na praça de Kuralis · Enter perto dela pega/entrega';
+    return;
+  }
+  if (!a.pousado) {
+    hudMsg.textContent = 'Pouse num porto-porta p/ pegar ou entregar a carga';
+    return;
+  }
+  if (a.cargaKg <= 0 && a.portoPerto === a.origem) {
+    const [nome, kg] = CARGAS_ESTADO[a.entregas % CARGAS_ESTADO.length];
+    a.cargaNome = nome; a.cargaKg = kg;
+    a.destino = (a.origem + 1) % PORTOS.length;
+    hudMsg.textContent = 'Carga a bordo: ' + nome + ' (' + kg +
+      ' kg) — destino ' + PORTOS[a.destino].nome + ' · Q decola';
+  } else if (a.cargaKg > 0 && a.portoPerto === a.destino) {
+    const porto = PORTOS[a.destino].nome;
+    a.entregas++; a.cargaKg = 0; a.cargaNome = '';
+    a.origem = a.destino; a.destino = (a.origem + 1) % PORTOS.length;
+    hudMsg.textContent = 'Carga entregue em ' + porto +
+      '. O Estado agradece. Entregas: ' + a.entregas +
+      ' · nova carga aqui mesmo';
+  } else {
+    hudMsg.textContent = a.cargaKg > 0
+      ? 'Destino da carga é ' + PORTOS[a.destino].nome + ', não ' +
+        PORTOS[a.portoPerto].nome
+      : 'A carga do Estado está em ' + PORTOS[a.origem].nome;
+  }
+  atualizarObjetivo();
 }
 
 // Som adaptativo (frente 1 do som, 23/12/2026): 5 camadas sintetizadas
@@ -3270,6 +3464,138 @@ function initGL(note) {
     desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo);
     gl.disable(gl.BLEND);
   }
+  // Avatar render: um programa simples de cor por vertice p/ os dois
+  // regimes (dirigivel-simbolo no mapa, personagem 1:1 no recorte).
+  // Geometria local com nariz/frente em +x; uRumo gira p/ o heading,
+  // uInclinacao rola no eixo do corpo (deriva/equilibrio), uArfagem
+  // levanta o nariz subindo. Parte 1 = carga (colapsa sem carga).
+  // Orcamento: <400 tri e 1 draw por regime, so com avatar na tela.
+  const avatarProg = prog(`#version 300 es
+  layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
+  layout(location=2) in vec3 nor; layout(location=3) in float parte;
+  uniform mat4 mvp; uniform vec3 uPos; uniform vec2 uRumo;
+  uniform float uEscala; uniform float uInclinacao; uniform float uArfagem;
+  uniform float uCarga;
+  out vec3 vcol; out vec3 vnor;
+  vec3 gira(vec3 q){
+    float cp=cos(uArfagem), sp=sin(uArfagem);
+    q=vec3(q.x*cp-q.y*sp, q.x*sp+q.y*cp, q.z);
+    float cr=cos(uInclinacao), sr=sin(uInclinacao);
+    q=vec3(q.x, q.y*cr-q.z*sr, q.y*sr+q.z*cr);
+    return vec3(q.x*uRumo.x-q.z*uRumo.y, q.y, q.x*uRumo.y+q.z*uRumo.x);
+  }
+  void main(){
+    vec3 q=pos*(parte>0.5?uCarga:1.0);
+    vcol=col; vnor=gira(nor);
+    gl_Position=mvp*vec4(uPos+gira(q)*uEscala,1.0);
+  }`, `#version 300 es
+  precision highp float; in vec3 vcol; in vec3 vnor;
+  uniform float uGrade; out vec4 o;
+  ${GLSL_HORIZONTE}${GLSL_GRADE}
+  void main(){
+    vec3 n=normalize(vnor);
+    float diff=max(dot(n,uSolDir),0.0)*uSolForca
+      +max(dot(n,-uSolDir),0.0)*0.30*uNoite;
+    vec3 col=vcol*(0.52+0.60*diff)*uAmbiente;
+    o=vec4(col,1.0);
+    if(uGrade>0.5) o.rgb=grade(o.rgb);
+  }`);
+  const avatarU = { mvp: gl.getUniformLocation(avatarProg, 'mvp'),
+    pos: gl.getUniformLocation(avatarProg, 'uPos'),
+    rumo: gl.getUniformLocation(avatarProg, 'uRumo'),
+    escala: gl.getUniformLocation(avatarProg, 'uEscala'),
+    inclinacao: gl.getUniformLocation(avatarProg, 'uInclinacao'),
+    arfagem: gl.getUniformLocation(avatarProg, 'uArfagem'),
+    carga: gl.getUniformLocation(avatarProg, 'uCarga'),
+    grade: gl.getUniformLocation(avatarProg, 'uGrade'),
+    solDir: gl.getUniformLocation(avatarProg, 'uSolDir'),
+    tom: gl.getUniformLocation(avatarProg, 'uTom'),
+    ...locsTinta(avatarProg) };
+  function malhaAvatar(montar) {
+    const P = [], C = [], N = [], T = [];
+    const face = (pts, cor, parte = 0) => {
+      const u = [pts[1][0]-pts[0][0], pts[1][1]-pts[0][1], pts[1][2]-pts[0][2]];
+      const v = [pts[2][0]-pts[0][0], pts[2][1]-pts[0][1], pts[2][2]-pts[0][2]];
+      let n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+      const nl = Math.hypot(...n) || 1; n = n.map(x => x / nl);
+      for (const i of (pts.length === 4 ? [0,1,2,0,2,3] : [0,1,2])) {
+        P.push(...pts[i]); C.push(...cor); N.push(...n); T.push(parte);
+      }
+    };
+    const caixa = (cx, cy, cz, sx, sy, sz, cor, parte = 0) => {
+      const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
+      face([[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]],cor,parte);
+      face([[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]],cor,parte);
+      face([[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1]],cor,parte);
+      face([[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]],cor,parte);
+      face([[x0,y1,z0],[x0,y1,z1],[x1,y1,z1],[x1,y1,z0]],cor,parte);
+      face([[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]],cor,parte);
+    };
+    montar(face, caixa);
+    return { bufs: [buffer(new Float32Array(P)), buffer(new Float32Array(C)),
+      buffer(new Float32Array(N)), buffer(new Float32Array(T))],
+      verts: P.length / 3, tris: P.length / 9 };
+  }
+  const VERDE_AV = [0.16,0.42,0.20], CREME_AV = [0.92,0.85,0.66],
+    MADEIRA_AV = [0.42,0.30,0.19], ESCURO_AV = [0.16,0.13,0.10],
+    LATAO_AV = [0.85,0.66,0.35];
+  const malhaDirigivel = malhaAvatar((face, caixa) => {
+    // Envelope em aneis ao longo de x (nariz +x), faixas verde/creme.
+    const aneis = [[-1.0,0.02],[-0.82,0.20],[-0.45,0.32],[0,0.36],
+      [0.45,0.32],[0.78,0.22],[1.0,0.03]];
+    const SEG = 10;
+    for (let r = 0; r < aneis.length - 1; r++)
+      for (let k = 0; k < SEG; k++) {
+        const a0 = k / SEG * Math.PI * 2, a1 = (k + 1) / SEG * Math.PI * 2;
+        const [x0, r0] = aneis[r], [x1, r1] = aneis[r + 1];
+        face([[x0,Math.cos(a0)*r0,Math.sin(a0)*r0],
+              [x0,Math.cos(a1)*r0,Math.sin(a1)*r0],
+              [x1,Math.cos(a1)*r1,Math.sin(a1)*r1],
+              [x1,Math.cos(a0)*r1,Math.sin(a0)*r1]],
+          k % 2 ? VERDE_AV : CREME_AV);
+      }
+    caixa(0.05,-0.52,0, 0.72,0.20,0.30, MADEIRA_AV); // gondola
+    caixa(0.05,-0.40,0, 0.78,0.05,0.36, LATAO_AV); // borda da gondola
+    for (const sx of [-0.25,0.35]) for (const sz of [-0.13,0.13])
+      caixa(sx,-0.36,sz, 0.035,0.28,0.035, ESCURO_AV); // tirantes
+    caixa(-0.92,0.18,0, 0.34,0.42,0.045, VERDE_AV); // leme vertical
+    caixa(-0.92,0,0, 0.34,0.045,0.62, VERDE_AV); // leme horizontal
+    caixa(0.05,-0.78,0, 0.46,0.30,0.34, [0.72,0.60,0.34], 1); // carga do Estado
+    caixa(0.05,-0.78,0, 0.50,0.07,0.38, MADEIRA_AV, 1);
+  });
+  function desenharAvatar(malha, mvp, pos, rumo, escala, inclinacao,
+      arfagem, carga, gGrade, tinta) {
+    gl.useProgram(avatarProg);
+    gl.uniformMatrix4fv(avatarU.mvp, false, mvp);
+    gl.uniform3fv(avatarU.pos, pos);
+    gl.uniform2f(avatarU.rumo, Math.sin(rumo), Math.cos(rumo));
+    gl.uniform1f(avatarU.escala, escala);
+    gl.uniform1f(avatarU.inclinacao, inclinacao);
+    gl.uniform1f(avatarU.arfagem, arfagem);
+    gl.uniform1f(avatarU.carga, carga > 0 ? 1 : 0);
+    gl.uniform1f(avatarU.grade, gGrade);
+    setTinta(avatarU, tinta);
+    const comps = [3, 3, 3, 1];
+    for (let a = 0; a < 4; a++) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, malha.bufs[a]);
+      gl.enableVertexAttribArray(a);
+      gl.vertexAttribPointer(a, comps[a], gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(a, 0);
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, malha.verts);
+    gl.disableVertexAttribArray(3);
+  }
+  function desenharDirigivel(mvp, gGrade, tinta, tempo) {
+    const a = S.avatar;
+    if (S.recorte && S.recorte.t > 0.85) return; // recorte pleno: a pe
+    const y = groundHeight(a.wx, a.wz) + a.altM * ALT_TO_Y +
+      Math.sin(tempo * 0.7) * 0.06 * (a.pousado ? 0.3 : 1);
+    const escala = clamp(S.dist * 0.09, 2.5, 24);
+    const deriva = clamp((a.vx * Math.cos(a.rumo) - a.vz * Math.sin(a.rumo)) * 0.02,
+      -0.16, 0.16);
+    desenharAvatar(malhaDirigivel, mvp, [a.wx, y, a.wz], a.rumo, escala,
+      deriva, clamp(a.vAlt * 0.0022, -0.14, 0.14), a.cargaKg, gGrade, tinta);
+  }
   let baseCam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }; // p/ o raio do ceu procedural
   function mat4(aspect) {
     // Alvo na altura do terreno (suavizado no moveCamera; snap na vista):
@@ -3379,6 +3705,29 @@ function initGL(note) {
       dx += (fx * -S.joy.y + rx * S.joy.x) * passo * multJoy;
       dz += (fz * -S.joy.y + rz * S.joy.x) * passo * multJoy;
     }
+    // Avatar dirigivel: WASD/joystick viram comando de voo (nao move o
+    // centro direto); a fisica com deriva move o avatar e o centro da
+    // camera segue. Flash ligado devolve a camera livre (godmode) sem
+    // mover o dirigivel estacionado. Q/botao subir decola e sobe,
+    // E/botao descer desce e pousa perto de porto; zoom fica na
+    // pinca/roda enquanto o avatar manda.
+    if (S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash) {
+      let ix = 0, iz = 0;
+      if (S.keys['w'] || S.keys['arrowup']) { ix += fx; iz += fz; }
+      if (S.keys['s'] || S.keys['arrowdown']) { ix -= fx; iz -= fz; }
+      if (S.keys['a'] || S.keys['arrowleft']) { ix -= rx; iz -= rz; }
+      if (S.keys['d'] || S.keys['arrowright']) { ix += rx; iz += rz; }
+      if (S.joy) { ix += fx * -S.joy.y + rx * S.joy.x; iz += fz * -S.joy.y + rz * S.joy.x; }
+      const estavaPousado = S.avatar.pousado;
+      passoDirigivel(S.avatar, { x: ix, z: iz, rapido: !!S.keys['shift'],
+        subir: (S.keys['q'] || S.joyUp) ? 1 : 0,
+        descer: (S.keys['e'] || S.joyDown) ? 1 : 0 }, dt);
+      if (S.avatar.pousado && !estavaPousado)
+        hudMsg.textContent = 'Pousado em ' + PORTOS[S.avatar.portoPerto].nome +
+          ' · Enter/botão de ação pega ou entrega a carga';
+      S.centerX = S.avatar.wx; S.centerZ = S.avatar.wz;
+      dx = 0; dz = 0; // centro ja seguiu o avatar; substeps nao andam
+    }
     // Deslocamento em substeps (varredura): velocidade proporcional não
     // é desculpa pra colisão furada — cada substep testa a inclinação
     // de 70° (com deslize pela encosta) e amostra o piso da câmera no
@@ -3428,8 +3777,9 @@ function initGL(note) {
     // esta comandando descer.
     const taxaDescer = 1.2 * (S.keys['shift'] ? 2 : 1);
     const taxaSubir = taxaDescer * (S.flash ? 2.2 : 1);
-    if (S.keys['e'] || S.joyUp) S.distTarget = clampDist(S.distTarget * Math.exp(-dt * taxaDescer));
-    if (S.keys['q'] || S.joyDown) S.distTarget = clampDist(S.distTarget * Math.exp(dt * taxaSubir));
+    const avatarVoa = S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash;
+    if (!avatarVoa && (S.keys['e'] || S.joyUp)) S.distTarget = clampDist(S.distTarget * Math.exp(-dt * taxaDescer));
+    if (!avatarVoa && (S.keys['q'] || S.joyDown)) S.distTarget = clampDist(S.distTarget * Math.exp(dt * taxaSubir));
     if (S.flash && movendo && !(S.keys['e'] || S.joyUp))
       S.distTarget = distAlvoFlash(S.distTarget, S.flashCarga, dt,
         S.recorte ? S.recorte.t : 0);
@@ -3632,6 +3982,7 @@ function initGL(note) {
       gl.drawArraysInstanced(gl.TRIANGLES,0,casaPos.length/3,Math.min(QUAL[S.qualidade].casas,casaTotal));
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4); gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
+    desenharDirigivel(m, gGrade, tinta, tempoSeg); // avatar: simbolo no mapa
     desenharRecorte(canvas.width / canvas.height, gGrade, tinta, tempoSeg); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
     if (usePost) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -3712,7 +4063,10 @@ canvas.addEventListener('pointerup', endCanvasPointer);
 canvas.addEventListener('pointercancel', endCanvasPointer);
 canvas.addEventListener('lostpointercapture', endCanvasPointer); // idempotente: delete falha se já saiu
 addEventListener('keydown', e => {
-  if (e.key === '0') irParaVista(7); // 0 = alias da vista geral (tecla 8)
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.key.toLowerCase() === 'g' && !e.repeat) alternarAvatar();
+  else if (e.key === 'Enter' && !e.repeat) interagirAvatar();
+  else if (e.key === '0') irParaVista(7); // 0 = alias da vista geral (tecla 8)
   else if (e.key >= '1' && e.key <= '8') irParaVista(Number(e.key) - 1);
   else if (e.key.toLowerCase() === 'm' && !e.repeat) alternarSom(); else if (e.key.toLowerCase() === 'h') document.body.classList.toggle('sem-hud');
   else if (e.key.toLowerCase() === 'f' && !e.repeat) alternarFlash();
@@ -3764,6 +4118,10 @@ const somEl = document.getElementById('som');
 if (somEl) somEl.addEventListener('click', alternarSom);
 const horaEl = document.getElementById('hora');
 if (horaEl) horaEl.addEventListener('click', alternarCiclo);
+const avatarEl = document.getElementById('avatar');
+if (avatarEl) avatarEl.addEventListener('click', alternarAvatar);
+const acaoEl = document.getElementById('acao');
+if (acaoEl) acaoEl.addEventListener('click', interagirAvatar);
 const joyEl = document.getElementById('joystick');
 if (joyEl) {
   const setJoy = e => {

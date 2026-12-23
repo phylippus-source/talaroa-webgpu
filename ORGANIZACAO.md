@@ -1485,3 +1485,41 @@ losango em cima/embaixo, tronco encontrando a copa. Risco (sem
 verificação visual nesta frente): copa achatada demais lendo como
 guarda-sol, ou fase de 30° criando aresta saliente estranha na segunda
 copa — ajuste é número (ry/fase em `malhaProp` tipo 0), não redesenho.
+
+## Avatar — dirigível e carga do Estado (23/12/2026)
+
+Decisão do autor: **carga do Estado entre portos-porta**, híbrido
+Death Stranding — dirigível na travessia longa no mapa-mundo, a pé
+com carga nos recortes 1:1. Item 1: dirigível.
+
+### Contrato
+
+- `PORTOS` em `main.js` derivado de `REF_SITES` (heightmap/editor/
+  relevo/`world.js`/atlas intactos): Mandlav e Suralis nos centros
+  das vilas existentes; **Vantapo (NE) e Vespera (NW) ainda não têm
+  sítio/vila no código** — pousam nas âncoras geográficas mais
+  próximas (Barra do Talavai e Enseada do Poente). Posição fina dos
+  dois é pendência de cânone do autor, não fato novo.
+- **G/botão** alterna câmera exploradora livre × avatar. Dirigível
+  visível pousado em Mandlav desde a abertura (símbolo de diorama,
+  escala pela distância); WASD/joystick voa com inércia/deriva
+  (cruzeiro 9 km/s, Shift 26 km/s, vento dos alísios empurrando p/
+  NW), Q/botão subir decola e sobe, E/botão descer desce e pousa
+  perto de porto (≤22 km, baixo e devagar). Zoom segue na pinça/roda.
+  Flash ligado devolve a câmera livre sem mover o dirigível.
+- **Objetivo persistente** em `#objetivo` dentro da placa do HUD +
+  seta de rumo na bússola; pegar/entregar com **Enter/botão de ação**
+  pousado no porto certo. Rota inicial Mandlav → Suralis; entregue,
+  o destino vira origem da próxima carga (sem perna vazia).
+- Render: 1 programa simples de cor por vértice, <400 tri, 1 draw;
+  caixa de carga sob a gôndola só com carga a bordo. Orçamento do
+  Baixo intacto; bateria podada segue 26 testes.
+
+### Onde testar / risco
+
+G (ou botão do dirigível): pousado em Mandlav, Enter pega a carga,
+Q decola, WASD/joystick voa seguindo a seta da bússola até Suralis,
+E desce e pousa, Enter entrega. Risco sem verificação visual:
+dirigível grande/pequeno demais na tela, deriva forte/fraca, seta
+da bússola espelhada, pouso fácil/difícil demais — tudo número em
+`AVATAR`, não redesenho.
