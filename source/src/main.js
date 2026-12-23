@@ -951,12 +951,17 @@ function textoObjetivo() {
   const fmtKm = d => d < 10 ? d.toFixed(1).replace('.', ',') + ' km'
     : Math.round(d) + ' km';
   if (a.modo === 'pe' && a.ativo) {
-    const dPraca = Math.hypot(a.peX, a.peZ);
-    return a.cargaKg > 0
-      ? '◆ Carga nas costas (' + a.cargaKg + ' kg) · praça a ' +
-        Math.round(dPraca) + ' m'
-      : '◆ A pé em Kuralis · ponto do Estado na praça a ' +
-        Math.round(dPraca) + ' m';
+    const dPraca = Math.hypot(a.peX - 19, a.peZ - 19);
+    const dGalpao = Math.hypot(a.peX - 96, a.peZ - 96);
+    const vel = a.peVelMS ? ' · ' + a.peVelMS.toFixed(1).replace('.', ',') + ' m/s' : '';
+    if (a.cargaKg > 0 && a.cargaLocal)
+      return '◆ Fardo do Estado (' + cargaCostasKg(a.cargaKg) +
+        ' kg nas costas) · galpão da fibra a ' + Math.round(dGalpao) + ' m' + vel;
+    if (a.cargaKg > 0)
+      return '◆ Carga nas costas (' + cargaCostasKg(a.cargaKg) +
+        ' kg) · deposite na praça a ' + Math.round(dPraca) + ' m' + vel;
+    return '◆ A pé em Kuralis · ponto do Estado na praça a ' +
+      Math.round(dPraca) + ' m' + vel;
   }
   if (a.cargaKg > 0) {
     const d = distPortoKm(a, a.destino);
@@ -1006,7 +1011,29 @@ function interagirAvatar() {
   const a = S.avatar;
   if (!a.ativo) { alternarAvatar(); return; }
   if (a.modo === 'pe') {
-    hudMsg.textContent = 'Ponto do Estado é na praça de Kuralis · Enter perto dela pega/entrega';
+    const dPraca = Math.hypot(a.peX - 19, a.peZ - 19);
+    const dGalpao = Math.hypot(a.peX - 96, a.peZ - 96);
+    if (a.cargaKg > 0 && a.cargaLocal && dGalpao <= 9) {
+      a.entregas++; a.cargaKg = 0; a.cargaLocal = false; a.cargaNome = '';
+      hudMsg.textContent = 'Fardo entregue no galpão da fibra. ' +
+        'O Estado agradece. Entregas: ' + a.entregas;
+    } else if (a.cargaKg > 0 && !a.cargaLocal && dPraca <= 7) {
+      a.depositoPraca = true; a.cargaKg = 0;
+      hudMsg.textContent = 'Carga depositada no ponto do Estado da praça';
+    } else if (a.cargaKg <= 0 && dPraca <= 7 && a.depositoPraca) {
+      a.depositoPraca = false; a.cargaKg = 120; a.cargaLocal = false;
+      hudMsg.textContent = 'Carga retirada do ponto do Estado · leve ao dirigível';
+    } else if (a.cargaKg <= 0 && dPraca <= 7) {
+      a.cargaKg = 36; a.cargaLocal = true; a.cargaNome = 'fardo de fibra';
+      hudMsg.textContent = 'Fardo do Estado nas costas (36 kg) · ' +
+        'entregue no galpão da fibra, a sudeste da praça';
+    } else {
+      hudMsg.textContent = a.cargaLocal
+        ? 'Galpão da fibra a ' + Math.round(dGalpao) + ' m · Enter perto dele entrega'
+        : 'Ponto do Estado na praça a ' + Math.round(dPraca) +
+          ' m · Enter perto dela pega/entrega';
+    }
+    salvarEntrega(); atualizarObjetivo();
     return;
   }
   if (!a.pousado) {
@@ -1032,8 +1059,48 @@ function interagirAvatar() {
         PORTOS[a.portoPerto].nome
       : 'A carga do Estado está em ' + PORTOS[a.origem].nome;
   }
+  salvarEntrega();
   atualizarObjetivo();
 }
+
+// Persistencia da entrega (padrao da qualidade): so nas transicoes,
+// nunca por frame. ?entrega=mandlav-suralis forca a rota p/ teste.
+function salvarEntrega() {
+  try {
+    const a = S.avatar;
+    localStorage.setItem('talaroa:entrega:v1', JSON.stringify({
+      origem: a.origem, destino: a.destino, cargaKg: a.cargaKg,
+      cargaNome: a.cargaNome, cargaLocal: !!a.cargaLocal,
+      entregas: a.entregas, wx: a.wx, wz: a.wz, pousado: a.pousado
+    }));
+  } catch (e) { /* sem storage: entrega vive na sessao */ }
+}
+(function restaurarEntrega() {
+  const a = S.avatar;
+  try {
+    const salvo = JSON.parse(localStorage.getItem('talaroa:entrega:v1') || 'null');
+    if (salvo && PORTOS[salvo.origem] && PORTOS[salvo.destino]) {
+      a.origem = salvo.origem; a.destino = salvo.destino;
+      a.cargaKg = Math.max(0, salvo.cargaKg || 0);
+      a.cargaNome = salvo.cargaNome || ''; a.cargaLocal = !!salvo.cargaLocal;
+      a.entregas = Math.max(0, salvo.entregas || 0);
+      if (isFinite(salvo.wx) && isFinite(salvo.wz)) {
+        a.wx = salvo.wx; a.wz = salvo.wz; a.pousado = !!salvo.pousado;
+      }
+    }
+  } catch (e) { /* idem */ }
+  const rota = new URLSearchParams(location.search).get('entrega');
+  if (rota) {
+    const [de, para] = rota.toLowerCase().split('-');
+    const i = PORTOS.findIndex(p => p.nome.toLowerCase() === de);
+    const j = PORTOS.findIndex(p => p.nome.toLowerCase() === para);
+    if (i >= 0 && j >= 0 && i !== j) {
+      a.origem = i; a.destino = j; a.cargaKg = 0; a.cargaLocal = false;
+      a.wx = PORTOS[i].wx; a.wz = PORTOS[i].wz; a.pousado = true;
+      a.vx = 0; a.vz = 0; a.altM = AVATAR.altMinM;
+    }
+  }
+})();
 
 // Som adaptativo (frente 1 do som, 23/12/2026): 5 camadas sintetizadas
 // sobre UM buffer de ruido marrom compartilhado (sem asset externo) —

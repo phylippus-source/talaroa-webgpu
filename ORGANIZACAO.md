@@ -1558,3 +1558,34 @@ acelerar e ver a rolagem do torque, compensar com A/D. Risco sem
 verificação visual: personagem pequeno/oculto atrás da câmera,
 rolagem exagerada, balanço enjoativo — números em `AVATAR`/
 `passoPe`/`equilibrioPe`, não redesenho.
+
+## Avatar item 3 — ponto do Estado, persistência e fechamento (23/12/2026)
+
+### Contrato
+
+- **Ponto do Estado a pé** (praça de Kuralis, banca sob o mastro):
+  Enter/botão perto dela pega fardo de fibra de 36 kg e entrega no
+  galpão da fibra a sudeste (~103 m); carga de porto pode ser
+  depositada e retirada na praça. Objetivo a pé mostra destino,
+  distância em metros, kg nas costas e velocidade atual.
+- **Persistência** `talaroa:entrega:v1` (padrão da qualidade, só nas
+  transições): origem/destino/carga/entregas/posição do dirigível
+  sobrevivem ao recarregar. `?entrega=mandlav-suralis` força a rota
+  p/ teste no G52.
+- Loop completo demonstrável: pegar no porto → voar com deriva e
+  torque → pousar → entregar → próxima carga no mesmo porto; e, no
+  recorte, praça → galpão com fardo nas costas afetando massa,
+  giro, balanço e velocidade.
+- Fora de escopo (decisão futura do autor): moeda/recompensa, prazo,
+  dano à carga, NPC/diálogo, inventário, múltiplas cargas, recortes
+  1:1 nos portos (pouso lá é escala-símbolo), posição fina de
+  Vantapo/Vespera (pendência de cânone registrada no item 1).
+
+### Onde testar / risco
+
+Recarregar a página mantém a entrega; `?entrega=suralis-vantapo`
+testa a perna NE. A pé: praça (vista 2 descendo) → Enter pega o
+fardo → galpão a sudeste → Enter entrega. Risco sem verificação
+visual: raio de interação apertado/largo, galpão difícil de achar
+sem marcador 3D (objetivo dá distância; bússola aponta o porto, não
+o galpão) — ajuste é número/texto, não redesenho.
