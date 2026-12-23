@@ -806,3 +806,14 @@ dentro do teto de 180.
 - Colisão acompanha o tipo (`alturaCasa`/`pisoCasas` com morph).
   Risco: impostor de longe achata os 5 tipos na mesma mancha — tipologia
   lê de perto/médio; encosta em Centralis/Vale pode flutuar um canto.
+
+## Casas frente 2: kit modular refinado (23/12/2026)
+
+Mesh 116 → 144 tri (teto 180). Janela em todas as faces (laterais +
+fundos), moldura da porta e guarda-corpo da varanda como detalhe
+(colapsam no Baixo), chaminé de pedra, galpão agroindustrial como
+módulo 5 (anexo alternativo só de Kuralis, faixa alta do hash — silo
+continua existindo) e zinco: parte das coberturas de telha vira chapa
+cinza-azulada por hash, sem atlas novo. Colisão do galpão incluída.
+Risco: relevo de janela/porta é overdraw de fragmento com a câmera
+colada na vila — validar FPS dentro da vila, não na vista geral.

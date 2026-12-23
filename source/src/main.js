@@ -403,7 +403,10 @@ const ANEXO_CASA = [[0.35,0.80],[0.30,0.30],[0.60,0.60],[0.45,0.55],[0.55,0.55]]
 function varianteAnexo(hash, tipo) {
   const v = (hash * 13.73 + 0.37) % 1;
   const lim = ANEXO_CASA[tipo | 0] || ANEXO_CASA[0];
-  return v < lim[0] ? 'varanda' : v < lim[1] ? 'silo' : null;
+  if (v < lim[0]) return 'varanda';
+  if (v >= lim[1]) return null;
+  // Kuralis: faixa alta do anexo vira galpao agroindustrial, nao silo.
+  return (tipo | 0) === 0 && v >= 0.65 ? 'galpao' : 'silo';
 }
 // Topo da casa (sem escala) p/ a colisão de telhado acompanhar a obra:
 // terreno não colide, fundação é degrau, parede sem telhado é mais baixa,
@@ -1671,9 +1674,10 @@ function initGL(note) {
     if (modulo>2.5) { // anexo: varanda (3) ou silo (4), variante por tipo
       float v=fract(hash*13.73+0.37);
       float quer = modulo<3.5 ? step(v,limAnexo.x-0.0001)
-        : step(limAnexo.x,v)*step(v,limAnexo.y-0.0001);
+        : modulo<4.5 ? step(limAnexo.x,v)*step(v,(tipo<0.5?0.65:limAnexo.y)-0.0001)
+        : step(0.5,1.0-tipo)*step(0.65,v)*step(v,0.7999); // galpao: so Kuralis
       g=smoothstep(0.80,1.00,obra)*quer;
-      ancora=vec3(modulo<3.5?3.4:4.35,0.0,0.0);
+      ancora=vec3(modulo<3.5?3.4:modulo<4.5?4.35:4.6,0.0,0.0);
     }
     g*=1.0-detalhe;
     // Palafita (tipo 4): fundacao solida some, postes+laje (aMod 0,25)
@@ -1706,6 +1710,9 @@ function initGL(note) {
     if(tipo>3.5&&modulo>2.5&&modulo<3.5&&uv.y>=0.5&&uv.x>=0.5) vuv.x-=0.5;
     vec3 tint = tipo<0.5?vec3(1.05,0.98,0.88):tipo<1.5?vec3(1.08,1.00,0.82):
       tipo<2.5?vec3(1.12,1.05,0.90):tipo<3.5?vec3(0.96,1.00,1.02):vec3(0.88,0.92,0.95);
+    // Zinco: parte das coberturas de telha vira chapa cinza-azulada.
+    if((modulo>1.5&&modulo<2.5||modulo>2.5&&modulo<3.5)&&telha>0.5&&fract(hash*7.31+0.13)>0.72)
+      tint*=vec3(0.72,0.80,0.92);
     vtom=tint*inst2.z; vpos=p;
     vnovo=(1.0-smoothstep(0.97,1.0,obra))*step(0.5,aMod); // madeira nova, mais clara
     gl_Position=mvp*vec4(p,1.0);
@@ -1793,6 +1800,30 @@ function initGL(note) {
     casaFace([[4.35+Math.cos(a1)*1.38,4.4,Math.sin(a1)*1.38],
               [4.35+Math.cos(a0)*1.38,4.4,Math.sin(a0)*1.38],[4.35,5.95,0]],'palha',E,4);
   }
+  // Kit modular refinado (frente 2): janela em todas as faces, moldura
+  // da porta (detalhe), guarda-corpo da varanda (detalhe), chamine e
+  // galpao agroindustrial (modulo 5, anexo alternativo de Kuralis).
+  for (const sx of [-1,1]) {
+    const f=[[sx*2.83,1.5,-0.42],[sx*2.83,1.5,0.42],[sx*2.83,2.3,0.42],[sx*2.83,2.3,-0.42]];
+    casaFace(sx>0?f:f.reverse(),'madeira',[0.62,0.55,0.94,0.95],1);
+  }
+  casaFace([[0.42,1.5,-2.33],[-0.42,1.5,-2.33],[-0.42,2.3,-2.33],[0.42,2.3,-2.33]],
+    'madeira',[0.62,0.55,0.94,0.95],1); // janela dos fundos
+  casaFace([[-0.68,0.7,2.32],[0.68,0.7,2.32],[0.68,2.34,2.32],[-0.68,2.34,2.32]],
+    'madeira',[0.4,0,0.6,1],1.5); // moldura atras da porta (detalhe)
+  casaFace([[4.62,1.05,-1.9],[4.62,1.05,1.9],[4.62,1.45,1.9],[4.62,1.45,-1.9]],
+    'madeira',[0.4,0.42,0.6,0.58],3.5); // guarda-corpo frente (detalhe)
+  for (const sz of [-1,1])
+    casaFace([[2.9,1.05,sz*1.9],[4.62,1.05,sz*1.9],[4.62,1.45,sz*1.9],[2.9,1.45,sz*1.9]],
+      'madeira',[0.4,0.42,0.6,0.58],3.5);
+  casaFace([[1.9,3.6,0.55],[2.5,3.6,0.55],[2.5,5.35,0.55],[1.9,5.35,0.55]],'pedra',E,2);
+  casaFace([[2.5,3.6,-0.05],[2.5,3.6,0.55],[2.5,5.35,0.55],[2.5,5.35,-0.05]],'pedra',E,2);
+  // Galpao (modulo 5): caixa larga baixa + telhado de duas aguas raso.
+  casaFace([[3.0,0,2.2],[6.2,0,2.2],[6.2,2.2,2.2],[3.0,2.2,2.2]],'madeira',E,5);
+  casaFace([[6.2,0,-2.2],[3.0,0,-2.2],[3.0,2.2,-2.2],[6.2,2.2,-2.2]],'madeira',E,5);
+  casaFace([[6.2,0,2.2],[6.2,0,-2.2],[6.2,2.2,-2.2],[6.2,2.2,2.2]],'madeira',E,5);
+  casaFace([[2.85,2.2,2.45],[6.35,2.2,2.45],[6.35,3.15,0],[2.85,3.15,0]],'palha',E,5);
+  casaFace([[6.35,2.2,-2.45],[2.85,2.2,-2.45],[2.85,3.15,0],[6.35,3.15,0]],'palha',E,5);
   // Palafita do tipo 4 (aMod 0,25): 4 postes + laje de deck; nos outros
   // tipos colapsa no shader e a fundacao solida aparece.
   for (const sx of [-1,1]) for (const sz of [-1,1]) {
@@ -1917,6 +1948,10 @@ function initGL(note) {
           teto = Math.max(teto, pisoComBorda(base,
             base + (0.5 + 2.15 * gAnexo) * escala,
             distForaRetangulo(lx - 3.75 * morph[0], lz, 1.15 * morph[0], 2.05 * morph[1]), 1.0));
+        else if (variante === 'galpao')
+          teto = Math.max(teto, pisoComBorda(base,
+            base + 3.15 * gAnexo * escala,
+            distForaRetangulo(lx - 4.6 * morph[0], lz, 1.75 * morph[0], 2.45 * morph[1]), 1.0));
         else if (variante === 'silo')
           teto = Math.max(teto, pisoComBorda(base,
             base + 5.95 * gAnexo * escala,
