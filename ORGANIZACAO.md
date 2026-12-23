@@ -1720,3 +1720,8 @@ autor no Moto G52.
   depositada, fardo local não vira carga de porto (nem subindo do
   recorte com ele, nem no reload: volta pra praça) e save corrompido
   (NaN/kg absurdo) é grampeado na restauração.
+- **Vista desliga o avatar em vez de brigar com ele:** pilotando, o
+  centro segue o dirigível a cada frame, então tecla/ícone de vista
+  saltava e a câmera voltava sozinha no frame seguinte (a pé,
+  teleportava o personagem). `irParaVista` agora desativa o avatar
+  (aria/classe sincronizados) e o HUD diz que desligou.

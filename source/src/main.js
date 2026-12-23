@@ -933,12 +933,18 @@ function atualizarInstrumentos() {
 // initGL (S.ready=false) a distância é ignorada, semântica atual das teclas.
 function irParaVista(i) {
   const v = VISTAS_FOCO[i]; if (!v) return;
+  // Pilotando/a pe, o centro segue o avatar a cada frame: saltar pra
+  // vista sem desligar fazia a camera voltar sozinha no frame seguinte
+  // (e a pe teleportava o personagem). Vista = camera livre, dito no HUD.
+  const estavaAvatar = S.avatar.ativo;
+  if (estavaAvatar) alternarAvatar();
   S.centerX = clamp(v.wx, -520, 520); S.centerZ = clamp(v.wz, -520, 520);
   S.yaw = v.yaw; S.pitch = clampPitch(v.pitch);
   S.velYaw = 0; S.velPitch = 0; // vista nova não herda o giro do arrasto anterior
   if (S.ready) { S.distTarget = clampDist(v.dist); S.targetY = alvoTerrenoY(S.centerX, S.centerZ, v.dist); }
   S.vistaAtiva = i;
-  hudMsg.textContent = v.name + ' — ' + v.role;
+  hudMsg.textContent = v.name + ' — ' + v.role +
+    (estavaAvatar ? ' · avatar desligado (botão do dirigível volta a pilotar)' : '');
 }
 // Controle mínimo e reversível da época (sem UI nova): ,/. ajusta de 5 em
 // 5%, T reconstrói a vila do terreno à pronta em ~10 s (moveCamera avança).
