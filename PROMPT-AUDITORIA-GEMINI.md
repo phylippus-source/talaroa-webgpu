@@ -1,19 +1,28 @@
 <!--
-COMO USAR (Phylippus, pelo celular — não baixar nada):
-1. Abra o Gemini e use o modo Tarefa/Tasks se ele aparecer: no plano
-   gratuito é lá que o Helium é garantido; no chat comum gratuito só há
-   "Auto", que pode cair num modelo leve. Se houver seletor de modelo,
-   escolha Helium; se houver nível de raciocínio, escolha Alto/High
-   (o padrão ao trocar de modelo é Baixo/Low — confira).
-   Alternativa com contexto de verdade: Google AI Studio, modelo
-   gemini-helium, raciocínio High.
-2. Cole SOMENTE a mensagem curta abaixo (entre as linhas ---).
-3. A cada resposta dele, copie e cole no Kura-Os antes de pedir o
-   próximo checkpoint. Se a janela acabar, o que já veio está guardado.
-4. Réplicas: "continue com o próximo checkpoint" em raciocínio Médio;
-   Alto só na missão central e na síntese final.
+COMO USAR (Phylippus — Google AI Pro, pelo celular, sem baixar nada):
+Você assina o Google AI Pro: contexto de 1M de tokens de verdade e
+janela larga. Não vale aqui o teto de 32 mil tokens nem o "Auto" do
+plano gratuito — dá pra colar o prompt inteiro de uma vez e deixar ele
+ler README + ORGANIZACAO + código sem economizar leitura.
+1. Abra o Gemini, conversa nova. Se houver seletor de modelo, escolha
+   Helium (não deixe no Auto). Raciocínio: Alto/High como padrão —
+   atenção, ao trocar de modelo o nível volta pra Baixo/Low, confira
+   e suba na mão. Nos checkpoints centrais C1 e C2 pode subir um
+   nível acima do Alto. Evite o máximo/xhigh: alucinação dobra nele
+   (~18% contra ~8%) e auditoria com número inventado não vale nada.
+2. Cole o prompt INTEIRO abaixo, de <role> até </output_contract>,
+   numa única mensagem. Ele já traz missão, guardrails, checkpoints
+   e formato — não resuma, não edite.
+   Alternativa curta, se colar tudo pelo celular falhar: a mensagem
+   entre as linhas --- logo abaixo, apontando pro arquivo no GitHub.
+3. Ele entrega UM checkpoint por mensagem e para. A cada resposta,
+   copie e cole no Kura-Os antes de pedir o próximo — token sobrando
+   não é motivo pra perder entrega se a conversa travar.
+4. Réplicas: "continue com o próximo checkpoint". Raciocínio Alto no
+   C0, C3 e C4; um nível acima permitido no C1 e C2; Médio só pra
+   confirmação curta.
 
---- MENSAGEM CURTA PARA COLAR ---
+--- MENSAGEM CURTA ALTERNATIVA ---
 Leia e execute exatamente o arquivo PROMPT-AUDITORIA-GEMINI.md deste
 repositório, começando pelo README.md, um checkpoint por mensagem,
 sem resumir nem desviar da missão, dos guardrails e do formato:
@@ -69,13 +78,15 @@ decida), nome final.
 
 <context>
 Repo: phylippus-source/talaroa-webgpu, branch turno-noite-20261222.
-Leia nesta ordem: README.md (estado, missão, tabela Far Cry 4,
-guardrails, histórico de defeitos), ORGANIZACAO.md (diário técnico,
-contratos e números) e o código em source/src/main.js (~4.840 linhas),
-source/template.html e source/build.mjs. Se o contexto da sua janela
-não couber tudo, leia README inteiro + os trechos do main.js de cada
-frente visual (qualidade/QUAL, texturas, render, recorte, avatar) e
-declare o que ficou de fora.
+O autor assina Google AI Pro: você tem contexto de 1M de tokens e
+janela larga — use. Leia nesta ordem, sem economizar: README.md
+inteiro (estado, missão, tabela Far Cry 4, guardrails, histórico de
+defeitos), ORGANIZACAO.md inteiro (diário técnico, contratos e
+números) e o código: source/src/main.js inteiro (~4.840 linhas),
+source/template.html e source/build.mjs. Contexto grande não é
+desculpa pra ler por cima: número citado tem que vir de arquivo lido,
+com arquivo:linha. Se mesmo assim algo ficar de fora, declare
+"não li X" no C0.
 
 O jogo: exploração 3D da Grande Ilha de Talaroa (550.000 km², 50M hab.,
 tecnologia de massa 1968–1975, Índico Sul) no navegador, motor próprio
@@ -119,7 +130,11 @@ Restrições sagradas — violar qualquer uma descarta a proposta inteira:
 </constraints>
 
 <checkpoints>
-Um checkpoint por mensagem, nesta ordem, parando ao fim de cada um:
+Um checkpoint por mensagem, nesta ordem, parando ao fim de cada um e
+esperando o autor pedir o próximo — mesmo com janela larga, entrega
+parcial guardada vale mais que relatório inteiro perdido. Esforço de
+raciocínio combinado com o autor: Alto como padrão; C1 e C2 podem
+rodar um nível acima; máximo/xhigh está fora (alucinação dobrada).
 - C0 Leitura estática: o que você leu e o que não leu; mapa de custo
   estimado por sistema visual e por nível (draw calls contados no
   código, vértices/triângulos estimados por instância, taps/oitavas de
