@@ -12,24 +12,39 @@ mais acontecer.
    inteiro se ele conseguir ler o arquivo pelo link; se ele disser
    que não abre o link, anexe este arquivo + README.md +
    source/src/main.js atuais.
-3. Ele entrega UM checkpoint curto por mensagem e para. A cada
+3. O D0 JÁ FOI ENTREGUE (sobre 525aede) e verificado pelo enxame:
+   8 itens verdadeiros, 3 parciais, nenhum falso. Depois dele
+   entraram b594865, c741baa e a2dcbb3 (Gemini/autor). NÃO peça D0
+   de novo: a próxima mensagem é a de sincronização abaixo, e a
+   resposta dele já é o D1 sobre o código novo.
+4. Ele entrega UM checkpoint curto por mensagem e para. A cada
    resposta, copie e cole no Kura-Os ANTES de pedir o próximo — se a
    janela fechar no meio, o que já chegou está guardado.
-4. Réplica padrão: "continue com o próximo checkpoint, mesmo formato,
+5. Réplica padrão: "continue com o próximo checkpoint, mesmo formato,
    sem executar nada".
 
---- MENSAGEM CURTA (colar no Claude) ---
-Você é o segundo auditor externo do jogo Talaroa. Leia e siga
-exatamente o arquivo PROMPT-AUDITORIA-CLAUDE.md da branch
-turno-noite-20261222, sem desviar da missão, dos guardrails e do
-formato: https://github.com/phylippus-source/talaroa-webgpu/blob/turno-noite-20261222/PROMPT-AUDITORIA-CLAUDE.md
-Regras inegociáveis desta conversa: leitura 100% estática (proibido
-executar código, harness, navegador, build ou testes), um checkpoint
-curto por mensagem começando pelo D0, entrega na mensagem e parada
-obrigatória ao fim de cada checkpoint. Não analise o que já passou: sua missão é tirar o visual atual do
-render infantil e levá-lo a profissional/realista estilo Far Cry 4 /
-Abyssal Garden, na ordem de impacto do prompt.
---- FIM DA MENSAGEM CURTA ---
+--- MENSAGEM DE SINCRONIZAÇÃO (colar no Claude, esforço Alto) ---
+Sincronize antes do D1: seu D0 foi sobre 525aede e foi verificado
+(8 verdadeiros, 3 parciais, nenhum falso — onde errou, errou pra
+menos). Depois entraram três commits: b594865 (troca seca do
+recorte 1:1 sempre opaco, split-toning no grade, moiré da água,
+borda de nuvem, tanque), c741baa (céu azul com nuvens procedurais
+FBM, copa de árvore em 4 lóbulos mais escuros, silo/fardos com
+detalhe, sub-bosque encolhido e escurecido, exclusões alargadas,
+novo source/src/flora.js) e a2dcbb3 (véu uVeu removido do chão e
+do saidaLocal, névoa 0.92→0.82, nitidez pós-troca). Topo atual:
+a2dcbb3. Releia o PROMPT-AUDITORIA-CLAUDE.md atualizado na branch
+turno-noite-20261222 — ele traz o que já foi resolvido (não
+proponha de novo), o que do seu D0 segue válido e o que ficou com
+número velho: https://github.com/phylippus-source/talaroa-webgpu/blob/turno-noite-20261222/PROMPT-AUDITORIA-CLAUDE.md
+Faça git fetch e leia SÓ o diff b594865..a2dcbb3 + o prompt novo;
+não reanalise o resto, não execute nada, esforço Alto no máximo.
+Entregue: (1) confirmação de sincronização em no máximo 5 linhas —
+o que invalida/confirma do D0; (2) o D1 (soluções dos itens 1–2)
+já sobre o código novo, lembrando que a luz do capim é
+compartilhada com casas/props — a correção do 1.1 é no chão ou na
+luz inteira, não no capim sozinho. Um checkpoint e pare.
+--- FIM DA MENSAGEM DE SINCRONIZAÇÃO ---
 -->
 
 # Auditoria externa do Talaroa — Claude (do infantil ao profissional)
@@ -85,10 +100,16 @@ nascem da tragédia, sem exceção:
 </tragedia_que_nao_se_repete>
 
 <estado_auditoria>
-Estado em 23/12/2026, branch turno-noite-20261222, base 70e501e
-(confira o topo real ao abrir; se houver commit mais novo, cite-o).
-Contexto apenas, do que JÁ EXISTE no código — não analise, não
-revise, não reproponha; construa por cima.
+Estado em 23/12/2026, branch turno-noite-20261222, topo a2dcbb3
+(confira o topo real ao abrir; se houver commit mais novo, cite-o
+e leia só o delta). Contexto apenas, do que JÁ EXISTE no código —
+não analise, não revise, não reproponha; construa por cima.
+
+SEU D0 JÁ FOI ENTREGUE E VERIFICADO (não refaça): diagnóstico dos
+itens 1–2 sobre 525aede, conferido contra o código pelo enxame —
+8 verdadeiros, 3 parciais, nenhum falso. O que segue válido e o
+que ficou com número velho está em <pos_d0> abaixo. Sua próxima
+entrega é a sincronização em 5 linhas + D1 sobre a2dcbb3.
 
 FEITO E EXECUTADO a partir do Gemini Helium (um commit por item,
 bateria de testes verde em cada publicação, heightmap/editor/
@@ -137,6 +158,107 @@ do dirigível.
 
 Água local viva (C2-3 do auditor anterior) segue em andamento por
 outra via; no item 7 trate só do que falta de reflexo/leitura.
+<pos_d0>
+DEPOIS DO SEU D0 entraram três commits (autor/Gemini). NÃO proponha
+de novo o que eles já resolveram; recalcule o que ficou velho.
+
+b594865 — fix(visual) troca seca do recorte 1:1 (main.js +44/−19):
+fim do crossfade fantasma (troca em t=0.5, recorte sempre opaco
+alfa=1.0, recortePleno já em t>=0.5 sem trava distLocalM<=180);
+véu da troca mais forte; grade com split-toning Abyssal Garden
+(sombra azulada × luz quente), piso de sombra
+vec3(0.018,0.030,0.048), saturação 1.04, contraste 1.04, gama
+0.89, raio de luz da mata 0.32→0.55; moiré da água cortado
+(marFade) e espuma com fade; nuvem com borda radial macia;
+tanque da praça com borda de pedra e água mais escura; dirigível
+com piso de voo solo+45 m. ATENÇÃO: reintroduziu smoothstep de
+bordas invertidas — smoothstep(520.0,120.0,dCam) na espuma e
+smoothstep(1.0,0.25,vr) na nuvem — mesma classe indefinida em
+GLSL corrigida em 093f07e; confira e trate no D4 se ainda houver.
+
+c741baa — feat(visual) céu azul, nuvens, flora.js, silo e grama
+(main.js +53/−29, flora.js novo +157, build.mjs, test_flora.mjs):
+- Céu: zênite de dia puxado pra vec3(0.16,0.44,0.84) por
+  uSolForca, gradiente pow(elev,0.52) e nuvens procedurais FBM
+  (3 oitavas de value noise + detalhe, smoothstep(0.56,0.88,n),
+  cor dia branco-dourado × noite azul-escuro). Item 5 NÃO está
+  mais "céu chapado sem nuvem": o que resta é custo de fragmento
+  do FBM em tela cheia no Baixo, leitura de horizonte/névoa e
+  integração nuvem×hora — proponha só o resíduo, com número.
+- Véu curto uVeu^6 no chão e no saidaLocal — SUPERADO pelo
+  a2dcbb3 abaixo; não proponha véu.
+- Árvore tipo 0: copa virou 4 lóbulos bipiramidais em camadas,
+  cores mais escuras ([0.15,0.29,0.14] a [0.24,0.41,0.18]),
+  tronco 6 lados. Item 6 não é mais "copa dupla lisa": resta
+  volume/luz atravessando, variação entre árvores e tronco/galho.
+- Silo com base de pedra, anéis e moldura de porta; fardos com
+  cintas. Não reproponha detalhe de silo/fardo; casas (item 3)
+  seguem de maquete — é nelas que o D2 deve mirar.
+- Sub-bosque encolhido e escurecido: escala XZ ×0.72 e Y ×0.58,
+  samambaia 1.85/0.90→1.45/0.82, arbusto 2.55/1.95→1.75/1.18;
+  cores base/ponta escurecidas (ponta do capim
+  [0.42,0.56,0.19]→[0.32,0.42,0.19], matiz ~75°→~86°, valor
+  56%→42% antes de luz/grade); brilho por hash 0.86+0.28h →
+  0.88+0.24h. Exclusões alargadas: ruaMeia +0.8/+0.5 e folga
+  +0.4/+0.3, avenida 9.4→10.2, praça 34.5→35.5, margem de
+  obstáculo 0.55→2.2 m.
+- source/src/flora.js NOVO (entrou no build antes do main.js):
+  TalaroaFlora com biomePalette de 6 biomas, generateTreeCluster
+  (3–5 lóbulos), allowGrass, grassBladeProfile e
+  buildHorizonRing, com test_flora.mjs. Confira você mesmo se
+  main.js USA TalaroaFlora ou se é módulo ainda não integrado —
+  se não usa, a proposta certa é integrar (paleta/perfil) ou
+  remover, não criar um segundo sistema de flora por cima. Nota:
+  grassTip de kuralis no flora.js é [0.42,0.68,0.38], mais neon
+  que a ponta atual do shader — integrar sem corrigir regride
+  o item 1.
+
+a2dcbb3 — fix(recorte) nitidez pós-troca (main.js +2/−6): véu
+uVeu REMOVIDO do chão 1:1 e do saidaLocal; fator de névoa local
+0.92→0.82 nos dois. Troca seca agora sem véu nenhum e cena mais
+nítida em 50–100% do recorte. Não proponha crossfade, opacidade
+gradual nem véu: resolvido e aprovado no olho do autor.
+
+O QUE DO SEU D0 SEGUE VÁLIDO (confirmado, intacto pelos commits):
+- 1.1 sóis diferentes chão × capim/casa (R/B ~1.20 × ~0.94): o
+  chão é o estranho; capim combina com casas/props no mesmo
+  iluminarHemisferio. Corrigir só o capim quebra o par.
+- 1.4 chão sem N·L por pixel/direção viva e solTinta branca
+  ~07:40–16:20 (a modulação por uSolDir.y/uSolForca/uSolTinta e
+  sombra existe; falta direção).
+- 1.5 capim ignora sombraLocal (nem recebe nem projeta; fora do
+  blob do Baixo).
+- 2.2 clone: uma malha, 3 lâminas a 120°, tipos = forma esticada
+  + cor, hEsc acoplando largura e altura.
+- 2.3 hash hSel acoplado tipo+brilho e matiz sem variação
+  (faixas novas de brilho na várzea: arbusto ~0.88–0.90,
+  samambaia ~0.90–0.95, capim ~0.95–1.12 — recalcule).
+- 2.4 normal quase vertical (y 0.94–0.98), sem lado claro/escuro
+  dentro do tufo.
+- 2.6 brotamento no snap (tufo surge a ~81/53/57% do tamanho;
+  centro é centroLocal, não a câmera) e disco de raio
+  26/36/46 m.
+
+O QUE FICOU COM NÚMERO VELHO (recalcule sobre a2dcbb3, direção do
+diagnóstico de pé):
+- 1.2 grade: constantes novas do b594865 (split-toning, piso de
+  sombra, saturação 1.04, contraste 1.04, gama 0.89). Cinza
+  0.20→0.39 e 0.40→0.63 eram do grade antigo; piso+gama menor
+  levantam a sombra ainda mais. Limites de saturação do
+  test_besiege.mjs seguem valendo — leia o teste desta vez.
+- 1.3 verde-limão: ponta nova [0.32,0.42,0.19]; o RGB final
+  167,192,91 (na verdade ~172–182,196–205,98–110 com AO de ponta
+  e hash) não vale mais. Recalcule com luz+grade novos.
+- 2.1 lâmina-placa: medidas novas aproximadas — capim largura
+  0.16–0.30 m × altura 0.24–0.49 m; samambaia 0.23–0.42 ×
+  0.20–0.40; arbusto 0.28–0.51 × 0.29–0.58. Placa continua
+  placa, mas não é mais "folha de 1 m quase da altura de uma
+  pessoa": proponha sobre a escala nova.
+- 2.5 cobertura: tufo menor + exclusões maiores = cobertura
+  ainda menor que os ~9/13/18% reais estimados. Recalcule e
+  confira o teto de instâncias (Médio encostava no cap 1.200).
+</pos_d0>
+
 </estado_auditoria>
 
 <mission_summary>
@@ -146,22 +268,25 @@ Baixo (Moto G52) nem desperdiçar o Alto. Trabalhe a lista do autor
 NESTA ORDEM de impacto — cada item com diagnóstico numerado do que
 denuncia o infantil hoje (valores de cor/luz/escala no código) e
 solução executável com orçamento nos três níveis:
-1. PALETA E LUZ — verde neon saturado e luz chapada: dessaturar para
-   verdes naturais por bioma, contraste sol/sombra, temperatura de
-   cor por hora, bounce; números de cor antes/depois.
-2. SUB-BOSQUE — lâminas gigantes e uniformes virando moita: escala,
-   variação de altura/cor/rotação, densidade por distância, quebra
-   de silhueta, sem virar tapete de triângulos.
+1. PALETA E LUZ — resíduo pós c741baa: cor do capim já escureceu,
+   mas 1.1 (sóis diferentes), 1.2 (grade levanta sombra, números
+   novos) e 1.4/1.5 seguem abertos. Dessaturar por bioma só onde
+   ainda houver neon, contraste sol/sombra, temperatura por hora.
+2. SUB-BOSQUE — tufo já encolheu/escureceu (c741baa); resíduo é
+   clone, hash acoplado, normal sem volume, cobertura rala e
+   brotamento (2.2–2.6). Variação de forma/cor, densidade por
+   distância e quebra de silhueta sem tapete de triângulos.
 3. CASAS DE MAQUETE — telha e parede sem textura real, sem sombra de
    contato: material procedural legível (telha, madeira, reboco),
    AO de beiral/base, variação por casa, escala de detalhe certa.
 4. CHÃO FELTRO LISO — micro-relevo, manchas de umidade/terra,
    transição rua→capim→mata, detalhe que lê chão pisado de perto.
-5. NÉVOA VÉU BRANCO E CÉU CHAPADO — névoa com cor do céu/hora,
-   profundidade atmosférica, gradiente e sol legíveis, horizonte que
-   não lava a cena.
-6. ÁRVORES COPA DE GEMA — volume de copa crível: camadas, variação,
-   tronco/galho legível, luz atravessando sem faceta de cristal.
+5. NÉVOA E CÉU — céu azul + nuvens FBM e névoa 0.82 sem véu já
+   entraram (c741baa/a2dcbb3); resíduo: custo do FBM no Baixo,
+   cor da névoa × céu/hora, profundidade e horizonte sem lavar.
+6. ÁRVORES — copa já virou 4 lóbulos escuros e flora.js existe;
+   resíduo: variação entre árvores, tronco/galho, luz atravessando
+   a copa e integração (ou remoção) do TalaroaFlora.
 7. ÁGUA E REFLEXO — canal/tanque/poça com brilho de sol, fresnel e
    margem molhada (sem religar o oceano global no recorte).
 8. PÓS E GRADAÇÃO — curva de cor, vinheta, bloom contido, nitidez;
@@ -230,12 +355,13 @@ Restrições sagradas — violar qualquer uma descarta a proposta inteira:
 Um checkpoint por mensagem, nesta ordem, parando ao fim de cada um.
 Esforço Alto no máximo, Extra proibido, teto ~1.200 palavras por
 checkpoint. Cada checkpoint autossuficiente; o mais valioso primeiro:
-- D0 MENOR ENTREGÁVEL ÚTIL: o que leu e não leu (arquivo a arquivo),
-  confirmação em 5 linhas de missão e guardrails, e seu diagnóstico
-  numerado dos itens 1–2 (paleta/luz e sub-bosque) — valores atuais
-  no código que produzem o infantil. Sem solução ainda. Pare.
-- D1 Soluções executáveis dos itens 1–2, formato abaixo, com cores/
-  parâmetros antes→depois e orçamento nos três níveis. Pare.
+- D0 JÁ ENTREGUE E VERIFICADO sobre 525aede (não refaça). Se esta
+  for uma conversa nova sem o D0 no histórico, NÃO o reproduza:
+  trate <pos_d0> como o diagnóstico vigente e comece pelo D1.
+- D1 Sincronização em no máximo 5 linhas (o que b594865..a2dcbb3
+  invalida/confirma do D0) + soluções executáveis dos itens 1–2
+  sobre a2dcbb3, formato abaixo, cores/parâmetros antes→depois
+  com os valores NOVOS e orçamento nos três níveis. Pare.
 - D2 Itens 3–4 (casas e chão): diagnóstico + soluções. Pare.
 - D3 Itens 5–6 (névoa/céu e árvores): diagnóstico + soluções. Pare.
 - D4 Itens 7–8 (água/reflexo e pós/gradação) + síntese em 10 linhas:
@@ -267,7 +393,7 @@ custo Baixo, custo Alto, risco, ordem de execução sugerida.
 <output_contract>
 Critério de sucesso: cada mensagem sua, sozinha, já vale a janela que
 custou — o enxame executa item a item sem adivinhar e o autor aprova
-ou recusa olhando um número e uma tela. Comece agora pelo D0, curto,
+ou recusa olhando um número e uma tela. Comece agora pela sincronização + D1, curto,
 e pare esperando o autor pedir o D1. Nada de executar, nada de
 Extra, nada de relatório gigante em silêncio: entregue cedo, entregue
 em pedaços, e que sobre token no fim.
