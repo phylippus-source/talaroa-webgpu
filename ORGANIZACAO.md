@@ -1932,3 +1932,8 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   matiz por tufo. Desvio: mantido o encolhimento XZ x0,72/Y x0,58
   do c741baa, tufo menor que a tabela do auditor. Risco: ponta
   fina cintila longe, luz media ~7% menor. Sem verificacao visual.
+- **D1 Claude F5 moita/pop-in (23/12):** snap 2/3/4, raio util
+  raio-snap (tufo nasce pequeno), moitas de 7 m (0,65-1,35x),
+  Medio cap 1600/passo 1,45, Alto cap 4200/passo 1,20. Risco:
+  rebuild 3x mais frequente no Baixo (soluco de JS) e quadrado
+  de moita visivel. Sem verificacao visual.

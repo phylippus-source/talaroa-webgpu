@@ -3766,9 +3766,11 @@ function initGL(note) {
   // Exclusoes espelham recProg (rua/avenida/praca/patios/canal) e
   // obstaculosRecorte (casa/anexo/silo/galpao/banca).
   const SUB_BOSQUE_CFG = {
-    baixo: { cap: 480,  passo: 1.90, raio: 26, snap: 6 },
-    medio: { cap: 1200, passo: 1.60, raio: 36, snap: 6 },
-    alto:  { cap: 3200, passo: 1.35, raio: 46, snap: 8 } };
+    // F5 (D1 Claude): snap curto mata o brotamento; caps Medio/Alto
+    // sobem p/ nao cortar fileira em campo aberto.
+    baixo: { cap: 480,  passo: 1.90, raio: 26, snap: 2 },
+    medio: { cap: 1600, passo: 1.45, raio: 36, snap: 3 },
+    alto:  { cap: 4200, passo: 1.20, raio: 46, snap: 4 } };
   const sbCfg = SUB_BOSQUE_CFG[nivelSnapshotRecorte] || SUB_BOSQUE_CFG.baixo;
   const sbPos = [], sbDados = []; // sbDados = (fracH 0..1, lateral)
   // F4 (D1 Claude): 5 laminas de 1 tri, alturas/aberturas distintas —
@@ -3893,8 +3895,9 @@ function initGL(note) {
         hashSB(gx,gz,5)*6.28318], k*4);
       // F4: hash desacoplado — tipo (sal 3), largura (4), brilho/matiz
       // (6) e altura (7) independentes; antes hSel mandava em tudo.
-      sbI2Data.set([0.8+hEsc*0.65, tipo,
-        (margemCanal?1.25:1.0)*(0.55+hashSB(gx,gz,7)*1.15),
+      const moita=0.65+0.70*hashSB(Math.floor(x/7),Math.floor(z/7),8);
+      sbI2Data.set([(0.8+hEsc*0.65)*moita, tipo,
+        (margemCanal?1.25:1.0)*(0.55+hashSB(gx,gz,7)*1.15)*moita,
         hashSB(gx,gz,6)], k*4);
       k++;
     }
@@ -3922,7 +3925,7 @@ function initGL(note) {
     gl.uniform1f(subBosqueU.epoca, S.epoca);
     gl.uniform1f(subBosqueU.tempo, tempo);
     gl.uniform1f(subBosqueU.vento, QUAL[S.qualidade].vento);
-    gl.uniform1f(subBosqueU.raio, sbCfg.raio);
+    gl.uniform1f(subBosqueU.raio, sbCfg.raio - sbCfg.snap); // F5: nasce pequeno na borda
     setTinta(subBosqueU, tinta);
     const comps=[3,2,4,4], bufs=[sbVbo,sbDbo,sbI1Buf,sbI2Buf];
     for (let a = 0; a < 4; a++) {
