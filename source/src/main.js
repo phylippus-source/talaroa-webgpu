@@ -2066,15 +2066,16 @@ function initGL(note) {
     // ciano eletrico, encosta verde-limao fluorescente no Moto G52). A paleta
     // dos biomas ja vem pre-compensada p/ estes valores; nao subir sem
     // revalidar os limites de saturacao em test_besiege.mjs.
-    c = saturacao(c * 1.05, 1.05); // F2: exposicao 1.18->1.05 (veio leitoso)
+    // F2 (Claude) + curva S na luminancia (Abyssal Garden W_POST)
+    c = saturacao(c * 1.05, 1.05);
     c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14);
-    // Split-toning estilo Abyssal Garden sem esmagar sombra/noite em #000
-    float lumG = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c *= mix(vec3(0.90, 0.97, 1.07), vec3(1.05, 1.01, 0.92), smoothstep(0.15, 0.82, lumG));
-    c = max(c, vec3(0.018, 0.030, 0.048));
-    c = saturacao(c, 1.04);
-    c = (c - 0.5) * 1.00 + 0.5; // F2: contraste 1.04->1.00
-    return pow(clamp(c, 0.0, 1.0), vec3(0.96)); // F2: gama 0.89->0.96
+    float l0 = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float lS = mix(l0, l0 * l0 * (3.0 - 2.0 * l0), 0.45);
+    c *= lS / max(l0, 0.0001);
+    c = mix(c, vec3(lS), smoothstep(0.55, 1.0, lS) * 0.10);
+    c = mix(vec3(lS), c, 0.96) + vec3(0.006, 0.002, 0.0);
+    c = max(c, vec3(0.014, 0.024, 0.040));
+    return pow(clamp(c, 0.0, 1.0), vec3(0.96));
   }`;
   const GLSL_ATLAS = `
   uniform sampler2D uAtlas; uniform float uAtlasTexel;
@@ -2318,22 +2319,8 @@ function initGL(note) {
   const atlasTex = criarAtlasTexturas(gl, S.qualidade);
   const atlasTexel = 1 / tamanhoAtlasTexturas(S.qualidade);
   const detailTex = (() => {
-    const N = 256, data = new Uint8Array(N * N * 4);
-    let seed = 4700; const rnd2 = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const grid = new Float32Array(64 * 64); for (let i = 0; i < grid.length; i++) grid[i] = rnd2();
-    const sample = (x, y, s) => {
-      const gx = x / N * s, gy = y / N * s, x0 = Math.floor(gx) % 64, y0 = Math.floor(gy) % 64;
-      const x1 = (x0 + 1) % 64, y1 = (y0 + 1) % 64, fx = gx - Math.floor(gx), fy = gy - Math.floor(gy);
-      const a = grid[y0 * 64 + x0], b = grid[y0 * 64 + x1], c = grid[y1 * 64 + x0], d = grid[y1 * 64 + x1];
-      return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
-    };
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const i = (y * N + x) * 4;
-      data[i] = 255 * (sample(x, y, 4) * 0.6 + sample(x, y, 16) * 0.4);
-      data[i + 1] = 255 * (sample(x, y, 12) * 0.6 + sample(x, y, 48) * 0.4);
-      data[i + 2] = 255 * (sample(x, y, 32) * 0.5 + sample(x, y, 64) * 0.5);
-      data[i + 3] = 255;
-    }
+    const N = S.qualidade === 'alto' ? 512 : 256;
+    const data = TalaroaDetailTex.buildDetailRGBA(N);
     const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -3332,7 +3319,12 @@ function initGL(note) {
     // mudar. uAmbiente fica: sem ele a formula do auditor dava
     // ~[0,69,0,76,0,84] a meia-noite (chao aceso); com ele, noite
     // segue [0,16,0,20,0,30] e as 14h o fator e ~[1,14,1,05,0,94].
-    col*=uAmbiente*mix(mix(0.66,0.84,uNoite),1.08,smoothstep(0.0,0.85,uSolDir.y))
+    // F1 (Claude) + normal map rg do detailTex iluminado pelo sol (micro-relevo real no chao)
+    vec2 nmA=texture(detail,p*0.11).rg*2.0-1.0;
+    vec2 nmB=texture(detail,p*0.43+vec2(0.37,0.19)).rg*2.0-1.0;
+    vec3 nChao=normalize(vec3(-(nmA.x*0.55+nmB.x*0.35),1.0,-(nmA.y*0.55+nmB.y*0.35)));
+    float nSol=0.80+0.38*max(dot(nChao,uSolDir),0.0);
+    col*=nSol*uAmbiente*mix(mix(0.66,0.84,uNoite),1.08,smoothstep(0.0,0.85,uSolDir.y))
       *mix(vec3(0.82,0.90,1.0),vec3(1.02,0.99,0.92)*uSolTinta,uSolForca);
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
@@ -3782,13 +3774,23 @@ function initGL(note) {
     alto:  { cap: 4200, passo: 1.20, raio: 46, snap: 4 } };
   const sbCfg = SUB_BOSQUE_CFG[nivelSnapshotRecorte] || SUB_BOSQUE_CFG.baixo;
   const sbPos = [], sbDados = []; // sbDados = (fracH 0..1, lateral)
-  // F4 (D1 Claude): 5 laminas de 1 tri, alturas/aberturas distintas —
-  // mata o carimbo de 3 trapezios iguais e ainda barateia (5 tri).
-  for (const [a,h,r] of [[.35,.56,.24],[1.75,.40,.34],[2.90,.62,.14],
-                         [4.10,.36,.38],[5.45,.50,.22]]) {
-    const dx=Math.cos(a), dz=Math.sin(a), px=-dz, pz=dx, w=.12, b=.06;
-    sbPos.push(dx*b-px*w,0,dz*b-pz*w, dx*b+px*w,0,dz*b+pz*w, dx*r,h,dz*r);
-    sbDados.push(0,-1, 0,1, 1,0);
+  // F4 (Claude) + Passo 3 (W_LEAF): 5 fitas curvas de 3 segmentos com alturas/aberturas distintas
+  const SB_SEGS = 3;
+  for (const [a, hMax, curv] of [[0.35, 0.56, 0.24], [1.75, 0.42, 0.32], [2.90, 0.62, 0.16],
+                                 [4.10, 0.38, 0.34], [5.45, 0.50, 0.22]]) {
+    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx, wB = 0.085;
+    for (let s = 0; s < SB_SEGS; s++) {
+      const t0 = s / SB_SEGS, t1 = (s + 1) / SB_SEGS;
+      const r0 = curv * t0 * t0, r1 = curv * t1 * t1;
+      const y0 = hMax * Math.sin(t0 * Math.PI * 0.5), y1 = hMax * Math.sin(t1 * Math.PI * 0.5);
+      const w0 = wB * (1 - t0 * 0.88), w1 = wB * (1 - t1 * 0.96);
+      const bL = [dx * r0 - px * w0, y0, dz * r0 - pz * w0];
+      const bR = [dx * r0 + px * w0, y0, dz * r0 + pz * w0];
+      const tL = [dx * r1 - px * w1, y1, dz * r1 - pz * w1];
+      const tR = [dx * r1 + px * w1, y1, dz * r1 + pz * w1];
+      sbPos.push(...bL, ...bR, ...tR, ...bL, ...tR, ...tL);
+      sbDados.push(t0, -1, t0, 1, t1, 1, t0, -1, t1, 1, t1, -1);
+    }
   }
   const sbVerts = sbPos.length / 3; // 15 vertices (5 tri/tufo)
   const sbVbo = buffer(new Float32Array(sbPos));
@@ -3838,10 +3840,13 @@ function initGL(note) {
     vec3 vd=normalize(vpos-uCamLocal);
     // Translucidez falsa contra o sol (efeito Far Cry 4 barato) sobre
     // a luz hemisferica do C1-3 (desvio: auditor previu diff proprio).
-    float backLit=max(dot(vd,uSolDir),0.0); backLit*=backLit;
+    // Passo 3 (translucidez + glint estilo W_LEAF Abyssal Garden)
+    float backLit=max(dot(-vd,-uSolDir),0.0);
+    float trs=pow(backLit,3.0)*vh*uSolForca;
     vec3 col=iluminarHemisferio(vcol,n)
-      +vcol*vec3(0.32,0.38,0.14)*backLit*vh*uSolForca*0.75;
-    col*=mix(0.62,1.08,vh); // AO de contato na raiz
+      +vcol*vec3(1.15,1.08,0.48)*trs*1.25
+      +vec3(0.08,0.12,0.06)*vh*vh*uSolForca*0.25;
+    col*=mix(0.68,1.12,vh); // AO suave na raiz + ponta luminosa
     col*=1.0-0.45*sombraLocal(vpos,n)*uSolForca; // F3-B: capim na sombra da casa
     o=saidaLocal(col,vpos);
     if(o.a<0.004) discard;
@@ -5435,13 +5440,15 @@ function initGL(note) {
   uniform sampler2D tex; uniform sampler2D bloomTex;
   uniform float uBloomForca; out vec4 o;
   ${GLSL_GRADE}
-  float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(0.06711056,0.00583715)))); }
   void main(){
     vec3 c = texture(tex, uv).rgb +
       texture(bloomTex, uv).rgb * uBloomForca;
-    float vig = 1.0 - 0.25 * pow(length(uv - 0.5) * 1.4, 2.0);
+    vec2 q = uv - 0.5;
+    float vig = 1.0 - dot(q, q) * 0.42;
     c *= vig;
-    o = vec4(grade(c) + (hash(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
+    float dither = ign(gl_FragCoord.xy) + ign(gl_FragCoord.xy + 37.0) - 1.0;
+    o = vec4(grade(c) + dither / 255.0, 1.0);
   }`);
   const brightU = { tex: gl.getUniformLocation(brightProg, 'tex') };
   const blurU = { tex: gl.getUniformLocation(blurProg, 'tex'),
