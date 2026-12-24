@@ -2354,11 +2354,26 @@ function initGL(note) {
   uniform vec3 uFwd; uniform vec3 uRight; uniform vec3 uUp;
   uniform float uAspect; uniform float uTanFov; out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_GRADE}
+  float skyHash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  float skyNoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
+    return mix(mix(skyHash(i),skyHash(i+vec2(1,0)),f.x),mix(skyHash(i+vec2(0,1)),skyHash(i+vec2(1,1)),f.x),f.y); }
+  float skyFbm(vec2 p){ float v=0.0,a=0.5; for(int i=0;i<3;i++){ v+=a*skyNoise(p); p*=2.05; a*=0.5; } return v; }
   void main(){
     vec3 dir=normalize(uFwd+uRight*(uv.x*uAspect*uTanFov)+uUp*(uv.y*uTanFov));
     float cosSol=dot(dir,uSolDir);
     float cs6=max(cosSol,0.0); cs6=cs6*cs6*cs6; vec3 horizonte=corHorizonte(cs6*cs6);
-    vec3 col=mix(horizonte,uZenite,pow(clamp(dir.y,0.0,1.0),0.62));
+    float elev=clamp(dir.y,0.0,1.0);
+    vec3 zeniteDia=mix(uZenite,vec3(0.16,0.44,0.84),clamp(uSolForca*0.72,0.0,0.72));
+    vec3 col=mix(horizonte,zeniteDia,pow(elev,0.52));
+    if(dir.y>0.01){ // nuvens procedurais macias (dia: branco-dourado / noite: azul-escuro)
+      vec2 cp=dir.xz/max(dir.y,0.14)*1.35;
+      float n=skyFbm(cp)+0.35*skyNoise(cp*2.4+vec2(3.1,1.7));
+      float nuv=smoothstep(0.56,0.88,n)*smoothstep(0.02,0.22,dir.y);
+      vec3 corNuvDia=mix(vec3(0.86,0.90,0.96),vec3(1.0,0.96,0.88)*uSolTinta,0.42+0.35*clamp(cosSol,0.0,1.0));
+      vec3 corNuvNoite=vec3(0.10,0.14,0.24);
+      vec3 corNuv=mix(corNuvDia,corNuvNoite,uNoite);
+      col=mix(col,corNuv,nuv*mix(0.76,0.42,uNoite));
+    }
     col=mix(col,horizonte*0.94,1.0-smoothstep(-0.08,0.0,dir.y)); // sob o horizonte casa com o mar enevoado
     col+=vec3(1.0,0.82,0.52)*uSolTinta*uSolForca*(pow(max(cosSol,0.0),10.0)*0.14*mix(0.7,1.15,uTom)
                              +pow(max(cosSol,0.0),90.0)*0.35); // halo largo + coroa
@@ -3311,7 +3326,8 @@ function initGL(note) {
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.92;
-    f=mix(f,0.96,uVeu*0.88);
+    float veu2=uVeu*uVeu; float veuCurto=veu2*veu2*veu2;
+    f=mix(f,0.96,veuCurto*0.88);
     col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f);
     if(uGrade>0.5) col=grade(col);
     // Alfa do crossfade x fade radial na borda do 3x3 (sem parede: o chao
@@ -3394,7 +3410,8 @@ function initGL(note) {
     float distCam=length(vpos-uCamLocal);
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.92;
-    f=mix(f,0.96,uVeu*0.88);
+    float veu2=uVeu*uVeu; float veuCurto=veu2*veu2*veu2;
+    f=mix(f,0.96,veuCurto*0.88);
     col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f);
     float alfa=uAlfa*(1.0-smoothstep(640.0,780.0,length(vpos.xz-uCentroLocal)));
     return vec4(col,alfa);
@@ -3602,16 +3619,20 @@ function initGL(note) {
       PEDRA=[0.56,0.52,0.45], ZINCO=[0.62,0.68,0.72], ESCURO=[0.16,0.13,0.10];
     for (const tipo of tipos) {
       if (tipo === 0) { // arvore de varzea: tronco + copa dupla achatada
-        // Tronco sobe ate 3,6 (entra na copa, base 3,3) e engrossa no
-        // topo (0,20->0,26): sem vao entre tronco e copa. Topo geral
-        // 7,7 = topo de colisao (obstaculosEntorno), rx 2,7 intacto.
-        prisma(0, 0, 0.34, 0.26, 0, 3.6, 5, MADEIRA_ESC, 0);
-        bipiramide(0, 5.2, 0, 2.7, 1.9, 2.7, 0, [0.20,0.38,0.14], 0);
-        bipiramide(1.3, 6.45, 0.7, 1.7, 1.25, 1.7, Math.PI/6, [0.27,0.46,0.16], 0);
-      } else if (tipo === 1) { // silo grande da fibra
-        prisma(0, 0, 3.4, 3.4, 0, 13, 8, [0.68,0.62,0.52], 1);
-        cone(0, 0, 3.95, 13, 16.2, 8, ZINCO, 1);
-        caixa(0, 2.2, 3.45, 2.2, 4.4, 0.3, ESCURO, 1);
+        // Copa em 4 lobulos organicos em camadas (sem bipiramide lisa unica)
+        prisma(0, 0, 0.34, 0.24, 0, 3.8, 6, MADEIRA_ESC, 0);
+        bipiramide(0, 5.1, 0, 2.75, 1.55, 2.6, 0, [0.15,0.29,0.14], 0);
+        bipiramide(1.35, 6.2, 0.75, 1.85, 1.15, 1.75, Math.PI/5, [0.20,0.36,0.16], 0);
+        bipiramide(-1.15, 5.7, -0.65, 1.75, 1.1, 1.65, Math.PI/3, [0.17,0.32,0.15], 0);
+        bipiramide(0.15, 7.05, -0.2, 1.35, 0.95, 1.3, Math.PI/4, [0.24,0.41,0.18], 0);
+      } else if (tipo === 1) { // silo grande da fibra com base, anéis e moldura na porta
+        prisma(0, 0, 3.7, 3.65, 0, 1.2, 8, PEDRA, 1);
+        prisma(0, 0, 3.4, 3.35, 1.2, 13, 8, [0.64,0.58,0.47], 1);
+        prisma(0, 0, 3.52, 3.52, 4.4, 4.85, 8, MADEIRA_ESC, 1);
+        prisma(0, 0, 3.50, 3.50, 9.2, 9.65, 8, MADEIRA_ESC, 1);
+        cone(0, 0, 4.05, 13, 16.2, 8, [0.52,0.34,0.24], 1);
+        caixa(0, 2.25, 3.46, 2.55, 4.5, 0.24, MADEIRA_ESC, 1);
+        caixa(0, 2.15, 3.52, 1.95, 4.0, 0.22, [0.24,0.18,0.13], 1);
       } else if (tipo === 2) { // galpao agroindustrial 26x13 m
         caixa(0, 3, 0, 26, 6, 13, MADEIRA, 2);
         face([[-13.6,6,7.2],[13.6,6,7.2],[13.6,9.2,0],[-13.6,9.2,0]], ZINCO, 2);
@@ -3633,9 +3654,12 @@ function initGL(note) {
         for (const sx of [-1,1]) for (const sz of [-1,1])
           prisma(sx*1.35, sz*0.85, 0.07, 0.07, 0, 2.45, 4, MADEIRA_ESC, 5);
         caixa(0, 2.52, 0, 3.3, 0.12, 2.3, [0.16,0.42,0.24], 5);
-      } else if (tipo === 6) { // fardos de fibra empilhados
-        caixa(0, 0.65, 0, 1.7, 1.3, 1.3, [0.72,0.60,0.34], 6);
-        caixa(0.25, 1.75, 0.1, 1.3, 0.95, 1.05, [0.80,0.68,0.40], 6);
+      } else if (tipo === 6) { // fardos de fibra empilhados com cintas de amarração
+        caixa(0, 0.65, 0, 1.7, 1.3, 1.3, [0.64,0.52,0.30], 6);
+        caixa(-0.45, 0.65, 0, 0.14, 1.34, 1.34, MADEIRA_ESC, 6);
+        caixa(0.45, 0.65, 0, 0.14, 1.34, 1.34, MADEIRA_ESC, 6);
+        caixa(0.25, 1.72, 0.08, 1.3, 0.92, 1.02, [0.72,0.59,0.35], 6);
+        caixa(0.25, 1.72, 0.08, 0.12, 0.96, 1.06, MADEIRA_ESC, 6);
       } else if (tipo === 7) { // mastro do tanque da praca
         prisma(0, 0, 0.16, 0.10, 0, 9, 5, MADEIRA_ESC, 7);
         caixa(0, 0.35, 0, 1.6, 0.7, 1.6, PEDRA, 7);
@@ -3778,9 +3802,9 @@ function initGL(note) {
       length(inst.xz-uCentroLocal));
     float ep=mix(0.55,1.0,smoothstep(0.0,0.45,uEpoca)); // varzea ja verde
     float c=cos(inst.w), sn=sin(inst.w);
-    float escXZ=inst2.x*distFade, escY=inst2.z*distFade*ep;
-    if (tipo>0.5 && tipo<1.5) { escXZ*=1.85; escY*=0.90; }
-    else if (tipo>1.5) { escXZ*=2.55; escY*=1.95; }
+    float escXZ=inst2.x*distFade*0.72, escY=inst2.z*distFade*ep*0.58;
+    if (tipo>0.5 && tipo<1.5) { escXZ*=1.45; escY*=0.82; }
+    else if (tipo>1.5) { escXZ*=1.75; escY*=1.18; }
     vec3 q=vec3(pos.x*escXZ, pos.y*escY, pos.z*escXZ);
     float hW=aDados.x*aDados.x; // vento alisios SE->NW, ponta balanca
     float fase=dot(inst.xz,vec2(-0.7071,-0.7071))*0.38
@@ -3790,11 +3814,11 @@ function initGL(note) {
     vec3 p=vec3(q.x*c+q.z*sn, q.y, -q.x*sn+q.z*c)+inst.xyz;
     vec3 nl=normalize(vec3(pos.x*1.4,0.95,pos.z*1.4)); // normal hemisferica
     vnor=vec3(nl.x*c+nl.z*sn, nl.y, -nl.x*sn+nl.z*c);
-    vec3 corBase=tipo<0.5?vec3(0.20,0.38,0.13)
-      :tipo<1.5?vec3(0.14,0.34,0.12):vec3(0.10,0.25,0.09);
-    vec3 corPonta=tipo<0.5?vec3(0.42,0.56,0.19)
-      :tipo<1.5?vec3(0.24,0.48,0.16):vec3(0.19,0.38,0.13);
-    vcol=mix(corBase,corPonta,aDados.x)*(0.86+0.28*hash);
+    vec3 corBase=tipo<0.5?vec3(0.18,0.28,0.13)
+      :tipo<1.5?vec3(0.14,0.26,0.12):vec3(0.11,0.21,0.10);
+    vec3 corPonta=tipo<0.5?vec3(0.32,0.42,0.19)
+      :tipo<1.5?vec3(0.22,0.36,0.16):vec3(0.18,0.30,0.13);
+    vcol=mix(corBase,corPonta,aDados.x)*(0.88+0.24*hash);
     vh=aDados.x; vpos=p;
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
@@ -3844,10 +3868,10 @@ function initGL(note) {
       if (Math.hypot(x-cx,z-cz) > rMax) continue;
       const foraAut=smoothstep(248,312,Math.max(Math.abs(x),Math.abs(z)));
       const dRuaX=Math.abs(modP(x+32,64)-32), dRuaZ=Math.abs(modP(z+32,64)-32);
-      const ruaMeia=mix(4.0,1.9,foraAut)+(foraAut<0.5?2.1:0.9);
-      if (Math.min(dRuaX,dRuaZ) < ruaMeia) continue; // rua + calcada
-      if (Math.min(Math.abs(x),Math.abs(z)) < 9.4) continue; // avenidas
-      if (Math.hypot(x,z) < 34.5) continue; // praca
+      const ruaMeia=mix(4.8,2.4,foraAut)+(foraAut<0.5?2.5:1.2);
+      if (Math.min(dRuaX,dRuaZ) < ruaMeia) continue; // rua + calcada com folga
+      if (Math.min(Math.abs(x),Math.abs(z)) < 10.2) continue; // avenidas
+      if (Math.hypot(x,z) < 35.5) continue; // praca
       if ((x>=66&&x<=166&&z>=66&&z<=166)||
           (x>=-166&&x<=-66&&z>=-134&&z<=-50)) continue; // patios
       const dCan=Math.min(Math.abs(modP(x+16,32)-16),
@@ -3856,7 +3880,7 @@ function initGL(note) {
       let ocupado = false;
       for (const o of obst) {
         if (Math.abs(x-o.x)>o.alcance || Math.abs(z-o.z)>o.alcance) continue;
-        if (pontoEmObstaculoLocal(x-o.x,z-o.z,o.rot,o.hx,o.hz,o.raio,0.55)) {
+        if (pontoEmObstaculoLocal(x-o.x,z-o.z,o.rot,o.hx,o.hz,o.raio,2.2)) {
           ocupado = true; break;
         }
       }
