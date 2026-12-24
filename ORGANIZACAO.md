@@ -1916,3 +1916,9 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   1 draw, BLEND só nesse draw. Caixa envolvente conferida em Node:
   x -37,5..38,2, y -10,46..7,90, z ±9,81, sem NaN. Sem verificação
   visual; aceite no G52 em Mandlav pousado e voando.
+- **D1 Claude F1 luz unica (23/12, aprovado pelo autor):** chao e
+  verde/casa com o mesmo sol — ceuFill 0,45 dia/0,56 noite, sol
+  (1,18,0,98,0,72), termo crepuscular quente, chao com piso
+  0,66 dia/0,84 noite e tinta (1,02,0,99,0,92). R/B 14h chao
+  1,11 x verde 1,13 (conta do auditor). Risco: parede em sombra
+  ~17% mais escura. Sem verificacao visual.

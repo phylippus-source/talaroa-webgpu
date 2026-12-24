@@ -1947,13 +1947,15 @@ function initGL(note) {
     float ndl = max(dot(n, uSolDir), 0.0) * uSolForca;
     float ndlLua = max(dot(n, -uSolDir), 0.0) * 0.28 * uNoite;
     float hemi = n.y * 0.5 + 0.5;
-    vec3 ceuFill = mix(uCeuBaixo, uCeuAlto, hemi) * 0.56;
+    vec3 ceuFill = mix(uCeuBaixo, uCeuAlto, hemi) * mix(0.45, 0.56, uNoite);
     vec3 bounce = mix(vec3(0.28, 0.24, 0.16), vec3(0.20, 0.26, 0.14), uTom)
       * (1.0 - hemi) * uSolForca * 0.55;
-    vec3 sol = vec3(1.10, 0.96, 0.78) * uSolTinta * ndl * 1.05;
+    vec3 sol = vec3(1.18, 0.98, 0.72) * uSolTinta * ndl * 1.05;
+    vec3 crep = uSolTinta * vec3(0.22, 0.14, 0.06) * uSolForca
+      * (1.0 - smoothstep(0.15, 0.60, uSolDir.y)); // crepusculo quente (F1)
     vec3 luar = vec3(0.68, 0.78, 0.96) * ndlLua;
     vec3 baseNoite = uAmbiente * 0.22 * uNoite;
-    return albedo * (ceuFill + bounce + sol + luar + baseNoite);
+    return albedo * (ceuFill + bounce + sol + crep + luar + baseNoite);
   }
   // Oclusao de contato analitica (auditoria Gemini C1-5): junta com o
   // solo escurece nos 3 niveis, custo ~0 (1 smoothstep). vLocalY =
@@ -3321,8 +3323,8 @@ function initGL(note) {
     // mudar. uAmbiente fica: sem ele a formula do auditor dava
     // ~[0,69,0,76,0,84] a meia-noite (chao aceso); com ele, noite
     // segue [0,16,0,20,0,30] e as 14h o fator e ~[1,14,1,05,0,94].
-    col*=uAmbiente*mix(0.84,1.08,smoothstep(0.0,0.85,uSolDir.y))
-      *mix(vec3(0.82,0.90,1.0),vec3(1.06,0.98,0.88)*uSolTinta,uSolForca);
+    col*=uAmbiente*mix(mix(0.66,0.84,uNoite),1.08,smoothstep(0.0,0.85,uSolDir.y))
+      *mix(vec3(0.82,0.90,1.0),vec3(1.02,0.99,0.92)*uSolTinta,uSolForca);
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.82;
