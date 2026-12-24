@@ -3325,9 +3325,7 @@ function initGL(note) {
       *mix(vec3(0.82,0.90,1.0),vec3(1.06,0.98,0.88)*uSolTinta,uSolForca);
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
-    float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.92;
-    float veu2=uVeu*uVeu; float veuCurto=veu2*veu2*veu2;
-    f=mix(f,0.96,veuCurto*0.88);
+    float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.82;
     col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f);
     if(uGrade>0.5) col=grade(col);
     // Alfa do crossfade x fade radial na borda do 3x3 (sem parede: o chao
@@ -3409,9 +3407,7 @@ function initGL(note) {
   vec4 saidaLocal(vec3 col, vec3 vpos){
     float distCam=length(vpos-uCamLocal);
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
-    float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.92;
-    float veu2=uVeu*uVeu; float veuCurto=veu2*veu2*veu2;
-    f=mix(f,0.96,veuCurto*0.88);
+    float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.82;
     col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f);
     float alfa=uAlfa*(1.0-smoothstep(640.0,780.0,length(vpos.xz-uCentroLocal)));
     return vec4(col,alfa);
