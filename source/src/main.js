@@ -3771,17 +3771,15 @@ function initGL(note) {
     alto:  { cap: 3200, passo: 1.35, raio: 46, snap: 8 } };
   const sbCfg = SUB_BOSQUE_CFG[nivelSnapshotRecorte] || SUB_BOSQUE_CFG.baixo;
   const sbPos = [], sbDados = []; // sbDados = (fracH 0..1, lateral)
-  for (let k = 0; k < 3; k++) {
-    const a = k * Math.PI * 2 / 3 + 0.35;
-    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
-    const wB = 0.14, wT = 0.032, rOut = 0.24, h = 0.56;
-    const bL=[px*-wB,0,pz*-wB], bR=[px*wB,0,pz*wB];
-    const tL=[dx*rOut+px*-wT,h,dz*rOut+pz*-wT];
-    const tR=[dx*rOut+px*wT,h,dz*rOut+pz*wT];
-    sbPos.push(...bL,...bR,...tR,...bL,...tR,...tL);
-    sbDados.push(0,-1, 0,1, 1,1, 0,-1, 1,1, 1,-1);
+  // F4 (D1 Claude): 5 laminas de 1 tri, alturas/aberturas distintas —
+  // mata o carimbo de 3 trapezios iguais e ainda barateia (5 tri).
+  for (const [a,h,r] of [[.35,.56,.24],[1.75,.40,.34],[2.90,.62,.14],
+                         [4.10,.36,.38],[5.45,.50,.22]]) {
+    const dx=Math.cos(a), dz=Math.sin(a), px=-dz, pz=dx, w=.12, b=.06;
+    sbPos.push(dx*b-px*w,0,dz*b-pz*w, dx*b+px*w,0,dz*b+pz*w, dx*r,h,dz*r);
+    sbDados.push(0,-1, 0,1, 1,0);
   }
-  const sbVerts = sbPos.length / 3; // 18 vertices (6 tri/tufo)
+  const sbVerts = sbPos.length / 3; // 15 vertices (5 tri/tufo)
   const sbVbo = buffer(new Float32Array(sbPos));
   const sbDbo = buffer(new Float32Array(sbDados));
   const sbI1Data = new Float32Array(sbCfg.cap * 4);
@@ -3810,13 +3808,14 @@ function initGL(note) {
     float raj=sin(fase)+(uVento>0.6?0.40*sin(fase*2.3+1.1):0.0);
     q.xz+=vec2(-0.7071,-0.7071)*raj*(0.09+0.07*uVento)*hW*escY;
     vec3 p=vec3(q.x*c+q.z*sn, q.y, -q.x*sn+q.z*c)+inst.xyz;
-    vec3 nl=normalize(vec3(pos.x*1.4,0.95,pos.z*1.4)); // normal hemisferica
+    vec3 nl=normalize(vec3(pos.x*2.0,0.75,pos.z*2.0)); // F4: normal inclinada, lado claro/escuro
     vnor=vec3(nl.x*c+nl.z*sn, nl.y, -nl.x*sn+nl.z*c);
     vec3 corBase=tipo<0.5?vec3(0.18,0.28,0.13)
       :tipo<1.5?vec3(0.14,0.26,0.12):vec3(0.11,0.21,0.10);
     vec3 corPonta=tipo<0.5?vec3(0.31,0.39,0.22) // F2: ponta oliva
       :tipo<1.5?vec3(0.22,0.36,0.16):vec3(0.18,0.30,0.13);
     vcol=mix(corBase,corPonta,aDados.x)*(0.88+0.24*hash);
+    vcol*=mix(vec3(1.10,0.98,0.80),vec3(0.90,1.03,1.08),fract(hash*7.31)); // F4 matiz por tufo
     vh=aDados.x; vpos=p;
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
@@ -3892,8 +3891,11 @@ function initGL(note) {
         : (hSel<0.10?2:hSel<0.30?1:0);
       sbI1Data.set([x, alturaChaoLocalM(x,z,datumRecorteM)-0.04, z,
         hashSB(gx,gz,5)*6.28318], k*4);
+      // F4: hash desacoplado — tipo (sal 3), largura (4), brilho/matiz
+      // (6) e altura (7) independentes; antes hSel mandava em tudo.
       sbI2Data.set([0.8+hEsc*0.65, tipo,
-        (margemCanal?1.25:1.0)*(0.75+hEsc*0.75), hSel], k*4);
+        (margemCanal?1.25:1.0)*(0.55+hashSB(gx,gz,7)*1.15),
+        hashSB(gx,gz,6)], k*4);
       k++;
     }
     sbAtivos = k;

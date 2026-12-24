@@ -1926,3 +1926,9 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   1,00, gama 0,96; ponta do capim (0,31,0,39,0,22) oliva. Cinza
   0,20->0,32, 0,40->0,57 (auditor). Risco: grade global, mapa
   escurece 10-16%. Sem verificacao visual.
+- **D1 Claude F4 tufo sem carimbo (23/12):** 5 laminas de 1 tri
+  (15 vert, 5 tri/tufo; Baixo 2,4k/Medio 6k/Alto 16k tri no teto),
+  hash desacoplado (tipo/largura/brilho/altura), normal inclinada,
+  matiz por tufo. Desvio: mantido o encolhimento XZ x0,72/Y x0,58
+  do c741baa, tufo menor que a tabela do auditor. Risco: ponta
+  fina cintila longe, luz media ~7% menor. Sem verificacao visual.
