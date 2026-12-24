@@ -1937,3 +1937,9 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   Medio cap 1600/passo 1,45, Alto cap 4200/passo 1,20. Risco:
   rebuild 3x mais frequente no Baixo (soluco de JS) e quadrado
   de moita visivel. Sem verificacao visual.
+- **D1 Claude F3 sol/sombra (23/12):** grao do chao com tap
+  deslocado na direcao do sol (so Medio/Alto, forca 0,6 = chute
+  do auditor, testar 0,3-0,9 no olho) e sombraLocal no
+  sub-bosque (capim escurece na sombra da casa; Baixo gate
+  uSombraForca=0, custo ~0). D1 completo F1/F2/F4/F5/F3.
+  Sem verificacao visual; aceite no G52 + PC Medio/Alto 17h.

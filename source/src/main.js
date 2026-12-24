@@ -3318,6 +3318,15 @@ function initGL(note) {
       +sin(dot(p,vec2(-0.55,0.83))*0.42)*1.9));
     col*=mix(1.0,0.62+0.38*lacLocal,mataFator*0.85);
     col*=1.0-0.45*sombraLocal(vpos,vec3(0.0,1.0,0.0))*uSolForca;
+    // F3-A (D1 Claude): grao do chao reage a direcao do sol (tap
+    // deslocado na direcao da luz); so Medio/Alto, Baixo nem le.
+    if(uTerreno>0.75){
+      vec2 sDir=normalize(vec2(uSolDir.x*0.80-uSolDir.z*0.60,
+        uSolDir.x*0.60+uSolDir.z*0.80)+1e-4);
+      float h1=texture(detail,pRot*0.14+sDir*0.02).g;
+      col*=1.0+(dMicro-h1)*0.6*(1.0-0.5*max(uSolDir.y,0.0))
+        *uSolForca*detalhe*(1.0-agua);
+    }
     // Modulacao solar do chao (auditoria Gemini C1-3): altura do sol e
     // tint quente acendem o chao no crepusculo em vez de so a nevoa
     // mudar. uAmbiente fica: sem ele a formula do auditor dava
@@ -3823,7 +3832,7 @@ function initGL(note) {
   }`, `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vpos; in float vh;
   uniform float uGrade; out vec4 o;
-  ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
+  ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_SOMBRA_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
   void main(){
     vec3 n=normalize(vnor);
     vec3 vd=normalize(vpos-uCamLocal);
@@ -3833,6 +3842,7 @@ function initGL(note) {
     vec3 col=iluminarHemisferio(vcol,n)
       +vcol*vec3(0.32,0.38,0.14)*backLit*vh*uSolForca*0.75;
     col*=mix(0.62,1.08,vh); // AO de contato na raiz
+    col*=1.0-0.45*sombraLocal(vpos,n)*uSolForca; // F3-B: capim na sombra da casa
     o=saidaLocal(col,vpos);
     if(o.a<0.004) discard;
     if(uGrade>0.5) o.rgb=grade(o.rgb);
@@ -3926,7 +3936,7 @@ function initGL(note) {
     gl.uniform1f(subBosqueU.tempo, tempo);
     gl.uniform1f(subBosqueU.vento, QUAL[S.qualidade].vento);
     gl.uniform1f(subBosqueU.raio, sbCfg.raio - sbCfg.snap); // F5: nasce pequeno na borda
-    setTinta(subBosqueU, tinta);
+    setTinta(subBosqueU, tinta); setSombra(subBosqueU); // F3-B
     const comps=[3,2,4,4], bufs=[sbVbo,sbDbo,sbI1Buf,sbI2Buf];
     for (let a = 0; a < 4; a++) {
       gl.bindBuffer(gl.ARRAY_BUFFER, bufs[a]);
