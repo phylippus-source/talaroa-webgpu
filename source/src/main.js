@@ -2066,15 +2066,15 @@ function initGL(note) {
     // ciano eletrico, encosta verde-limao fluorescente no Moto G52). A paleta
     // dos biomas ja vem pre-compensada p/ estes valores; nao subir sem
     // revalidar os limites de saturacao em test_besiege.mjs.
-    c = saturacao(c * 1.18, 1.05);
+    c = saturacao(c * 1.05, 1.05); // F2: exposicao 1.18->1.05 (veio leitoso)
     c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14);
     // Split-toning estilo Abyssal Garden sem esmagar sombra/noite em #000
     float lumG = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c *= mix(vec3(0.90, 0.97, 1.07), vec3(1.05, 1.01, 0.92), smoothstep(0.15, 0.82, lumG));
     c = max(c, vec3(0.018, 0.030, 0.048));
     c = saturacao(c, 1.04);
-    c = (c - 0.5) * 1.04 + 0.5;
-    return pow(clamp(c, 0.0, 1.0), vec3(0.89));
+    c = (c - 0.5) * 1.00 + 0.5; // F2: contraste 1.04->1.00
+    return pow(clamp(c, 0.0, 1.0), vec3(0.96)); // F2: gama 0.89->0.96
   }`;
   const GLSL_ATLAS = `
   uniform sampler2D uAtlas; uniform float uAtlasTexel;
@@ -3814,7 +3814,7 @@ function initGL(note) {
     vnor=vec3(nl.x*c+nl.z*sn, nl.y, -nl.x*sn+nl.z*c);
     vec3 corBase=tipo<0.5?vec3(0.18,0.28,0.13)
       :tipo<1.5?vec3(0.14,0.26,0.12):vec3(0.11,0.21,0.10);
-    vec3 corPonta=tipo<0.5?vec3(0.32,0.42,0.19)
+    vec3 corPonta=tipo<0.5?vec3(0.31,0.39,0.22) // F2: ponta oliva
       :tipo<1.5?vec3(0.22,0.36,0.16):vec3(0.18,0.30,0.13);
     vcol=mix(corBase,corPonta,aDados.x)*(0.88+0.24*hash);
     vh=aDados.x; vpos=p;

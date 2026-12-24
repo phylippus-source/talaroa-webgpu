@@ -1922,3 +1922,7 @@ cada, sem verificação visual (olho do Phylippus no G52 aprova):
   0,66 dia/0,84 noite e tinta (1,02,0,99,0,92). R/B 14h chao
   1,11 x verde 1,13 (conta do auditor). Risco: parede em sombra
   ~17% mais escura. Sem verificacao visual.
+- **D1 Claude F2 grade/ponta (23/12):** exposicao 1,05, contraste
+  1,00, gama 0,96; ponta do capim (0,31,0,39,0,22) oliva. Cinza
+  0,20->0,32, 0,40->0,57 (auditor). Risco: grade global, mapa
+  escurece 10-16%. Sem verificacao visual.
