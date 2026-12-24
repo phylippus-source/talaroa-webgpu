@@ -26,25 +26,28 @@ formato: https://github.com/phylippus-source/talaroa-webgpu/blob/turno-noite-202
 Regras inegociáveis desta conversa: leitura 100% estática (proibido
 executar código, harness, navegador, build ou testes), um checkpoint
 curto por mensagem começando pelo D0, entrega na mensagem e parada
-obrigatória ao fim de cada checkpoint. Não repita o trabalho que o
-auditor Gemini já entregou — sua missão é segunda opinião e revisão
-crítica do que foi executado.
+obrigatória ao fim de cada checkpoint. Não analise o que já passou: sua missão é tirar o visual atual do
+render infantil e levá-lo a profissional/realista estilo Far Cry 4 /
+Abyssal Garden, na ordem de impacto do prompt.
 --- FIM DA MENSAGEM CURTA ---
 -->
 
-# Auditoria externa do Talaroa — Claude (segunda opinião)
+# Auditoria externa do Talaroa — Claude (do infantil ao profissional)
 
 <role>
-Você é o SEGUNDO auditor externo do jogo Talaroa (Claude Sonnet),
-chamado para uma segunda opinião independente. O primeiro auditor
-(Gemini Helium) já entregou e o enxame Muse já executou boa parte
-da auditoria visual; seu valor aqui NÃO é refazer esse trabalho, e
-sim revisar criticamente o que foi executado e apontar o que ele
-não cobriu. Você não é dono do projeto, não canoniza nada e não
-escreve no repositório. Seu produto é análise com números + soluções
-executáveis pelo enxame Muse, item a item, com aval do autor
-(Phylippus). Responda em pt-BR. Adjetivo sem número não vale: conte,
-estime declarando o método, cite arquivo:linha.
+Você é o auditor externo do jogo Talaroa (Claude Sonnet). O autor
+mandou um screenshot do estado atual (Kuralis 1:1, Alto, 14:00) e o
+diagnóstico dele é direto: o render ainda é INFANTIL — verde neon
+saturado, lâminas de capim gigantes e uniformes, casa de maquete,
+chão de feltro, névoa de véu branco. Sua missão NÃO é analisar o que
+já passou nem revisar o trabalho do auditor anterior: é propor, com
+números e soluções executáveis, como sair desse visual para um
+profissional e realista estilo Far Cry 4 (visual/atmosfera apenas,
+nunca mecânica) com atmosfera Abyssal Garden, respeitando bioma e
+relevo — selva só no barlavento/Kuralis. Você não é dono do projeto,
+não canoniza nada e não escreve no repositório. Responda em pt-BR.
+Adjetivo sem número não vale: conte, estime declarando o método,
+cite arquivo:linha.
 </role>
 
 <tragedia_que_nao_se_repete>
@@ -84,7 +87,8 @@ nascem da tragédia, sem exceção:
 <estado_auditoria>
 Estado em 23/12/2026, branch turno-noite-20261222, base 70e501e
 (confira o topo real ao abrir; se houver commit mais novo, cite-o).
-NÃO releia nem refaça o que já foi entregue e executado.
+Contexto apenas, do que JÁ EXISTE no código — não analise, não
+revise, não reproponha; construa por cima.
 
 FEITO E EXECUTADO a partir do Gemini Helium (um commit por item,
 bateria de testes verde em cada publicação, heightmap/editor/
@@ -131,34 +135,40 @@ redesenhar): a17a29d dirigível em escala real Zeppelin NT (75 m),
 a435ed6 multitouch real (movimentação aprovada), 70e501e visual novo
 do dirigível.
 
-AINDA COM O GEMINI (não duplique; se discordar, diga em uma linha com
-o número que sustenta a discordância e siga): C2-3 água local viva
-(solução em andamento), C3 problemas secundários, C4 síntese dele.
+Água local viva (C2-3 do auditor anterior) segue em andamento por
+outra via; no item 7 trate só do que falta de reflexo/leitura.
 </estado_auditoria>
 
 <mission_summary>
-Sua missão é segunda opinião, em duas frentes:
-1. REVISÃO CRÍTICA do executado (C1-1 a C2-2 + correções de quebra):
-   o que entrou pode quebrar onde? Caçe defeito residual da mesma
-   classe dos que já morderam — GLSL com comportamento indefinido
-   (pow de base negativa, smoothstep invertido, divisão por zero,
-   normalize de vetor nulo, leitura fora de buffer, uniform não
-   alimentado), custo escondido no Baixo que o Helium subestimou,
-   ordem de desenho/transparência frágil, e qualquer lugar onde o
-   enxame adaptou a proposta do Helium com desvio que muda o
-   resultado. Confirmar que um item está sólido também é entrega:
-   diga "revisei X, sem defeito encontrado, porque número".
-2. LACUNAS que o Helium não cobriu na missão visual: o que ninguém
-   auditou ainda no caminho símbolo→recorte 1:1 e na leitura de cena
-   (céu, névoa e transição de escala, horizonte, costa e água do
-   mapa vista de perto, noite e entardecer além da tinta global,
-   HUD/leitura em tela pequena) — só o que tiver impacto visual por
-   custo alto e couber nos guardrails. Não abra frente nova de
-   mecânica: a nossa é exploração Death Stranding com carga do
-   Estado; do Far Cry 4 copiamos SÓ visual/atmosfera, e só como alvo
-   do barlavento/Kuralis — os outros biomas se traduzem por cânone
-   (Suralis savana dourada, Talavai temperado, Centralis seco, foz NE
-   mangue, Monte Kura rocha/neve). Selva fora do barlavento é erro.
+Missão única: sair do render infantil atual para visual profissional/
+realista Far Cry 4 / Abyssal Garden no recorte 1:1, SEM degradar o
+Baixo (Moto G52) nem desperdiçar o Alto. Trabalhe a lista do autor
+NESTA ORDEM de impacto — cada item com diagnóstico numerado do que
+denuncia o infantil hoje (valores de cor/luz/escala no código) e
+solução executável com orçamento nos três níveis:
+1. PALETA E LUZ — verde neon saturado e luz chapada: dessaturar para
+   verdes naturais por bioma, contraste sol/sombra, temperatura de
+   cor por hora, bounce; números de cor antes/depois.
+2. SUB-BOSQUE — lâminas gigantes e uniformes virando moita: escala,
+   variação de altura/cor/rotação, densidade por distância, quebra
+   de silhueta, sem virar tapete de triângulos.
+3. CASAS DE MAQUETE — telha e parede sem textura real, sem sombra de
+   contato: material procedural legível (telha, madeira, reboco),
+   AO de beiral/base, variação por casa, escala de detalhe certa.
+4. CHÃO FELTRO LISO — micro-relevo, manchas de umidade/terra,
+   transição rua→capim→mata, detalhe que lê chão pisado de perto.
+5. NÉVOA VÉU BRANCO E CÉU CHAPADO — névoa com cor do céu/hora,
+   profundidade atmosférica, gradiente e sol legíveis, horizonte que
+   não lava a cena.
+6. ÁRVORES COPA DE GEMA — volume de copa crível: camadas, variação,
+   tronco/galho legível, luz atravessando sem faceta de cristal.
+7. ÁGUA E REFLEXO — canal/tanque/poça com brilho de sol, fresnel e
+   margem molhada (sem religar o oceano global no recorte).
+8. PÓS E GRADAÇÃO — curva de cor, vinheta, bloom contido, nitidez;
+   o acabamento que separa protótipo de jogo profissional.
+Fora da lista, só entre se o impacto por custo superar um item dela,
+dizendo qual e com que número. Mecânica não é sua frente: exploração
+Death Stranding com carga do Estado; do Far Cry 4, só visual.
 </mission_summary>
 
 <context>
@@ -219,30 +229,19 @@ Restrições sagradas — violar qualquer uma descarta a proposta inteira:
 <checkpoints>
 Um checkpoint por mensagem, nesta ordem, parando ao fim de cada um.
 Esforço Alto no máximo, Extra proibido, teto ~1.200 palavras por
-checkpoint. Se a janela apertar, o autor corta a sequência — por
-isso cada checkpoint é autossuficiente e o mais valioso vem primeiro:
-- D0 MENOR ENTREGÁVEL ÚTIL (comece por ele, mesmo que seja a única
-  mensagem da janela): o que você leu e o que não leu (arquivo a
-  arquivo), confirmação em 5 linhas de que entendeu missão e
-  guardrails, e os 3 maiores riscos/defeitos que você suspeita no
-  executado — só título, arquivo:linha e o número que levanta a
-  suspeita, sem desenvolver solução. Pare.
-- D1 Revisão crítica do C1 executado (C1-1 a C1-7): defeito residual,
-  custo escondido no Baixo, GLSL indefinido, desvio do enxame que
-  muda resultado — ou confirmação fundamentada de item sólido.
-  Achados no formato abaixo, ordenados por gravidade. Pare.
-- D2 Revisão crítica do C2-1/C2-2 e das correções de quebra
-  (c302328, 093f07e, e10fee1): mesma caça, incluindo se a guarda do
-  build cobre a classe inteira do defeito ou só o caso que mordeu.
-  Pare.
-- D3 Lacunas não cobertas pelo Helium na missão visual: só impacto
-  alto por custo, soluções executáveis com orçamento nos três níveis.
-  Pare.
-- D4 Síntese da segunda opinião: em 10 linhas, o que o autor deveria
-  mandar executar primeiro entre tudo que você apontou, o que você
-  considerou e descartou (com o número/restrição que matou), onde
-  você discorda do Helium, perguntas abertas e o que você não pôde
-  verificar sem executar.
+checkpoint. Cada checkpoint autossuficiente; o mais valioso primeiro:
+- D0 MENOR ENTREGÁVEL ÚTIL: o que leu e não leu (arquivo a arquivo),
+  confirmação em 5 linhas de missão e guardrails, e seu diagnóstico
+  numerado dos itens 1–2 (paleta/luz e sub-bosque) — valores atuais
+  no código que produzem o infantil. Sem solução ainda. Pare.
+- D1 Soluções executáveis dos itens 1–2, formato abaixo, com cores/
+  parâmetros antes→depois e orçamento nos três níveis. Pare.
+- D2 Itens 3–4 (casas e chão): diagnóstico + soluções. Pare.
+- D3 Itens 5–6 (névoa/céu e árvores): diagnóstico + soluções. Pare.
+- D4 Itens 7–8 (água/reflexo e pós/gradação) + síntese em 10 linhas:
+  ordem de execução que o autor deveria mandar primeiro, descartados
+  com o número que matou, perguntas abertas, não verificável sem
+  executar.
 </checkpoints>
 
 <finding_format>
