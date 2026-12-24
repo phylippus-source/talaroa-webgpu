@@ -412,6 +412,11 @@ function passoDirigivel(a, entrada, dt) {
   }
   a.wx = clamp(a.wx + a.vx * d, -520, 520);
   a.wz = clamp(a.wz + a.vz * d, -520, 520);
+  if (!a.pousado && typeof groundHeight === 'function' && typeof ALT_TO_Y === 'number') {
+    const soloM = Math.max(0, groundHeight(a.wx, a.wz) / ALT_TO_Y);
+    const pisoVooM = Math.max(AVATAR.altMinM, soloM + 45);
+    if (a.altM < pisoVooM) { a.altM = pisoVooM; if (a.vAlt < 0) a.vAlt = 0; }
+  }
   const porto = portoProximo(a.wx, a.wz);
   const vel = Math.hypot(a.vx, a.vz);
   // Pouso so com intencao (conserto 23/12): descer comandado ou queda
@@ -1120,6 +1125,14 @@ function alternarAvatar() {
     }
   } else {
     hudMsg.textContent = 'Câmera livre (joystick move a câmera) · botão do dirigível volta a pilotar';
+  }
+  const teclasEl = document.getElementById('teclas');
+  if (teclasEl) {
+    if (a.ativo && a.modo === 'dirigivel') {
+      teclasEl.innerHTML = 'Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voar · <kbd>↑</kbd> sobe · <kbd>↓</kbd> desce/pousa · <kbd>Shift</kbd> rápido · <kbd>Enter</kbd> pegar/entregar · <kbd>G</kbd> sair · <kbd>N</kbd> dia/noite · <kbd>H</kbd> ocultar';
+    } else {
+      teclasEl.innerHTML = 'Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voar · <kbd>Q</kbd> sobe · <kbd>E</kbd> desce · <kbd>Shift</kbd> rápido · <kbd>F</kbd> Flash · <kbd>1</kbd>–<kbd>8</kbd> vistas · <kbd>0</kbd> geral · <kbd>T</kbd> construir · <kbd>,</kbd><kbd>.</kbd> época · <kbd>M</kbd> som · <kbd>N</kbd> dia/noite · <kbd>G</kbd> avatar · <kbd>Enter</kbd> pegar/entregar · <kbd>H</kbd> ocultar';
+    }
   }
   atualizarObjetivo();
 }
@@ -2036,7 +2049,7 @@ function initGL(note) {
       float mata = clamp((col.g - col.r) * 3.2, 0.0, 1.0) * (1.0 - agua); // mata assada na cor
       float raio = uLuz * alinh * altura * distFade * foco * (0.22 + 0.78 * mata)
         * (1.0 - agua * 0.85) * (0.55 + 0.45 * clamp(f * 2.2, 0.0, 1.0)) * lacunaCopa(wpos);
-      saida += vec3(1.00, 0.82, 0.52) * uSolTinta * raio * 0.32;
+      saida += vec3(1.00, 0.82, 0.52) * uSolTinta * raio * 0.55;
     }
     return saida;
   }`;
@@ -2053,9 +2066,13 @@ function initGL(note) {
     // revalidar os limites de saturacao em test_besiege.mjs.
     c = saturacao(c * 1.18, 1.05);
     c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14);
-    c = saturacao(c, 1.03);
-    c = (c - 0.5) * 1.05 + 0.5;
-    return pow(clamp(c, 0.0, 1.0), vec3(0.90));
+    // Split-toning estilo Abyssal Garden sem esmagar sombra/noite em #000
+    float lumG = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c *= mix(vec3(0.90, 0.97, 1.07), vec3(1.05, 1.01, 0.92), smoothstep(0.15, 0.82, lumG));
+    c = max(c, vec3(0.018, 0.030, 0.048));
+    c = saturacao(c, 1.04);
+    c = (c - 0.5) * 1.04 + 0.5;
+    return pow(clamp(c, 0.0, 1.0), vec3(0.89));
   }`;
   const GLSL_ATLAS = `
   uniform sampler2D uAtlas; uniform float uAtlasTexel;
@@ -2127,10 +2144,11 @@ function initGL(note) {
       // baía teal de Mandlav caem no meio sozinhos, sem máscara nova.
       float raso=clamp((vcol.g-0.32)/0.20,0.0,1.0);
       vec3 V=uCamPos-vpos; float dCam=length(V); V/=max(dCam,0.001);
-      float chopFade=clamp(170.0/max(dCam,1.0),0.15,1.0); // longe: sem shimmer
+      float marFade=clamp(135.0/max(dCam,1.0),0.06,1.0); // longe: corta moire em todas as ondas
+      float chopFade=marFade*marFade;
       float forca=mix(0.6,1.1,vento)*mix(0.30,1.0,mar); // rio: ondulação mansa
-      vec3 onda=derivadaOnda(vpos.xz,vec2(-0.7071,-0.7071),0.20,0.10,0.55,0.34)
-              + derivadaOnda(vpos.xz,vec2(-0.94,-0.34),0.55,0.13,0.95,0.28)
+      vec3 onda=derivadaOnda(vpos.xz,vec2(-0.7071,-0.7071),0.20,0.10*marFade,0.55,0.34)
+              + derivadaOnda(vpos.xz,vec2(-0.94,-0.34),0.55,0.13*marFade,0.95,0.28)
               + derivadaOnda(vpos.xz,vec2(-0.34,-0.94),1.35,0.15*chopFade,1.55,0.22);
       if(vento>0.5) onda+=derivadaOnda(vpos.xz,vec2(-0.83,-0.55),3.10,0.12*chopFade,2.40,0.16);
       vec2 slope=onda.xy*forca;
@@ -2159,7 +2177,7 @@ function initGL(note) {
       float margem=smoothstep(0.68,0.96,raso)*smoothstep(0.35,0.85,banda);
       float quebra=smoothstep(0.78,1.05,crista)*(0.25+0.75*raso);
       float espuma=clamp(margem*0.95+quebra*0.75,0.0,1.0)
-                  *smoothstep(0.38,0.72,renda)*mar*mix(0.55,1.0,chopFade);
+                  *smoothstep(0.38,0.72,renda)*mar*smoothstep(520.0,120.0,dCam);
       col=mix(col,vec3(0.94,0.98,1.0),espuma*0.82);
     } else if(vmat.y>0.0){
       // Material de paisagem por pixel (espelho de mascarasTerreno):
@@ -2212,8 +2230,8 @@ function initGL(note) {
     o=vec4(col+dith*uGrade,1.0);
   }`;
   const tfs = `#version 300 es
-  precision highp float; in vec3 vcol; in vec3 vpos; in vec2 vuv; in float vtronco;
-  uniform float alpha; uniform float uGrade; uniform float modo; out vec4 o;
+  precision highp float; in vec3 vcol; in vec3 vpos; in vec2 vuv; in float vtronco; in float vr;
+  uniform float alpha; uniform float uGrade; uniform float modo; uniform float uLodTipo; out vec4 o;
   ${GLSL_NEVOA}${GLSL_GRADE}${GLSL_ATLAS}
   void main(){
     vec3 col=vcol;
@@ -2222,14 +2240,18 @@ function initGL(note) {
     if(modo>0.5) col=mix(col,corHorizonte(0.2),fadeSimbolo(vpos)*0.88);
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
-    o=vec4(col,alpha);
+    float aOut=alpha;
+    if(modo<0.5 && uLodTipo>1.5 && uLodTipo<2.5) aOut*=smoothstep(1.0,0.25,vr); // nuvem: borda macia sem disco rigido
+    if(aOut<0.01) discard;
+    o=vec4(col,aOut);
   }`;
   const tvs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec4 inst; layout(location=2) in vec3 icol;
   uniform mat4 mvp; uniform float time; uniform float vento; uniform float modo;
   uniform vec3 uCamPos; uniform vec4 uLod; uniform float uLodTipo;
-  out vec3 vcol; out vec3 vpos; out vec2 vuv; out float vtronco;
+  out vec3 vcol; out vec3 vpos; out vec2 vuv; out float vtronco; out float vr;
   void main(){
+    vr = clamp(length(pos.xz), 0.0, 1.0);
     // LOD: uLod=(perto,longe,piso,some). Arvore (tipo 0) e cortada por celula
     // na CPU; nuvem(2)/passaro(1)/pluma(3) por hash estavel da instancia —
     // nuvem hasheia o cluster de 3 p/ nao desmanchar o aglomerado.
@@ -3260,7 +3282,9 @@ function initGL(note) {
     col=mix(col,vec3(0.72,0.66,0.54),
       raioDiag*(1.0-smoothstep(28.0,32.0,rPraca))*0.5);
     col*=1.0-0.15*(1.0-smoothstep(0.3,0.9,abs(rPraca-18.0)));
-    col=mix(col,vec3(0.12,0.34,0.36),(1.0-smoothstep(5.4,6.4,rPraca))*0.9);
+    float bordaTanque=smoothstep(5.0,5.5,rPraca)*(1.0-smoothstep(6.0,6.6,rPraca));
+    col=mix(col,vec3(0.62,0.58,0.50),bordaTanque*0.92);
+    col=mix(col,vec3(0.14,0.28,0.32),(1.0-smoothstep(5.0,5.4,rPraca))*0.86);
     // Borda da celula (512 m): linha teal discreta = streaming legivel
     // (frente 4: conteudo entrou nas vizinhas, debug enfraquecido).
     vec2 dCel=abs(mod(p+256.0,512.0)-256.0);
@@ -3287,7 +3311,7 @@ function initGL(note) {
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.92;
-    f=mix(f,0.92,uVeu*0.45);
+    f=mix(f,0.96,uVeu*0.88);
     col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f);
     if(uGrade>0.5) col=grade(col);
     // Alfa do crossfade x fade radial na borda do 3x3 (sem parede: o chao
@@ -3370,7 +3394,7 @@ function initGL(note) {
     float distCam=length(vpos-uCamLocal);
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.92;
-    f=mix(f,0.92,uVeu*0.45);
+    f=mix(f,0.96,uVeu*0.88);
     col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f);
     float alfa=uAlfa*(1.0-smoothstep(640.0,780.0,length(vpos.xz-uCentroLocal)));
     return vec4(col,alfa);
@@ -4497,8 +4521,10 @@ function initGL(note) {
   }
   function desenharRecorte(aspect, gGrade, tinta, tempo, alvoFbo = null) {
     if (!S.recorte) return;
-    const alfa = alfaRecorte(S.recorte.t);
-    if (alfa <= 0.01 || !recSlots.some(s => s.pronta)) return;
+    // Opcao 1 (sem crossfade fantasma): troca seca no pico da nevoa (t=0.5),
+    // recorte sempre 100% opaco — elimina xray e overdraw de BLEND no G52.
+    if (S.recorte.t < 0.5 || !recSlots.some(s => s.pronta)) return;
+    const alfa = 1.0;
     const { mvp, camPos, right, up } = mvpRecorte(aspect);
     const faixaLocal = faixaNevoaLocalM(S.recorte.distLocalM);
     prepararSombraLocal(tinta, alvoFbo); // Medio/Alto; Baixo: forca=0
@@ -5584,8 +5610,7 @@ function initGL(note) {
     // (z=1 LEQUAL preenche o discard alem de 780 m). Restricao de
     // seguranca distLocalM<=180: nevoa local fecha a 240 m e esconde a
     // borda radial 640-780 m do chao.
-    const recortePleno = S.recorte.t >= 0.99 &&
-      S.recorte.distLocalM <= 180 && recSlots.some(s => s.pronta);
+    const recortePleno = S.recorte.t >= 0.5 && recSlots.some(s => s.pronta);
     const desenharCeu = () => {
       gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
       gl.useProgram(skyProg);
