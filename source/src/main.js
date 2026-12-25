@@ -2652,11 +2652,12 @@ function initGL(note) {
   uniform mat4 mvp; uniform vec3 uCamPos; uniform vec4 uLod; uniform float uEpoca; uniform float uQual;
   out vec2 vuv; out vec3 vnor; out vec3 vpos; out vec3 vtom; out float vnovo;
   out vec3 vjanela; // (uv original, acende?) p/ janela emissiva a noite
+  out vec2 vrep; // C1: repeticoes do tile por face cheia (D2 Claude)
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
     float distCasa = distance(inst.xyz, uCamPos);
     if (distCasa >= uLod.w) { // culling: alem do alcance, nem rasteriza
-      vuv=vec2(0.0); vnor=vec3(0.0,1.0,0.0); vpos=inst.xyz; vtom=vec3(1.0); vnovo=0.0; vjanela=vec3(0.0);
+      vuv=vec2(0.0); vnor=vec3(0.0,1.0,0.0); vpos=inst.xyz; vtom=vec3(1.0); vnovo=0.0; vjanela=vec3(0.0); vrep=vec2(1.0);
       gl_Position=vec4(0.0,0.0,-2.0,1.0); return;
     }
     float hash=inst2.w;
@@ -2746,17 +2747,31 @@ function initGL(note) {
     cantoJanela*=step(abs(uv.y-0.775),0.005)+step(abs(uv.y-0.975),0.005);
     vjanela=vec3(uv, step(0.5,modulo)*step(modulo,1.5)*min(cantoJanela,1.0)
       *step(fract(hash*7.13+0.31),0.72));
+    // C1 (D2 Claude): face cheia (sub-rect E) repete o tile em escala
+    // real — telha ~0,41x0,45m, tabua ~0,35m, pedra ~0,64m — em vez de
+    // esticar 1 tile por face (efeito maquete). Porta/janela/detalhe
+    // tem sub-rect proprio e ficam em 1x1.
+    vrep=vec2(1.0);
+    float cheio=step(abs(abs(fract(uv.y*2.0)-0.5)-0.488),0.004);
+    if(cheio>0.5){
+      if(vuv.y<0.5){ if(modulo<3.5||modulo>4.5) vrep=vec2(4.0,2.0); }
+      else if((modulo>0.5&&modulo<1.5)||(modulo>4.5&&modulo<5.5)) vrep=vec2(vuv.x<0.5?4.0:5.0,1.0);
+      else if(modulo<0.5) vrep=vec2(5.0,1.0);
+    }
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
   precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in vec3 vtom; in float vnovo;
-  in vec3 vjanela;
+  in vec3 vjanela; in vec2 vrep;
   uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
   ${GLSL_NEVOA}${GLSL_GRADE}
   void main(){
     vec3 n=normalize(vnor);
     float diff=max(dot(n,uSolDir),0.0)*uSolForca
       +max(dot(n,-uSolDir),0.0)*0.30*uNoite; // sol da hora + luar
-    vec3 col=texture(uAtlas,vuv).rgb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
+    vec2 qAtlas=floor(vuv*2.0)*0.5, fAtlas=(vuv*2.0-qAtlas*2.0-0.012)/0.976;
+    vec2 u2=vrep.x+vrep.y>2.5 ? qAtlas+(0.012+0.976*fract(fAtlas*vrep))*0.5 : vuv;
+    vec3 alb=textureGrad(uAtlas,u2,dFdx(vuv)*vrep,dFdy(vuv)*vrep).rgb;
+    vec3 col=alb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
     col*=uAmbiente;
     float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*(1.0-smoothstep(0.43,0.45,vjanela.x))
       *smoothstep(0.795,0.815,vjanela.y)*(1.0-smoothstep(0.935,0.955,vjanela.y));
