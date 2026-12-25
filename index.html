@@ -955,7 +955,16 @@
     else if (modulo < 2.5) { g = smoothstep(0.55, 0.82, obra); ancora = vec3(0.0, 2.7, 0.0); }
     else if (modulo > 5.5) { g = modulo < 6.5 ? smoothstep(0.00, 0.25, obra)
         : smoothstep(0.80, 1.00, obra); ancora = vec3(0.0); }
-    else { g = smoothstep(0.80, 1.00, obra);
+    else { // C2 (D2 Claude): mesmo 'quer' do shader visivel \u2014 sem ele
+      // toda casa projetava varanda+silo+galpao mesmo invisiveis.
+      float tipo = floor(inst2.y + 0.001);
+      vec2 limAnexo = tipo<0.5?vec2(0.35,0.80):tipo<1.5?vec2(0.30,0.30):
+        tipo<2.5?vec2(0.60,0.60):tipo<3.5?vec2(0.45,0.55):vec2(0.55,0.55);
+      float v = fract(inst2.w * 13.73 + 0.37);
+      float quer = modulo < 3.5 ? step(v, limAnexo.x - 0.0001)
+        : modulo < 4.5 ? step(limAnexo.x, v) * step(v, (tipo<0.5?0.65:limAnexo.y) - 0.0001)
+        : step(0.5, 1.0 - tipo) * step(0.65, v) * step(v, 0.7999);
+      g = smoothstep(0.80, 1.00, obra) * quer;
       ancora = vec3(modulo < 3.5 ? 3.4 : modulo < 4.5 ? 4.35 : 4.6, 0.0, 0.0); }
     vec3 q = (ancora + (pos - ancora) * g) * inst2.x;
     vec3 p = vec3(q.x * c + q.z * sn, q.y, -q.x * sn + q.z * c) + inst.xyz;
