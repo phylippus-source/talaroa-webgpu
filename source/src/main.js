@@ -3210,6 +3210,8 @@ function initGL(note) {
     // Rua de 64 em 64 (8 m) + avenidas em cruz na ancora (14 m): espelho
     // de mascaraRuaRecorte/RECORTE_GRADE do world.js.
     vec2 dRua=abs(mod(p+32.0,64.0)-32.0);
+    // G2 (D2 Claude): beira de rua serrilhada pelo detailTex, nao a regua.
+    dRua+=(tMic.b-0.5)*1.6;
     float bordaTalhao=smoothstep(164.0,176.0,max(abs(p.x),abs(p.y)));
     float mataFator=0.0; // p/ dapple de penumbra (C1-5) fora do if
     float forcaTalhao=mix(bordaTalhao,
@@ -3225,7 +3227,9 @@ function initGL(note) {
       col=mix(col,corTalhao,forcaTalhao*0.92);
       // Mata de borda: parte dos blocos de 128 m fora da autoral fica
       // mata escura (as arvores instanciadas agrupam nas margens).
-      vec2 blocoMata=floor((p+64.0)/128.0);
+      // G2: borda da mata deslocada pelo ruido (ate ~8 m) — bloco
+      // deixa de ser quadrado perfeito; arvore/capim divergem na margem.
+      vec2 blocoMata=floor((p+64.0+(vec2(tMac.b,tMic.b)-0.5)*16.0)/128.0);
       float mata=step(0.72,hashR(blocoMata+53.0))*foraAutoral
         *(1.0-smoothstep(950.0,1650.0,raioAncora));
       vec3 corMata=vec3(0.13,0.30,0.13)
@@ -3314,6 +3318,13 @@ function initGL(note) {
     // C1-5: faixa adjacente a lote/calcada escurece (contato com
     // muro/casa) e o chao de mata ganha dapple claro/escuro organico
     // (penumbra de dossel sem FBO, mesmo padrao sin do feixe).
+    // G2 (D2 Claude): manchas umidas e de terra no chao livre (canal
+    // .a do detailTex estava sem uso); limiares sao chute a calibrar
+    // no olho do G52.
+    float livre=(1.0-rua)*(1.0-calcada)*(1.0-agua)*smoothstep(34.0,36.0,length(p));
+    col*=mix(vec3(1.0),vec3(0.72,0.75,0.70),smoothstep(0.52,0.68,tMac.a)*livre);
+    col=mix(col,vec3(0.34,0.28,0.20),
+      smoothstep(0.54,0.68,tMic.a*0.6+tMac.b*0.4)*livre*detalhe*0.5);
     float faixaAdj=clamp(lote*(1.0-foraAutoral)+calcada,0.0,1.0);
     col*=mix(1.0,0.84,faixaAdj*detalhe*(1.0-rua));
     float lacLocal=smoothstep(0.05,0.95,0.5+0.5*sin(
