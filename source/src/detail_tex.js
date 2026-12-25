@@ -71,13 +71,21 @@
     var inv = 1 / sz;
     var scale = sz * 0.5 * 0.08;
 
+    // S1 (D2 Claude): alturas uma vez em Float32Array; gradiente sai
+    // dos vizinhos (wrap = tileavel) em vez de 5x heightAt por texel.
+    var alturas = new Float32Array(sz * sz);
+    for (var y0 = 0; y0 < sz; y0++)
+      for (var x0 = 0; x0 < sz; x0++)
+        alturas[y0 * sz + x0] = heightAt(x0 * inv, y0 * inv);
     for (var y = 0; y < sz; y++) {
       var v = y * inv;
       for (var x = 0; x < sz; x++) {
         var u = x * inv;
-        var h = heightAt(u, v);
-        var gx = (heightAt(u + inv, v) - heightAt(u - inv, v)) * scale;
-        var gy = (heightAt(u, v + inv) - heightAt(u, v - inv)) * scale;
+        var h = alturas[y * sz + x];
+        var gx = (alturas[y * sz + wrap(x + 1, sz)]
+          - alturas[y * sz + wrap(x - 1, sz)]) * scale;
+        var gy = (alturas[wrap(y + 1, sz) * sz + x]
+          - alturas[wrap(y - 1, sz) * sz + x]) * scale;
         if (gx < -1) gx = -1; else if (gx > 1) gx = 1;
         if (gy < -1) gy = -1; else if (gy > 1) gy = 1;
         var idx = (y * sz + x) * 4;

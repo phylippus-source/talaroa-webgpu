@@ -3809,28 +3809,31 @@ function initGL(note) {
     medio: { cap: 1600, passo: 1.45, raio: 36, snap: 3 },
     alto:  { cap: 4200, passo: 1.20, raio: 46, snap: 4 } };
   const sbCfg = SUB_BOSQUE_CFG[nivelSnapshotRecorte] || SUB_BOSQUE_CFG.baixo;
-  const sbPos = [], sbDados = []; // sbDados = (fracH 0..1, lateral)
-  // F4 (Claude) + Passo 3 (W_LEAF): 5 fitas curvas de 3 segmentos com alturas/aberturas distintas
+  const sbPos = [], sbDados = [], sbIdx = []; // sbDados = (fracH, lateral)
+  // F4 (Claude) + Passo 3 (W_LEAF): 5 fitas curvas de 3 segmentos.
+  // S1 (D2 Claude): indexado — 8 vertices/lamina (40/tufo, antes 90
+  // sem indice) e largura unica wB*(1-t*0.96) (antes base/topo com
+  // coeficientes distintos abriam costura entre segmentos).
   const SB_SEGS = 3;
   for (const [a, hMax, curv] of [[0.35, 0.56, 0.24], [1.75, 0.42, 0.32], [2.90, 0.62, 0.16],
                                  [4.10, 0.38, 0.34], [5.45, 0.50, 0.22]]) {
     const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx, wB = 0.085;
+    const base = sbPos.length / 3;
+    for (let s = 0; s <= SB_SEGS; s++) {
+      const t = s / SB_SEGS, r = curv * t * t;
+      const y = hMax * Math.sin(t * Math.PI * 0.5), w = wB * (1 - t * 0.96);
+      sbPos.push(dx * r - px * w, y, dz * r - pz * w,
+                 dx * r + px * w, y, dz * r + pz * w);
+      sbDados.push(t, -1, t, 1);
+    }
     for (let s = 0; s < SB_SEGS; s++) {
-      const t0 = s / SB_SEGS, t1 = (s + 1) / SB_SEGS;
-      const r0 = curv * t0 * t0, r1 = curv * t1 * t1;
-      const y0 = hMax * Math.sin(t0 * Math.PI * 0.5), y1 = hMax * Math.sin(t1 * Math.PI * 0.5);
-      const w0 = wB * (1 - t0 * 0.88), w1 = wB * (1 - t1 * 0.96);
-      const bL = [dx * r0 - px * w0, y0, dz * r0 - pz * w0];
-      const bR = [dx * r0 + px * w0, y0, dz * r0 + pz * w0];
-      const tL = [dx * r1 - px * w1, y1, dz * r1 - pz * w1];
-      const tR = [dx * r1 + px * w1, y1, dz * r1 + pz * w1];
-      sbPos.push(...bL, ...bR, ...tR, ...bL, ...tR, ...tL);
-      sbDados.push(t0, -1, t0, 1, t1, 1, t0, -1, t1, 1, t1, -1);
+      const b0 = base + s * 2;
+      sbIdx.push(b0, b0 + 1, b0 + 3, b0, b0 + 3, b0 + 2);
     }
   }
-  const sbVerts = sbPos.length / 3; // 15 vertices (5 tri/tufo)
   const sbVbo = buffer(new Float32Array(sbPos));
   const sbDbo = buffer(new Float32Array(sbDados));
+  const sbIbo = buffer(new Uint16Array(sbIdx), gl.ELEMENT_ARRAY_BUFFER);
   const sbI1Data = new Float32Array(sbCfg.cap * 4);
   const sbI2Data = new Float32Array(sbCfg.cap * 4);
   const sbI1Buf = buffer(sbI1Data), sbI2Buf = buffer(sbI2Data);
@@ -3985,7 +3988,9 @@ function initGL(note) {
       gl.vertexAttribPointer(a, comps[a], gl.FLOAT, false, 0, 0);
       gl.vertexAttribDivisor(a, a >= 2 ? 1 : 0);
     }
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, sbVerts, sbAtivos);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sbIbo);
+    gl.drawElementsInstanced(gl.TRIANGLES, sbIdx.length,
+      gl.UNSIGNED_SHORT, 0, sbAtivos);
     gl.vertexAttribDivisor(2, 0); gl.vertexAttribDivisor(3, 0);
     gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
   }
