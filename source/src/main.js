@@ -2137,7 +2137,7 @@ function initGL(note) {
   }
   void main(){
     vec2 sp=gl_FragCoord.xy;
-    float det=texture(detail,vpos.xz*0.004).r*0.45+texture(detail,vpos.xz*0.03).g*0.35+texture(detail,vpos.xz*0.22).b*0.2;
+    float det=texture(detail,vpos.xz*0.004).a*0.45+texture(detail,vpos.xz*0.03).b*0.35+texture(detail,vpos.xz*0.22).b*0.2; // G1: .r/.g=normal, ruido=.a/.b
     vec3 col=vcol*(0.92+0.16*det);
     vec3 luar=vec3(0.0);
     if(vcol.b>vcol.r+0.12 && vcol.b>vcol.g){
@@ -3172,8 +3172,9 @@ function initGL(note) {
     // lugar do hashR em bloco (confetti 50 cm/2 m). 2 taps Baixo,
     // 3 Medio/Alto via uTerreno (mesmo limiar do terrainProg).
     vec2 pRot=vec2(p.x*0.80-p.y*0.60,p.x*0.60+p.y*0.80);
-    float dMacro=texture(detail,p*0.025).r;   // manchas 2,5-10 m
-    float dMicro=texture(detail,pRot*0.14).g; // grao 0,15-0,6 m
+    vec4 tMac=texture(detail,p*0.025), tMic=texture(detail,pRot*0.14);
+    float dMacro=tMac.a;  // G1: mottling (antes .r, que virou normal x)
+    float dMicro=tMic.b;  // G1: altura (antes .g, que virou normal y)
     float dFino=uTerreno>0.75?texture(detail,p*0.38).b:dMicro;
     // Frente 4: fora da celula autoral o entorno e varzea trabalhada —
     // talhao/canal continuam a mesma grade/hash da faixa autoral (sem
@@ -3305,15 +3306,8 @@ function initGL(note) {
       +sin(dot(p,vec2(-0.55,0.83))*0.42)*1.9));
     col*=mix(1.0,0.62+0.38*lacLocal,mataFator*0.85);
     col*=1.0-0.45*sombraLocal(vpos,vec3(0.0,1.0,0.0))*uSolForca;
-    // F3-A (D1 Claude): grao do chao reage a direcao do sol (tap
-    // deslocado na direcao da luz); so Medio/Alto, Baixo nem le.
-    if(uTerreno>0.75){
-      vec2 sDir=normalize(vec2(uSolDir.x*0.80-uSolDir.z*0.60,
-        uSolDir.x*0.60+uSolDir.z*0.80)+1e-4);
-      float h1=texture(detail,pRot*0.14+sDir*0.02).g;
-      col*=1.0+(dMicro-h1)*0.6*(1.0-0.5*max(uSolDir.y,0.0))
-        *uSolForca*detalhe*(1.0-agua);
-    }
+    // G1 (D2 Claude): F3-A apagado — lia .g como altura, mas .g virou
+    // normal y; o relevo agora vem do normal map abaixo, centrado.
     // Modulacao solar do chao (auditoria Gemini C1-3): altura do sol e
     // tint quente acendem o chao no crepusculo em vez de so a nevoa
     // mudar. uAmbiente fica: sem ele a formula do auditor dava
@@ -3321,9 +3315,12 @@ function initGL(note) {
     // segue [0,16,0,20,0,30] e as 14h o fator e ~[1,14,1,05,0,94].
     // F1 (Claude) + normal map rg do detailTex iluminado pelo sol (micro-relevo real no chao)
     vec2 nmA=texture(detail,p*0.11).rg*2.0-1.0;
-    vec2 nmB=texture(detail,p*0.43+vec2(0.37,0.19)).rg*2.0-1.0;
-    vec3 nChao=normalize(vec3(-(nmA.x*0.55+nmB.x*0.35),1.0,-(nmA.y*0.55+nmB.y*0.35)));
-    float nSol=0.80+0.38*max(dot(nChao,uSolDir),0.0);
+    vec2 nmB=uTerreno>0.75?texture(detail,p*0.43+vec2(0.37,0.19)).rg*2.0-1.0:vec2(0.0);
+    // G1: detail_tex ja grava -gx/-gy; negar de novo invertia o relevo.
+    vec3 nChao=normalize(vec3(nmA.x*0.55+nmB.x*0.35,1.0,nmA.y*0.55+nmB.y*0.35));
+    // G1: centrado na elevacao do sol — plano=1.0 em qualquer hora
+    // (antes +10% as 14h, -20% a noite, desfazendo o F1).
+    float nSol=1.0+0.38*uSolForca*(max(dot(nChao,uSolDir),0.0)-max(uSolDir.y,0.0));
     col*=nSol*uAmbiente*mix(mix(0.66,0.84,uNoite),1.08,smoothstep(0.0,0.85,uSolDir.y))
       *mix(vec3(0.82,0.90,1.0),vec3(1.02,0.99,0.92)*uSolTinta,uSolForca);
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
