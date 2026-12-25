@@ -2653,11 +2653,12 @@ function initGL(note) {
   out vec2 vuv; out vec3 vnor; out vec3 vpos; out vec3 vtom; out float vnovo;
   out vec3 vjanela; // (uv original, acende?) p/ janela emissiva a noite
   out vec2 vrep; // C1: repeticoes do tile por face cheia (D2 Claude)
+  out float vBeiral; // C3: y local da parede p/ sombra do beiral
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
     float distCasa = distance(inst.xyz, uCamPos);
     if (distCasa >= uLod.w) { // culling: alem do alcance, nem rasteriza
-      vuv=vec2(0.0); vnor=vec3(0.0,1.0,0.0); vpos=inst.xyz; vtom=vec3(1.0); vnovo=0.0; vjanela=vec3(0.0); vrep=vec2(1.0);
+      vuv=vec2(0.0); vnor=vec3(0.0,1.0,0.0); vpos=inst.xyz; vtom=vec3(1.0); vnovo=0.0; vjanela=vec3(0.0); vrep=vec2(1.0); vBeiral=0.0;
       gl_Position=vec4(0.0,0.0,-2.0,1.0); return;
     }
     float hash=inst2.w;
@@ -2757,11 +2758,21 @@ function initGL(note) {
       if(vuv.y<0.5){ if(modulo<3.5||modulo>4.5) vrep=vec2(4.0,2.0); }
       else if((modulo>0.5&&modulo<1.5)||(modulo>4.5&&modulo<5.5)) vrep=vec2(vuv.x<0.5?4.0:5.0,1.0);
       else if(modulo<0.5) vrep=vec2(5.0,1.0);
+      // C3 (D2 Claude, proposta): cor por casa em 4 faixas, metade da
+      // intensidade p/ nao carnavalizar — cal/barro/verde gasto/madeira.
+      if(modulo>0.5&&modulo<1.5){
+        float faixa=fract(hash*11.3+0.2);
+        vec3 corCasa=faixa<0.25?vec3(1.18,1.14,1.02)
+          :faixa<0.5?vec3(1.10,0.86,0.70)
+          :faixa<0.75?vec3(0.82,0.92,0.90):vec3(1.0);
+        vtom*=mix(vec3(1.0),corCasa,0.5);
+      }
     }
+    vBeiral=(modulo>0.5&&modulo<1.5&&abs(nor.y)<0.5)?pos.y:0.0;
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
   precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in vec3 vtom; in float vnovo;
-  in vec3 vjanela; in vec2 vrep;
+  in vec3 vjanela; in vec2 vrep; in float vBeiral;
   uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
   ${GLSL_NEVOA}${GLSL_GRADE}
   void main(){
@@ -2772,6 +2783,8 @@ function initGL(note) {
     vec2 u2=vrep.x+vrep.y>2.5 ? qAtlas+(0.012+0.976*fract(fAtlas*vrep))*0.5 : vuv;
     vec3 alb=textureGrad(uAtlas,u2,dFdx(vuv)*vrep,dFdy(vuv)*vrep).rgb;
     vec3 col=alb*(0.50+0.62*diff)*vtom*(1.0+0.10*vnovo);
+    // C3: faixa de sombra sob o beiral na parede (base ja tem contatoAO).
+    col*=1.0-0.35*smoothstep(1.9,2.7,vBeiral)*(1.0-smoothstep(2.7,3.3,vBeiral));
     col*=uAmbiente;
     float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*(1.0-smoothstep(0.43,0.45,vjanela.x))
       *smoothstep(0.795,0.815,vjanela.y)*(1.0-smoothstep(0.935,0.955,vjanela.y));
