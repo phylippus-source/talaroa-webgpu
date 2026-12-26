@@ -111,6 +111,22 @@ function pisoCamera(wx, wz, dist) {
 // e sobre o texel de 1,95 km é visivelmente maior. Média é pro ALVO;
 // o PISO continua máximo (média no piso enterraria a câmera no ponto
 // alto da borda).
+// Foco do dirigivel (25/12/2026): o alvo Y era o TERRENO — centro XZ
+// seguia o avatar, mas o olhar mirava o chao abaixo dele (pitch herdado
+// da camera livre, dist 110: dirigivel pequeno e fora do centro, pior
+// subindo: altM vira Y e o alvo nao). Centro visual = mesma conta do
+// desenharDirigivel sem o balanco (balanco no alvo tremeria a camera).
+function yCentroDirigivel(a) {
+  return groundHeight(a.wx, a.wz) + (a.altM || 0) * ALT_TO_Y + 0.16 * 10.46 + 0.18;
+}
+// Diferenca angular pelo caminho curto (transicao de embarque sem girar
+// 350 graus p/ alinhar 10).
+function diferencaAngular(alvo, atual) {
+  let d = alvo - atual;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
 function alvoTerrenoY(wx, wz, dist) {
   const r = clamp(clampDist(dist) * 0.08, 0.6, 6);
   return (groundHeight(wx, wz) + groundHeight(wx + r, wz) + groundHeight(wx - r, wz)
@@ -833,6 +849,7 @@ const S = {
   recorteCelulas: null, // frente 2: {prontas, desejadas, fila, centro} do streaming 3x3 (HUD lê)
   flash: false, flashCarga: 0, // frente 5: godmode/Flash (tecla F/botao) + rampa de aceleracao
   recorteCamY: null, // frente 5: Y suavizado da camera local (desce sem tremer, piso manda)
+  camTrans: null, // embarque no dirigivel: yaw/pitch deslizam p/ atras dele (arrasto cancela)
   // Avatar: nasce pousado em Mandlav sem carga; objetivo inicial e
   // pegar carga do Estado ali e levar a Suralis. ativo=false = camera
   // exploradora livre de sempre (dirigivel continua visivel pousado).
@@ -1117,7 +1134,14 @@ function alternarAvatar() {
     } else {
       a.modo = 'dirigivel';
       S.centerX = a.wx; S.centerZ = a.wz;
-      if (S.ready) { S.distTarget = 110; S.targetY = null; }
+      // Perseguicao focada: atras do nariz, pitch de cruzeiro, perto o
+      // bastante p/ o dirigivel (12 un) preencher a tela. Yaw/pitch
+      // deslizam no moveCamera (sem salto); dist ja suaviza sozinha.
+      // Camera fica atras: offset = -rumo => yaw = rumo + PI.
+      S.camTrans = { yaw: S.yaw + diferencaAngular(a.rumo + Math.PI, S.yaw),
+        pitch: 0.34 };
+      S.velYaw = 0; S.velPitch = 0;
+      if (S.ready) { S.distTarget = 42; }
       hudMsg.textContent = a.pousado
         ? 'Você pilota o dirigível pousado em ' + PORTOS[a.portoPerto].nome +
           ' — empurre o joystick ou segure ↑ p/ decolar · botão caixa pega/entrega'
@@ -5368,7 +5392,10 @@ function initGL(note) {
   function mat4(aspect) {
     // Alvo na altura do terreno (suavizado no moveCamera; snap na vista):
     // olhar pra vila, nao pro nivel do mar. Far fixo 4000 (oceano +-4000).
-    const alvoY = isFinite(S.targetY) ? S.targetY : alvoTerrenoY(S.centerX, S.centerZ, S.dist);
+    const alvoY = isFinite(S.targetY) ? S.targetY
+      : (S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash)
+        ? yCentroDirigivel(S.avatar)
+        : alvoTerrenoY(S.centerX, S.centerZ, S.dist);
     const f = 1 / Math.tan(meiaFov(S.dist, aspect)), near = nearCamera(S.dist), far = 4000;
     const cp = Math.cos(S.pitch), sp = Math.sin(S.pitch), cy = Math.cos(S.yaw), sy = Math.sin(S.yaw);
     const cam = [S.centerX + S.dist * cp * sy, alvoY + S.dist * sp, S.centerZ + S.dist * cp * cy];
@@ -5446,6 +5473,18 @@ function initGL(note) {
       S.velYaw = decairVelocidade(S.velYaw, dt);
       S.velPitch = decairVelocidade(S.velPitch, dt);
     }
+    // Transicao de embarque: desliza yaw/pitch p/ atras do dirigivel;
+    // dedo no canvas cancela na hora (orbita do jogador manda).
+    if (S.camTrans) {
+      if (S.dragging || S.pointers.size > 0) S.camTrans = null;
+      else {
+        const k = Math.min(1, dt * 3.2);
+        S.yaw += (S.camTrans.yaw - S.yaw) * k;
+        S.pitch = clampPitch(S.pitch + (S.camTrans.pitch - S.pitch) * k);
+        if (Math.abs(S.camTrans.yaw - S.yaw) < 0.01 &&
+            Math.abs(S.camTrans.pitch - S.pitch) < 0.01) S.camTrans = null;
+      }
+    }
     // Tecla T: a vila se constrói do terreno à pronta em ~10 s.
     if (S.ciclo) S.hora = (S.hora + dt / 10) % 24; // 24h em 240 s
     if (S.epocaAnim) {
@@ -5490,6 +5529,8 @@ function initGL(note) {
       } else if (tRec < 0.5 && S.avatar.modo === 'pe') {
         S.avatar.modo = 'dirigivel';
         S.avatar.wx = S.centerX; S.avatar.wz = S.centerZ;
+        S.camTrans = { yaw: S.yaw + diferencaAngular(S.avatar.rumo + Math.PI, S.yaw),
+          pitch: 0.34 };
         S.avatar.altM = Math.max(S.avatar.altM, 180); S.avatar.pousado = false;
         hudMsg.textContent = 'De volta ao dirigível';
       }
@@ -5614,7 +5655,11 @@ function initGL(note) {
     // Alvo segue o terreno: media de bordas + suavizacao temporal (o
     // bilinear de texel 1,95 km tremeria cru ao andar na rua); snap no
     // 1o frame e ao trocar de vista.
-    const chao = alvoTerrenoY(S.centerX, S.centerZ, S.dist);
+    // Pilotando, o alvo e o CENTRO do dirigivel (lookAt nele em
+    // qualquer orbita/zoom/altitude); fora dele, terreno como sempre.
+    const chao = (S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash)
+      ? yCentroDirigivel(S.avatar)
+      : alvoTerrenoY(S.centerX, S.centerZ, S.dist);
     S.targetY = isFinite(S.targetY)
       ? S.targetY + (chao - S.targetY) * Math.min(1, dt * 8) : chao;
   }

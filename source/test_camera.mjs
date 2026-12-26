@@ -17,7 +17,7 @@ vm.runInContext(math + world + main.slice(ini, fim) +
      clampPitch, margemPiso, pisoCamera, suavizarCamY, velocidadeCamera,
      bloqueiaSubida, passosVarredura, TAN_70,
      pisoComBorda, distForaRetangulo, pisoCopaArvore,
-     PINCA_MIN_PX, alvoPinca, decairVelocidade,
+     PINCA_MIN_PX, alvoPinca, decairVelocidade, yCentroDirigivel, diferencaAngular,
      groundHeight, get tMapData() { return tMapData; } };`, ctx);
 const C = ctx.__C;
 let pass = 0, fail = 0;
@@ -132,6 +132,15 @@ t('toque refinado: pinça sem salto e inércia que para', () => {
   let v = 2;
   for (let i = 0; i < 240; i++) { const n = C.decairVelocidade(v, 1 / 60); assert(n >= 0 && n <= v); v = n; }
   assert.equal(v, 0);
+});
+
+t('foco do dirigivel: alvo Y sobe com a altitude, transicao pelo caminho curto', () => {
+  for (let i = 0; i < C.tMapData.length; i += 4) C.tMapData[i] = 0;
+  const baixo = C.yCentroDirigivel({ wx: 0, wz: 0, altM: 60 });
+  const alto = C.yCentroDirigivel({ wx: 0, wz: 0, altM: 1800 });
+  assert(alto > baixo + 15, 'alvo nao acompanhou a subida: ' + baixo + ' -> ' + alto);
+  assert(Math.abs(C.diferencaAngular(0.1, Math.PI * 2 - 0.1) - 0.2) < 1e-9);
+  assert(Math.abs(C.diferencaAngular(-3, 3) - (Math.PI * 2 - 6)) < 1e-9);
 });
 
 console.log(`\n${pass} testes de câmera verdes, ${fail} falhas`);
