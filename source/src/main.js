@@ -2238,7 +2238,13 @@ function initGL(note) {
     float det=texture(detail,vpos.xz*0.004).a*0.45+texture(detail,vpos.xz*0.03).b*0.35+texture(detail,vpos.xz*0.22).b*0.2; // G1: .r/.g=normal, ruido=.a/.b
     vec3 col=vcol*(0.92+0.16*det);
     vec3 luar=vec3(0.0);
-    float ehRio=smoothstep(0.08,0.26,vrio)*(1.0-smoothstep(0.42,0.68,vmat.x));
+    // D4-2 (Claude): corte de declive 0,42-0,68 apagava o rio na parede
+    // da calha escavada; 0,70-0,90 mantem o canal sem pintar paredao
+    // (declive 1,0 = 160 m/km segue seco). Longe o limiar baixa: a
+    // 1,18 km/px o Talavai de 8,3 km le como fio de 7 px.
+    float kRioLonge=smoothstep(300.0,1400.0,length(uCamPos-vpos));
+    float ehRio=smoothstep(mix(0.08,0.02,kRioLonge),mix(0.26,0.10,kRioLonge),vrio)
+      *(1.0-smoothstep(0.70,0.90,vmat.x));
     bool ehMarCol=vcol.b>vcol.r+0.12 && vcol.b>vcol.g;
     if(vmat.y>0.0 && ehRio<0.999){
       // Material de paisagem por pixel (espelho de mascarasTerreno):
@@ -2263,6 +2269,11 @@ function initGL(note) {
       col=vcol*grao;
       vec3 corAreia=mix(vec3(0.93,0.78,0.52),vec3(0.36,0.29,0.20),vmat.w)*escala;
       col=mix(col,corAreia*grao,mAreia);
+      // D4-2: margem clara de areia na faixa vrio 0,02-0,08 — separa o
+      // jade (lum ~0,24) da varzea (~0,39) na vista alta.
+      float mMargemAreia=smoothstep(0.02,0.05,vrio)*(1.0-smoothstep(0.05,0.08,vrio))
+        *(1.0-ehRio)*(1.0-smoothstep(0.55,0.80,vmat.x));
+      col=mix(col,corAreia*grao,mMargemAreia*0.85);
       // Rocha com estrato sutil por altitude (Conan/Ark): faixa larga,
       // quebrada pelo detalhe, sem virar zebra.
       float estrato=0.94+0.10*sin(vmat.y*0.045+detT*3.0);
@@ -2574,7 +2585,18 @@ function initGL(note) {
     // aMat do material por pixel: mesma fonte no patch (declive/neve do
     // corAltitude, altitude crua, peso da foz) — mascara igual nos dois.
     mats.push(altCor ? altCor[5] : 0, alt, altCor ? altCor[4] : 0, pesoFoz(wx, wz));
-    rios.push(alt < 0 ? 0 : river);
+    // D4-2: maximo de 5 amostras em +-meia celula — o rio fino nao some
+    // entre vertices do mesh global (so o canal visual, alt intacta).
+    let rioMax = river;
+    if (alt >= 0) {
+      const meia = 0.5 / G;
+      for (const [ox, oz] of [[meia, 0], [-meia, 0], [0, meia], [0, -meia]]) {
+        const sx = clamp(x / G + ox, 0, 1) * 512, sz = clamp(z / G + oz, 0, 1) * 512;
+        const gx2 = Math.min(511, Math.floor(sx)), gz2 = Math.min(511, Math.floor(sz));
+        rioMax = Math.max(rioMax, tMapData[(gz2 * 512 + gx2) * 4 + 2]);
+      }
+    }
+    rios.push(alt < 0 ? 0 : rioMax);
   }
   for (let z = 0; z < G; z++) for (let x = 0; x < G; x++) {
     const a = z * (G + 1) + x, b = a + 1, c2 = a + G + 1, d = c2 + 1;
@@ -2622,7 +2644,15 @@ function initGL(note) {
       // aMat identico ao global (s2.alt cru, sem micro-relevo/offset).
       patchMats[m] = altCor ? altCor[5] : 0; patchMats[m + 1] = s2.alt;
       patchMats[m + 2] = altCor ? altCor[4] : 0; patchMats[m + 3] = pesoFoz(wx, wz);
-      patchRios[ri] = s2.alt < 0 ? 0 : s2.river;
+      // D4-2: mesmo maximo de 5 amostras no patch (+-meia celula).
+      let rioPatch = s2.river;
+      if (s2.alt >= 0) {
+        const meiaP = size / PATCH / 2;
+        rioPatch = Math.max(rioPatch,
+          sampleTMap(wx + meiaP, wz).river, sampleTMap(wx - meiaP, wz).river,
+          sampleTMap(wx, wz + meiaP).river, sampleTMap(wx, wz - meiaP).river);
+      }
+      patchRios[ri] = s2.alt < 0 ? 0 : rioPatch;
       n += 3; m += 4; ri += 1;
     }
     // bufferSubData: buffers ja nasceram no tamanho cheio; bufferData
