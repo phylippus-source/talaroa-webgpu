@@ -132,6 +132,14 @@ Registrar aqui cada novo vai-e-vem com data e motivo.
 - Registros do atlas e cânone intactos: `generateWorld`/heightmap/
   `atlas/` não mudaram (hash `0x1b57ccde` idem). A folha mora no
   recorte 1:1 de Kuralis; padrão atual = pequena.
+- Refação (26/12/2026, crítica do autor: pesada, sem rio/relevo
+  legíveis, grade ortogonal): favo hexagonal R=38 (layout, shader,
+  minimapa e sub-bosque), rio analítico + fita de água em −0,9 m,
+  vasos chegando ao principal, morros gaussianos 18–25 m com
+  hillshade, boot leve sem `generateWorld`/mesh/árvores do mapa,
+  teto de 2,07 Mpx, gates de sombra/partículas/fragmento e fundo do
+  recorte corrigido (push estava em comentário). Visual aguarda o
+  olho do autor no PC/G52 — não declarado pronto.
 - Caminho de volta: `?ilha=grande` no mesmo link, sem rebuild.
   Reverter definitivo = trocar o padrão em `modoIlhaDaUrl`
   (world.js), rebuild, testes verdes, olho do autor no G52.

@@ -529,6 +529,18 @@ function generateWorld(cfg = GEO) {
 }
 
 function sampleTMap(wx, wz) {
+  // Ilha pequena (boot leve, sem generateWorld): amostra sintetica da
+  // folha — som/minimapa/entorno leem altura/rio reais da ilha, nao zeros.
+  if (typeof modoIlhaPequena !== 'undefined' && modoIlhaPequena &&
+      typeof alturaIlhaPequenaM === 'function') {
+    const l = mundoParaLocal(wx, wz);
+    const d = distRioIlha(l.x, l.z);
+    return { alt: alturaIlhaPequenaM(l.x, l.z), moist: 0.75,
+      river: Math.max(1 - smoothstep(6, 20, d.principal),
+                      1 - smoothstep(3, 10, d.vasos)),
+      road: 1 - smoothstep(3, 8, distRotaEntradaFavo(l.x, l.z)),
+      temp: 26, veg: 0.7 };
+  }
     const TMAP = 512;
     const WORLD_KM = 1000;
     let gx = (wx / WORLD_KM + 0.5) * TMAP - 0.5;
@@ -993,6 +1005,10 @@ function planoStreamingRecorte(celulaCentro, carregadas) {
 // rua atravessa a borda da célula sem costura. O fragmento do main.js
 // espelha estas constantes p/ desenhar leito/calçada/faixa por pixel.
 function mascaraRuaRecorte(x, z) {
+  // Ilha pequena: rua e o favo hexagonal (borda das celulas + rota Y),
+  // sem grade ortogonal. Ilha grande mantem a grade aprovada abaixo.
+  if (typeof modoIlhaPequena !== 'undefined' && modoIlhaPequena)
+    return mascaraRuaFavo(x, z);
   const q = RECORTE_GRADE.quarteiraoM;
   const eixo = v => Math.abs(((v + q / 2) % q + q) % q - q / 2);
   const rua = Math.max(1 - smoothstep(RECORTE_GRADE.ruaMeiaM, RECORTE_GRADE.ruaMeiaM + 1.6, eixo(x)),
@@ -1055,29 +1071,44 @@ function distRioIlha(x, z) {
   const principal = Math.abs(z - eixoRioIlha(x));
   const vasos = Math.min(
     distSegmentoIlha(x, z, -540, -300, -150, 120),
-    distSegmentoIlha(x, z, 540, -280, 170, 130),
-    distSegmentoIlha(x, z, -480, 330, -180, 190),
-    distSegmentoIlha(x, z, 500, 320, 200, 185));
+    distSegmentoIlha(x, z, 540, -280, 190, 210),
+    distSegmentoIlha(x, z, -500, 320, -240, 140),
+    distSegmentoIlha(x, z, 500, 320, 240, 215));
   return { principal, vasos, min: Math.min(principal, vasos) };
 }
+// Morros da folha: [x, z, alturaM, sigmaM] — picos reais 18-25 m.
+const MORROS_ILHA = [
+  [-380, -190, 15, 150], [360, -210, 13, 140], [-460, 60, 11, 120],
+  [470, 40, 12, 130], [-240, -300, 10, 110], [250, -310, 10.5, 115],
+  [-520, -80, 8.5, 90], [540, -60, 9, 95]
+];
 function alturaIlhaPequenaM(x, z) {
   const m = mascaraFolhaIlha(x, z);
   if (m <= 0) // fundo do mar descendo da costa
     return mix(-2.8, -15, smoothstep(0, -0.45, m));
-  // Domo suave + morros fora do centro urbano; praca/plano ~0 m.
-  let h = 30 * Math.pow(m, 0.75)
-    + (fbm2(x * 0.004 + 3.1, z * 0.004 - 1.7, 3, 271828) - 0.5) * 14 * m
+  // Morros gaussianos reais (picos 18-25 m, sigma >90 m: leem suaves
+  // na grade de 8-16 m das celulas) sobre base baixa de varzea; centro
+  // urbano achatado, praca/rota quase planas. Sem exagero vertical.
+  let h = 2.2 * m
+    + (fbm2(x * 0.004 + 3.1, z * 0.004 - 1.7, 3, 271828) - 0.5) * 3.2 * m
     + alturaMicroRecorte(x, z) * 0.5;
+  for (const [mx, mz, mh, ms] of MORROS_ILHA) {
+    const dx = x - mx, dz = z - mz;
+    h += mh * Math.exp(-(dx * dx + dz * dz) / (2 * ms * ms));
+  }
   const urbano = smoothstep(210, 340, Math.hypot(x, z));
-  h = mix(h * 0.06, h, urbano);
+  h = mix(Math.min(h, 2.4) * 0.55 + 0.9, h, urbano);
+  const rota = 1 - smoothstep(10, 26, distRotaEntradaFavo(x, z));
+  h = mix(h, Math.min(h, 1.6), rota * 0.8); // rota Y transitable
   h = mix(-1.2, h, smoothstep(0, 0.10, m)); // praia na borda
-  // Calha do rio/vasos escavada ate abaixo do nivel do rio; aterro
-  // da avenida (x~0) preserva a travessia entrada->praca.
+  // Calha do rio/vasos escavada ate abaixo do nivel do rio (vasos com
+  // fator 1: chegam ao principal); aterro da rota (x~0) preserva a
+  // travessia entrada->praca.
   const d = distRioIlha(x, z);
   const aterro = smoothstep(7, 15, Math.abs(x));
   const calha = Math.max(
     (1 - smoothstep(11, 27, d.principal)) * aterro,
-    (1 - smoothstep(5, 14, d.vasos)) * 0.9);
+    1 - smoothstep(6, 16, d.vasos));
   return mix(h, -2.3, clamp(calha, 0, 1) * smoothstep(-0.02, 0.05, m));
 }
 // Cor por vertice da folha (o fragmento refina rua/praca/agua).
@@ -1091,7 +1122,12 @@ function corIlhaPequena(x, z, h) {
   if (h < 0.6) return [0.80, 0.70, 0.46]; // areia da costa/margem
   const mata = fbm2(x * 0.005 - 6.2, z * 0.005 + 4.4, 3, 141421);
   const urbano = 1 - smoothstep(200, 330, Math.hypot(x, z));
-  const verde = [mix(0.16, 0.30, mata), mix(0.38, 0.50, mata), 0.16];
+  let verde = [mix(0.16, 0.30, mata), mix(0.38, 0.50, mata), 0.16];
+  // Tintura hipsometrica: varzea verde -> oliva -> seco/rocha leve.
+  const oliva = smoothstep(6, 13, h), seco = smoothstep(13, 21, h);
+  verde = [mix(mix(verde[0], 0.34, oliva), 0.48, seco),
+           mix(mix(verde[1], 0.40, oliva), 0.42, seco),
+           mix(mix(verde[2], 0.18, oliva), 0.30, seco)];
   return [mix(verde[0], 0.34, urbano * 0.55),
           mix(verde[1], 0.44, urbano * 0.55),
           mix(verde[2], 0.20, urbano * 0.55)];
@@ -1107,6 +1143,336 @@ function areaIlhaPequenaKm2() {
 }
 const terraIlhaPequena = (x, z) =>
   alturaIlhaPequenaM(x, z) > 0.5 && distRioIlha(x, z).min > 18;
+// --- Favo hexagonal de Kuralis (refacao 26/12/2026) ---
+// Ruas = bordas de hexagonos pointy-top R=38 m (sem grade ortogonal);
+// praca = celula central (0,0); rota de entrada pelos nos em Y a partir
+// de (0,190) bifurcando ao redor da celula ao sul da praca. Matematica
+// pura espelhada no fragmento do chao (main.js) e na planta do minimapa.
+const FAVO = { R: 38, apotema: 38 * Math.sqrt(3) / 2,
+  ruaMeiaM: 3.2, rotaMeiaM: 5.5, urbanoM: 300, urbanoFimM: 400 };
+const ROTA_ENTRADA_FAVO = [
+  [[0, 190], [0, 152]],
+  [[0, 152], [32.9, 133]], [[32.9, 133], [32.9, 95]], [[32.9, 95], [0, 76]],
+  [[0, 152], [-32.9, 133]], [[-32.9, 133], [-32.9, 95]], [[-32.9, 95], [0, 76]],
+  [[0, 76], [0, 38]]
+];
+function centroHexFavo(q, r) {
+  return { x: FAVO.R * Math.sqrt(3) * (q + r / 2), z: FAVO.R * 1.5 * r };
+}
+function celulaHexFavo(x, z) {
+  // Axial fracionario + cube rounding (pointy-top).
+  const qf = (Math.sqrt(3) / 3 * x - z / 3) / FAVO.R;
+  const rf = (2 / 3 * z) / FAVO.R;
+  let q = Math.round(qf), r = Math.round(rf);
+  const s = Math.round(-qf - rf);
+  const dq = Math.abs(q - qf), dr = Math.abs(r - rf), ds = Math.abs(s + qf + rf);
+  if (dq > dr && dq > ds) q = -r - s;
+  else if (dr > ds) r = -q - s;
+  const c = centroHexFavo(q, r);
+  const dx = x - c.x, dz = z - c.z;
+  const dHex = Math.max(Math.abs(dx),
+    Math.abs(0.5 * dx + 0.8660254 * dz),
+    Math.abs(-0.5 * dx + 0.8660254 * dz)) - FAVO.apotema;
+  return { q, r, cx: c.x, cz: c.z, dx, dz, dBorda: -dHex };
+}
+const distBordaHexFavo = (x, z) => celulaHexFavo(x, z).dBorda;
+function distRotaEntradaFavo(x, z) {
+  let d = Infinity;
+  for (const [[x0, z0], [x1, z1]] of ROTA_ENTRADA_FAVO)
+    d = Math.min(d, distSegmentoIlha(x, z, x0, z0, x1, z1));
+  return d;
+}
+// Mascara de rua do favo: banda da borda hexagonal (desvanece fora da
+// area urbana p/ os lobos lerem mata/morro) + avenida da rota Y.
+function mascaraRuaFavo(x, z) {
+  const urbano = 1 - smoothstep(FAVO.urbanoM, FAVO.urbanoFimM, Math.hypot(x, z));
+  const rua = (1 - smoothstep(FAVO.ruaMeiaM - 0.8, FAVO.ruaMeiaM + 1.2,
+    distBordaHexFavo(x, z))) * urbano;
+  const rota = 1 - smoothstep(FAVO.rotaMeiaM - 0.8, FAVO.rotaMeiaM + 1.4,
+    distRotaEntradaFavo(x, z));
+  return clamp(Math.max(rua, rota), 0, 1);
+}
+// Celulas reservadas (sem casa): praca central, agro SE/NW, pomar SW.
+const FAVO_AGRO_SE = [[98.7, 57], [131.6, 114], [65.8, 114]];
+const FAVO_AGRO_NW = [[-98.7, -57], [-131.6, -114], [-65.8, -114]];
+const FAVO_POMAR = [-98.7, 57];
+const pertoDe = (x, z, lista, raio) =>
+  lista.some(([a, b]) => Math.hypot(x - a, z - b) < raio);
+
+function layoutAutoralFavo(nivel) {
+  const caps = AUTORAL_CAPS[nivel] || AUTORAL_CAPS.baixo;
+  const h = (x, z, sal) => hash2(Math.round(x * 4) + sal * 101,
+    Math.round(z * 4) - sal * 57, 0x3f3a + sal * 7919);
+  // Casas no anel interno de cada celula: frente p/ a rua (borda),
+  // centro ~11 m p/ dentro da borda; anel interno 2/lado, externo 1.
+  const cand = [];
+  for (let q = -4; q <= 4; q++) for (let r = -4; r <= 4; r++) {
+    if (q === 0 && r === 0) continue; // praca
+    const c = centroHexFavo(q, r);
+    const rc = Math.hypot(c.x, c.z);
+    if (rc > 240) continue;
+    if (pertoDe(c.x, c.z, [...FAVO_AGRO_SE, ...FAVO_AGRO_NW, FAVO_POMAR], 20))
+      continue;
+    for (let lado = 0; lado < 6; lado++) {
+      const ang = lado * Math.PI / 3; // normais dos lados (pointy-top)
+      const nx = Math.cos(ang), nz = Math.sin(ang);
+      const offs = rc < 150 ? [-13, 13] : [0];
+      for (const off of offs) {
+        const x = c.x + nx * (FAVO.apotema - 11) - nz * off;
+        const z = c.z + nz * (FAVO.apotema - 11) + nx * off;
+        if (!terraIlhaPequena(x, z)) continue;
+        if (distRotaEntradaFavo(x, z) < 13) continue;
+        if (mascaraRuaFavo(x, z) > 0.05) continue;
+        const rr = Math.hypot(x, z);
+        const hb = h(x, z, 15);
+        const pertoFibra = Math.hypot(x - 98.7, z - 57) < 120 ||
+          Math.hypot(x + 98.7, z + 57) < 110;
+        const anexo = rr < 72 ? (hb < 0.6 ? 'varanda' : null)
+          : pertoFibra ? (hb < 0.45 ? 'silo' : hb < 0.7 ? 'galpao' : 'varanda')
+          : (hb < 0.35 ? 'varanda' : hb < 0.6 ? 'silo'
+            : hb < 0.75 ? 'galpao' : null);
+        cand.push({ x, z, rot: Math.atan2(nx, nz),
+          escala: 1.02 + 0.30 * h(x, z, 2), telha: h(x, z, 3) < 0.45,
+          tom: 0.90 + 0.18 * h(x, z, 4), hash: h(x, z, 5), anexo,
+          prioridade: rr / 650 + h(x, z, 1) * 0.6 });
+      }
+    }
+  }
+  cand.sort((a, b) => a.prioridade - b.prioridade);
+  const casas = [];
+  for (const c of cand) {
+    if (casas.length >= caps.casas) break;
+    if (casas.some(o => Math.hypot(o.x - c.x, o.z - c.z) < 13)) continue;
+    casas.push(c);
+  }
+  // Arvores: anel dentro da praca hexagonal, fileiras da rota Y,
+  // pomar SW, jardins de celula externa e mata de borda/morro.
+  const faixas = [[], [], [], []];
+  const arv = (faixa, x, z, escala) => {
+    if (!terraIlhaPequena(x, z) || mascaraRuaFavo(x, z) > 0.05) return;
+    faixas[faixa].push({ x, z, rot: h(x, z, 6) * Math.PI * 2,
+      escala: escala * (0.85 + 0.45 * h(x, z, 7)),
+      tipo: AUTORAL_TIPO.arvore, tom: 0.85 + 0.35 * h(x, z, 8),
+      hash: h(x, z, 9) });
+  };
+  for (let k = 0; k < 12; k++) {
+    const a = (k * 30 + 15) * Math.PI / 180;
+    arv(0, Math.cos(a) * 24, Math.sin(a) * 24, k % 2 ? 0.9 : 1.05);
+  }
+  for (const [[x0, z0], [x1, z1]] of ROTA_ENTRADA_FAVO) {
+    const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz);
+    for (let t = 0.25; t < 1; t += 0.5) for (const s of [-1, 1])
+      arv(1, x0 + dx * t - dz / len * 9 * s, z0 + dz * t + dx / len * 9 * s, 1.0);
+  }
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++)
+    arv(2, FAVO_POMAR[0] + (i - 1.5) * 13, FAVO_POMAR[1] + (j - 1.5) * 13, 0.8);
+  for (let q = -6; q <= 6; q++) for (let r = -6; r <= 6; r++) {
+    const c = centroHexFavo(q, r), rc = Math.hypot(c.x, c.z);
+    if (rc < 200 || rc > 460) continue;
+    if (h(c.x, c.z, 21) < 0.45) continue;
+    arv(3, c.x + (h(c.x, c.z, 22) - 0.5) * 24,
+      c.z + (h(c.x, c.z, 23) - 0.5) * 24, 1.1);
+  }
+  const cotas = [8, Math.round(caps.arvores * 0.4),
+    Math.round(caps.arvores * 0.2), caps.arvores];
+  const arvores = [];
+  faixas.forEach((faixa, i) => {
+    let n = 0;
+    for (const a of faixa) {
+      if (arvores.length >= caps.arvores || n >= cotas[i]) break;
+      if (arvores.some(o => Math.hypot(o.x - a.x, o.z - a.z) < 9)) continue;
+      arvores.push(a); n++;
+    }
+  });
+  for (const faixa of faixas) for (const a of faixa) {
+    if (arvores.length >= caps.arvores) break;
+    if (!arvores.includes(a) &&
+        !arvores.some(o => Math.hypot(o.x - a.x, o.z - a.z) < 9)) arvores.push(a);
+  }
+  // Agro nos centros hexagonais, rotacoes multiplas de 60 graus.
+  const agroTodos = [
+    { x: 98.7, z: 57, rot: 0, escala: 1.0, tipo: AUTORAL_TIPO.galpao },
+    { x: 131.6, z: 114, rot: 0, escala: 1.0, tipo: AUTORAL_TIPO.silo },
+    { x: 65.8, z: 114, rot: Math.PI / 3, escala: 1.08, tipo: AUTORAL_TIPO.silo },
+    { x: -98.7, z: -57, rot: Math.PI / 3, escala: 0.92, tipo: AUTORAL_TIPO.galpao },
+    { x: -131.6, z: -114, rot: 0, escala: 0.95, tipo: AUTORAL_TIPO.silo },
+    { x: -65.8, z: -114, rot: 2 * Math.PI / 3, escala: 1.02, tipo: AUTORAL_TIPO.silo },
+    { x: 164.5, z: 57, rot: Math.PI / 3, escala: 0.8, tipo: AUTORAL_TIPO.galpao },
+    { x: -164.5, z: -57, rot: 0, escala: 0.9, tipo: AUTORAL_TIPO.silo },
+    { x: 98.7, z: 171, rot: 0, escala: 0.9, tipo: AUTORAL_TIPO.silo }
+  ].map(p => ({ ...p, tom: 0.92 + 0.14 * h(p.x, p.z, 10), hash: h(p.x, p.z, 11) }));
+  const agro = agroTodos.slice(0, caps.agro)
+    .filter(p => terraIlhaPequena(p.x, p.z));
+  // Mobilia: mastro/bancas/bancos na praca hexagonal, postes nos nos Y
+  // e vertices urbanos, caixas junto ao agro alinhado.
+  const mob = [];
+  const addMob = (tipo, x, z, rot, escala) => mob.push({ x, z, rot, escala,
+    tipo, tom: 0.9 + 0.2 * h(x, z, 12), hash: h(x, z, 13) });
+  addMob(AUTORAL_TIPO.mastro, 0, 0, 0, 1.0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    addMob(AUTORAL_TIPO.banca, sx * 19, sz * 19, Math.atan2(-sx, -sz), 1.0);
+  for (let k = 0; k < 6; k++) {
+    const a = (15 + k * 60) * Math.PI / 180;
+    addMob(AUTORAL_TIPO.banco, Math.cos(a) * 16, Math.sin(a) * 16,
+      Math.atan2(-Math.cos(a), -Math.sin(a)), 1.0);
+  }
+  for (const [x, z] of [[7, 190], [7, 152], [39.9, 133], [39.9, 95],
+      [-39.9, 133], [-39.9, 95], [7, 76], [32.9, 19], [-32.9, 19],
+      [32.9, -19], [-32.9, -19], [65.8, 38], [-65.8, -38]])
+    addMob(AUTORAL_TIPO.poste, x, z, 0, 1.0);
+  for (const [x, z] of [[82, 76], [116, 76], [82, 38], [116, 38],
+      [-82, -38], [-116, -76], [148, 96], [84, 132], [-84, -132], [140, 140]])
+    addMob(AUTORAL_TIPO.caixa, x, z, h(x, z, 14) * 0.8 - 0.4, 1.0);
+  const mobilia = mob.slice(0, caps.mobilia);
+  // Cercas hexagonais: praca (vao no vertice sul da rota), agro e pomar.
+  const cercas = [];
+  const cerca = (x1, z1, x2, z2, tipo) => {
+    const len = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.round(len / 16));
+    for (let i = 0; i < n; i++)
+      cercas.push({ x1: x1 + (x2 - x1) * i / n, z1: z1 + (z2 - z1) * i / n,
+        x2: x1 + (x2 - x1) * (i + 1) / n, z2: z1 + (z2 - z1) * (i + 1) / n, tipo });
+  };
+  const anelHex = (cx, cz, raio, tipo, vaos) => {
+    for (let k = 0; k < 6; k++) {
+      const a0 = (90 + k * 60) * Math.PI / 180;
+      const a1 = (90 + (k + 1) * 60) * Math.PI / 180;
+      const mx = cx + Math.cos((a0 + a1) / 2) * raio * 0.866;
+      const mz = cz + Math.sin((a0 + a1) / 2) * raio * 0.866;
+      if (vaos && vaos.some(([vx, vz]) => Math.hypot(mx - vx, mz - vz) < raio * 0.75))
+        continue;
+      cerca(cx + Math.cos(a0) * raio, cz + Math.sin(a0) * raio,
+            cx + Math.cos(a1) * raio, cz + Math.sin(a1) * raio, tipo);
+    }
+  };
+  anelHex(0, 0, 34, 1, [[0, 38]]);
+  for (const [x, z] of [...FAVO_AGRO_SE, ...FAVO_AGRO_NW])
+    anelHex(x, z, 34, 0, null);
+  anelHex(FAVO_POMAR[0], FAVO_POMAR[1], 34, 0, [[-65.8, 57]]);
+  return { casas, arvores, agro, mobilia, cercas, caps,
+    instancias: casas.length + arvores.length + agro.length + mobilia.length };
+}
+
+function layoutProceduralFavo(cx, cz, nivel, amostra) {
+  const caps = ENTORNO_CAPS[nivel] || ENTORNO_CAPS.baixo;
+  const vazio = { casas: [], arvores: [], agro: [], mobiliaA: [],
+    mobiliaB: [], caps, anel: Math.max(Math.abs(cx), Math.abs(cz)),
+    fator: 0, instancias: 0 };
+  if (cx === 0 && cz === 0) return vazio;
+  const dCentro = Math.hypot(cx, cz);
+  const fator = dCentro <= 1 ? 1 : dCentro <= 1.42 ? 0.85
+    : dCentro <= 2 ? 0.70 : dCentro <= 2.83 ? 0.55 : 0.40;
+  const ox = cx * RECORTE.celulaM - RECORTE.celulaM / 2;
+  const oz = cz * RECORTE.celulaM - RECORTE.celulaM / 2;
+  const hc = (sal, i) => hashCelulaRecorte(cx, cz, sal * 131 + i);
+  const hp = (x, z, sal) => hash2(Math.round(x * 4) + sal * 101,
+    Math.round(z * 4) - sal * 57, 0x51f4 + sal * 7919);
+  const dentro = (x, z, margem) => x > ox + margem && x < ox + 512 - margem
+    && z > oz + margem && z < oz + 512 - margem && terraIlhaPequena(x, z);
+  const n = cap => Math.round(cap * fator);
+  const alvo = { casas: n(caps.casas), arvores: n(caps.arvores),
+    agro: n(caps.agro), mobiliaA: n(caps.mobiliaA), mobiliaB: n(caps.mobiliaB) };
+  // Casas de frente p/ as bordas hexagonais, so na area urbana/terra.
+  const candCasas = [];
+  for (let q = -7; q <= 7; q++) for (let r = -7; r <= 7; r++) {
+    const c = centroHexFavo(q, r);
+    if (Math.hypot(c.x, c.z) > 380) continue;
+    for (let lado = 0; lado < 6; lado++) {
+      const ang = lado * Math.PI / 3;
+      const nx = Math.cos(ang), nz = Math.sin(ang);
+      const x = c.x + nx * (FAVO.apotema - 11);
+      const z = c.z + nz * (FAVO.apotema - 11);
+      if (!dentro(x, z, 20) || distRotaEntradaFavo(x, z) < 13) continue;
+      if (mascaraRuaFavo(x, z) > 0.05) continue;
+      candCasas.push({ x, z, rot: Math.atan2(nx, nz),
+        prioridade: hp(x, z, 2) * 0.75 + clamp(Math.hypot(x, z) / 1400, 0, 0.25) });
+    }
+  }
+  candCasas.sort((a, b) => a.prioridade - b.prioridade);
+  const casas = [];
+  for (const c of candCasas) {
+    if (casas.length >= alvo.casas) break;
+    if (casas.some(o => Math.hypot(o.x - c.x, o.z - c.z) < 30)) continue;
+    const hb = hp(c.x, c.z, 15);
+    casas.push({ x: c.x, z: c.z, rot: c.rot,
+      escala: 1.0 + 0.25 * hp(c.x, c.z, 2), telha: hp(c.x, c.z, 3) < 0.4,
+      tom: 0.90 + 0.18 * hp(c.x, c.z, 4), hash: hp(c.x, c.z, 5),
+      anexo: hb < 0.30 ? 'varanda' : hb < 0.55 ? 'silo'
+        : hb < 0.75 ? 'galpao' : null });
+  }
+  // Mata: jitter livre, prioridade p/ borda hexagonal/margem e mancha fbm.
+  const candArvores = [];
+  let idx = 0;
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++, idx++) {
+    const x = ox + 16 + 32 * i + (hc(3, idx) - 0.5) * 20;
+    const z = oz + 16 + 32 * j + (hc(4, idx) - 0.5) * 20;
+    if (!dentro(x, z, 8) || mascaraRuaFavo(x, z) > 0.05) continue;
+    candArvores.push({ x, z, prioridade: hc(5, idx)
+      - (distBordaHexFavo(x, z) < 11 ? 0.3 : 0)
+      - 0.25 * fbm2(x * 0.004 + 7.3, z * 0.004 - 2.1, 3, 61423) });
+  }
+  candArvores.sort((a, b) => a.prioridade - b.prioridade);
+  const arvores = [];
+  for (const t of candArvores) {
+    if (arvores.length >= alvo.arvores) break;
+    if (casas.some(o => Math.hypot(o.x - t.x, o.z - t.z) < 13)) continue;
+    if (arvores.some(o => Math.hypot(o.x - t.x, o.z - t.z) < 12)) continue;
+    arvores.push({ x: t.x, z: t.z, rot: hp(t.x, t.z, 6) * Math.PI * 2,
+      escala: 0.85 + 0.5 * hp(t.x, t.z, 7), tipo: AUTORAL_TIPO.arvore,
+      tom: 0.82 + 0.38 * hp(t.x, t.z, 8), hash: hp(t.x, t.z, 9) });
+  }
+  // Agro pequeno em centros hexagonais fora do miolo autoral.
+  const candAgro = [];
+  for (let q = -7; q <= 7; q++) for (let r = -7; r <= 7; r++) {
+    const c = centroHexFavo(q, r);
+    if (Math.hypot(c.x, c.z) < 260 || Math.hypot(c.x, c.z) > 460) continue;
+    if (!dentro(c.x, c.z, 22) || mascaraRuaFavo(c.x, c.z) > 0.05) continue;
+    candAgro.push({ x: c.x, z: c.z, prioridade: hp(c.x, c.z, 8) });
+  }
+  candAgro.sort((a, b) => a.prioridade - b.prioridade);
+  const agro = [];
+  for (const g of candAgro) {
+    if (agro.length >= alvo.agro) break;
+    if (casas.some(o => Math.hypot(o.x - g.x, o.z - g.z) < 20)) continue;
+    if (agro.some(o => Math.hypot(o.x - g.x, o.z - g.z) < 48)) continue;
+    const silo = hp(g.x, g.z, 10) < 0.55;
+    agro.push({ x: g.x, z: g.z, rot: Math.floor(hp(g.x, g.z, 11) * 6) * Math.PI / 3,
+      escala: silo ? 0.50 + 0.15 * hp(g.x, g.z, 12)
+        : 0.45 + 0.15 * hp(g.x, g.z, 12),
+      tipo: silo ? AUTORAL_TIPO.silo : AUTORAL_TIPO.galpao,
+      tom: 0.92 + 0.14 * hp(g.x, g.z, 13), hash: hp(g.x, g.z, 14) });
+  }
+  // Postes em vertices hexagonais; caixas junto de casa/agro.
+  const mobiliaA = [];
+  const candPostes = [];
+  for (let q = -7; q <= 7; q++) for (let r = -7; r <= 7; r++) {
+    const c = centroHexFavo(q, r);
+    const x = c.x, z = c.z + FAVO.R; // vertice sul da celula (no Y)
+    if (!dentro(x, z, 6) || Math.hypot(x, z) > 380) continue;
+    candPostes.push({ x, z, prioridade: hp(x, z, 16) });
+  }
+  candPostes.sort((a, b) => a.prioridade - b.prioridade);
+  for (const c of candPostes.slice(0, alvo.mobiliaA))
+    mobiliaA.push({ x: c.x, z: c.z, rot: 0, escala: 1,
+      tipo: AUTORAL_TIPO.poste, tom: 0.9 + 0.2 * hp(c.x, c.z, 12),
+      hash: hp(c.x, c.z, 13) });
+  const mobiliaB = [];
+  const ancoras = [...agro, ...casas];
+  for (let k = 0; k < alvo.mobiliaB && ancoras.length; k++) {
+    const base = ancoras[Math.floor(hc(10, k) * ancoras.length)];
+    for (const [dx, dz] of [[11, 9], [-11, 9], [11, -9], [-11, -9]]) {
+      const x = base.x + dx + hc(11, k) * 4, z = base.z + dz + hc(12, k) * 4;
+      if (!dentro(x, z, 6) || mascaraRuaFavo(x, z) > 0.05) continue;
+      mobiliaB.push({ x, z, rot: hp(x, z, 14) * 0.8 - 0.4, escala: 1,
+        tipo: AUTORAL_TIPO.caixa, tom: 0.9 + 0.2 * hp(x, z, 12),
+        hash: hp(x, z, 13) });
+      break;
+    }
+  }
+  return { casas, arvores, agro, mobiliaA, mobiliaB, caps,
+    anel: Math.max(Math.abs(cx), Math.abs(cz)), fator,
+    instancias: casas.length + arvores.length + agro.length
+      + mobiliaA.length + mobiliaB.length };
+}
 // ILHA_PEQUENA_PURO_FIM
 
 function alturaChaoLocalM(x, z, altAncoraM) {
@@ -1159,6 +1525,8 @@ const AUTORAL_SEM_CASA = [
   [-124, 68, -68, 124]    // pomar SW (grade de arvores)
 ];
 function layoutAutoralRecorte(nivel) {
+  if (typeof modoIlhaPequena !== 'undefined' && modoIlhaPequena)
+    return layoutAutoralFavo(nivel);
   const caps = AUTORAL_CAPS[nivel] || AUTORAL_CAPS.baixo;
   // sal desloca ix/iy (como hashCelulaRecorte): so mudar a semente do
   // hash2 mexe nos bits baixos e os hashes ficariam quase iguais.
@@ -1357,6 +1725,8 @@ const ENTORNO_CAPS = {
   alto:  { casas: 8, arvores: 32, agro: 4, mobiliaA: 4, mobiliaB: 3 }
 };
 function layoutProceduralRecorte(cx, cz, nivel, amostra) {
+  if (typeof modoIlhaPequena !== 'undefined' && modoIlhaPequena)
+    return layoutProceduralFavo(cx, cz, nivel, amostra);
   const caps = ENTORNO_CAPS[nivel] || ENTORNO_CAPS.baixo;
   const vazio = { casas: [], arvores: [], agro: [], mobiliaA: [],
     mobiliaB: [], caps, anel: Math.max(Math.abs(cx), Math.abs(cz)),

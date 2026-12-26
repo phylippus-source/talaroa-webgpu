@@ -127,6 +127,23 @@ const TalaroaMinimapa = (function () {
   // autoral (linhas x/z = 16 mod 32), galpao da fibra em (96,88).
   const LOCAL = { celulaM: 512, raioCelulas: 1, pracaRaioM: 32,
     galpao: { x: 96, z: 88 }, raioCheioM: 10000, raioZeroM: 34000 };
+  // Favo hexagonal da ilha pequena (R=38 pointy-top, praca = celula
+  // central, rota Y de entrada) — espelho de FAVO no world.js.
+  const FAVO_R = 38;
+  const centroHexMapa = (q, r) => ({
+    x: FAVO_R * Math.sqrt(3) * (q + r / 2), z: FAVO_R * 1.5 * r });
+  const verticesHexMapa = (cx, cz, raio) => {
+    const pts = [];
+    for (let k = 0; k < 6; k++) {
+      const a = (90 + k * 60) * Math.PI / 180;
+      pts.push([cx + Math.cos(a) * raio, cz + Math.sin(a) * raio]);
+    }
+    return pts;
+  };
+  const ROTA_FAVO_MAPA = [[0, 190], [0, 152], [32.9, 133], [32.9, 95],
+    [0, 76], [0, 38]];
+  const ROTA_FAVO_MAPA_W = [[0, 190], [0, 152], [-32.9, 133],
+    [-32.9, 95], [0, 76], [0, 38]];
   // Limite da area 1:1 carregada: 3x3 ao redor da celula do jogador.
   // Ela ACOMPANHA o jogador (streaming): cruzar a borda troca a celula
   // central, nao sai do 1:1 — quem limita o 1:1 e o gate radial.
@@ -501,8 +518,73 @@ const TalaroaMinimapa = (function () {
     ctx.fillStyle = '#16241c'; ctx.fillRect(0, 0, W, W);
     const [bx0, by0] = px(limite.x0, limite.z0);
     const [bx1, by1] = px(limite.x1, limite.z1);
-    ctx.fillStyle = '#3d5c33'; // varzea dentro do 1:1 carregado
+    ctx.fillStyle = loc.favo ? '#14405c' : '#3d5c33'; // mar x varzea
     ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+    const [ax0, ay0] = px(-256, -256), [ax1, ay1] = px(256, 256);
+    let avx = px(0, 0)[0];
+    if (loc.favo) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(bx0, by0, bx1 - bx0, by1 - by0); ctx.clip();
+      // Folha da ilha (superelipse aproximada) sobre o mar.
+      ctx.beginPath();
+      for (let i = 0; i <= 72; i++) {
+        const a = i / 72 * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const rx = 620 * Math.sign(ca) * Math.pow(Math.abs(ca), 0.77);
+        const rz = 430 * Math.sign(sa) * Math.pow(Math.abs(sa), 0.77);
+        const [fx, fy] = px(rx, rz);
+        if (i === 0) ctx.moveTo(fx, fy); else ctx.lineTo(fx, fy);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#3d5c33'; ctx.fill();
+      ctx.strokeStyle = 'rgba(217,201,163,.8)';
+      ctx.lineWidth = Math.max(1, 3 * u); ctx.stroke();
+      // Rio central + vasos.
+      ctx.strokeStyle = 'rgba(64,170,190,.95)';
+      ctx.lineWidth = Math.max(1.5, 13 * u);
+      ctx.beginPath();
+      for (let x = -620; x <= 620; x += 20) {
+        const z = 170 + 45 * Math.sin(x / 210) + 20 * Math.sin(x / 73);
+        const [rx2, ry2] = px(x, z);
+        if (x === -620) ctx.moveTo(rx2, ry2); else ctx.lineTo(rx2, ry2);
+      }
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1, 6 * u);
+      ctx.beginPath();
+      for (const [x0, z0, x1, z1] of [[-540, -300, -150, 120],
+          [540, -280, 190, 210], [-500, 320, -240, 140],
+          [500, 320, 240, 215]]) {
+        const [vx0, vy0] = px(x0, z0), [vx1, vy1] = px(x1, z1);
+        ctx.moveTo(vx0, vy0); ctx.lineTo(vx1, vy1);
+      }
+      ctx.stroke();
+      // Hexagonos do favo (ruas = bordas), so na area urbana.
+      ctx.strokeStyle = 'rgba(196,178,140,.8)';
+      ctx.lineWidth = Math.max(1, 4 * u);
+      ctx.beginPath();
+      for (let q = -7; q <= 7; q++) for (let r = -7; r <= 7; r++) {
+        const c = centroHexMapa(q, r);
+        if (Math.hypot(c.x, c.z) > 400) continue;
+        verticesHexMapa(c.x, c.z, FAVO_R).forEach(([hx, hz], k) => {
+          const [hpx, hpy] = px(hx, hz);
+          if (k === 0) ctx.moveTo(hpx, hpy); else ctx.lineTo(hpx, hpy);
+        });
+        ctx.closePath();
+      }
+      ctx.stroke();
+      // Rota de entrada em Y.
+      ctx.strokeStyle = '#e3d3a8';
+      ctx.lineWidth = Math.max(1.5, 10 * u);
+      for (const rota of [ROTA_FAVO_MAPA, ROTA_FAVO_MAPA_W]) {
+        ctx.beginPath();
+        rota.forEach(([rx3, rz3], k) => {
+          const [rpx, rpy] = px(rx3, rz3);
+          if (k === 0) ctx.moveTo(rpx, rpy); else ctx.lineTo(rpx, rpy);
+        });
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else {
     // Talhoes fora da autoral: xadrez de 64 m (mesma grade do chao).
     ctx.save();
     ctx.beginPath(); ctx.rect(bx0, by0, bx1 - bx0, by1 - by0); ctx.clip();
@@ -526,7 +608,6 @@ const TalaroaMinimapa = (function () {
     }
     ctx.stroke();
     // Miolo autoral (celula 0,0): solo urbano + patios.
-    const [ax0, ay0] = px(-256, -256), [ax1, ay1] = px(256, 256);
     ctx.fillStyle = '#4a6b3a'; ctx.fillRect(ax0, ay0, ax1 - ax0, ay1 - ay0);
     ctx.fillStyle = 'rgba(148,128,97,.8)'; // patio SE + NW
     let [qx, qy] = px(68, 68); ctx.fillRect(qx, qy, 96 * u, 96 * u);
@@ -544,10 +625,11 @@ const TalaroaMinimapa = (function () {
     ctx.stroke();
     ctx.strokeStyle = '#e3d3a8'; ctx.lineWidth = Math.max(1.5, 11 * u);
     ctx.beginPath();
-    let [avx] = px(0, 0); ctx.moveTo(avx, by0); ctx.lineTo(avx, by1);
+    ctx.moveTo(avx, by0); ctx.lineTo(avx, by1);
     let [, avy] = px(0, 0); ctx.moveTo(bx0, avy); ctx.lineTo(bx1, avy);
     ctx.stroke();
     ctx.restore();
+    }
     // Celulas de 512 m (grade do streaming) + autoral tracejada.
     ctx.strokeStyle = 'rgba(243,230,196,.35)';
     ctx.lineWidth = Math.max(1, W * 0.002);
@@ -562,17 +644,27 @@ const TalaroaMinimapa = (function () {
     ctx.strokeStyle = 'rgba(255,255,255,.8)';
     ctx.strokeRect(ax0, ay0, ax1 - ax0, ay1 - ay0);
     ctx.setLineDash([]);
-    // Praca (r=32) + galpao da fibra (26x13) + silos: referencias.
+    // Praca (hexagonal no favo, r=32 no grande) + galpao + silos.
     const [pcx, pcy] = px(0, 0);
-    ctx.beginPath(); ctx.arc(pcx, pcy, Math.max(3, LOCAL.pracaRaioM * u), 0, 7);
+    ctx.beginPath();
+    if (loc.favo) {
+      verticesHexMapa(0, 0, FAVO_R).forEach(([hx, hz], k) => {
+        const [hpx, hpy] = px(hx, hz);
+        if (k === 0) ctx.moveTo(hpx, hpy); else ctx.lineTo(hpx, hpy);
+      });
+      ctx.closePath();
+    } else ctx.arc(pcx, pcy, Math.max(3, LOCAL.pracaRaioM * u), 0, 7);
     ctx.fillStyle = '#d9c9a3'; ctx.fill();
     ctx.lineWidth = Math.max(1, W * 0.003); ctx.strokeStyle = '#5a3d14';
     ctx.stroke();
-    const [ggx, ggy] = px(LOCAL.galpao.x, LOCAL.galpao.z);
+    const galpaoMapa = loc.favo ? { x: 98.7, z: 57 } : LOCAL.galpao;
+    const [ggx, ggy] = px(galpaoMapa.x, galpaoMapa.z);
     ctx.fillStyle = '#b8b0a0';
     ctx.fillRect(ggx - 13 * u, ggy - 6.5 * u, 26 * u, 13 * u);
     ctx.strokeRect(ggx - 13 * u, ggy - 6.5 * u, 26 * u, 13 * u);
-    for (const [sx, sz] of [[146, 80], [146, 100], [146, 120]]) {
+    for (const [sx, sz] of (loc.favo
+        ? [[131.6, 114], [65.8, 114], [-131.6, -114]]
+        : [[146, 80], [146, 100], [146, 120]])) {
       const [dx2, dy2] = px(sx, sz);
       ctx.beginPath(); ctx.arc(dx2, dy2, Math.max(2, 5 * u), 0, 7);
       ctx.fillStyle = '#cfd4d6'; ctx.fill(); ctx.stroke();
@@ -584,16 +676,19 @@ const TalaroaMinimapa = (function () {
         rotulo(ctx, '▦ Armazém', ggx + 16 * u, ggy, W, ehGrande);
       }
       if (ehGrande) {
-        const [pomx, pomy] = px(-96, 96);
+        const [pomx, pomy] = loc.favo ? px(-98.7, 57) : px(-96, 96);
         rotulo(ctx, '♣ pomar', pomx, pomy, W, true, 'center');
-        const [silx, sily] = px(146, 100);
+        const [silx, sily] = loc.favo ? px(131.6, 114) : px(146, 100);
         rotulo(ctx, 'silos', silx + 10 * u, sily, W, true);
       }
       if (ehGrande) {
-        rotulo(ctx, 'avenida', avx + 9 * u, by0 + (by1 - by0) * 0.18, W, true);
-        const [cnx, cny] = px(limite.x0 + 16, limite.z1 - 90);
-        rotulo(ctx, 'canal', cnx + 6 * u, cny, W, true);
-        rotulo(ctx, 'célula autoral 512 m', ax0 + 6, ay1 - W * 0.02, W, true);
+        rotulo(ctx, loc.favo ? 'rota Y' : 'avenida',
+          avx + 9 * u, by0 + (by1 - by0) * 0.18, W, true);
+        const [cnx, cny] = loc.favo ? px(-300, 150)
+          : px(limite.x0 + 16, limite.z1 - 90);
+        rotulo(ctx, loc.favo ? 'rio' : 'canal', cnx + 6 * u, cny, W, true);
+        rotulo(ctx, loc.favo ? 'favo hexagonal R 38 m'
+          : 'célula autoral 512 m', ax0 + 6, ay1 - W * 0.02, W, true);
       }
     }
     // LIMITE andavel: fora hachurado (nao anda em 1:1 ali), moldura
@@ -681,6 +776,7 @@ const TalaroaMinimapa = (function () {
   function desenhar(canvas, ehGrande) {
     if (!canvas.width) return;
     const est = o.estado();
+    if (!base && est.local) { desenharLocal(canvas, ehGrande, est); return; }
     if (modoMapa(!!est.local, ehGrande, modoGrande) === 'local')
       desenharLocal(canvas, ehGrande, est);
     else desenharIlha(canvas, ehGrande, est);
@@ -723,7 +819,7 @@ const TalaroaMinimapa = (function () {
   function atualizarModoUI() {
     if (!botaoModo) return;
     const temLocal = !!(o && o.estado().local);
-    botaoModo.style.display = temLocal ? 'block' : 'none';
+    botaoModo.style.display = temLocal && !o.ilhaPequena ? 'block' : 'none';
     botaoModo.textContent = modoGrande === 'local'
       ? 'Ver ilha · destino' : 'Ver Kuralis 1:1';
     if (dicaEl) dicaEl.textContent = temLocal && modoGrande === 'local'
@@ -746,7 +842,7 @@ const TalaroaMinimapa = (function () {
   function mount(opts) {
     if (montado || typeof document === 'undefined') return;
     o = opts;
-    gerarBase(); // 1 vez: dados do terreno ja existem (pos generateWorld)
+    if (!o.ilhaPequena) gerarBase(); // boot leve: sem base do pais
     const css = document.createElement('style');
     css.textContent =
       '#minimapa{position:fixed;z-index:9;border-radius:10px;cursor:pointer;' +
@@ -904,5 +1000,6 @@ const TalaroaMinimapa = (function () {
       sombraRelevo, corPixel, corAltitudeMapa, areaCruzada, posicaoMini,
       LOCAL, limiteLocal, localParaFracao, distanciaBordaLocal,
       leituraLocal, modoMapa, campoEntravel, fronteiraCidade,
-      proximoZoom, vistaZoom, POI_CIDADE } };
+      proximoZoom, vistaZoom, POI_CIDADE, FAVO_R, centroHexMapa,
+      verticesHexMapa, ROTA_FAVO_MAPA } };
 })();

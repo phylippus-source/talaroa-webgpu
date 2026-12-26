@@ -1212,6 +1212,9 @@ function alternarFlash() {
 // no avatar sem teleportar o avatar; desativar devolve a camera livre
 // onde ela esta. Objetivo persistente em #objetivo (hudMsg e
 // transitorio: vista/epoca/som sobrescrevem).
+// Galpao da fibra: patio SE ortogonal (grande) x centro hexagonal
+// (98,7,57) com interacao na borda sul (pequena).
+const pontoGalpaoFibra = () => modoIlhaPequena ? [98.7, 67] : [96, 96];
 const objetivoEl = document.getElementById('objetivo');
 let objetivoChave = '';
 function textoObjetivo() {
@@ -1220,7 +1223,7 @@ function textoObjetivo() {
     : Math.round(d) + ' km';
   if (a.modo === 'pe' && a.ativo) {
     const dPraca = Math.hypot(a.peX - 19, a.peZ - 19);
-    const dGalpao = Math.hypot(a.peX - 96, a.peZ - 96);
+    const dGalpao = Math.hypot(a.peX - pontoGalpaoFibra()[0], a.peZ - pontoGalpaoFibra()[1]);
     const vel = a.peVelMS ? ' · ' + a.peVelMS.toFixed(1).replace('.', ',') + ' m/s' : '';
     if (a.cargaKg > 0 && a.cargaLocal)
       return '◆ Fardo do Estado (' + cargaCostasKg(a.cargaKg) +
@@ -1324,7 +1327,7 @@ function interagirAvatar() {
   if (!a.ativo) { alternarAvatar(); return; }
   if (a.modo === 'pe') {
     const dPraca = Math.hypot(a.peX - 19, a.peZ - 19);
-    const dGalpao = Math.hypot(a.peX - 96, a.peZ - 96);
+    const dGalpao = Math.hypot(a.peX - pontoGalpaoFibra()[0], a.peZ - pontoGalpaoFibra()[1]);
     if (a.cargaKg > 0 && a.cargaLocal && dGalpao <= 9) {
       a.entregas++; a.cargaKg = 0; a.cargaLocal = false; a.cargaNome = '';
       hudMsg.textContent = 'Fardo entregue no galpão da fibra. ' +
@@ -2740,7 +2743,11 @@ function initGL(note) {
     solDir: gl.getUniformLocation(skyProg, 'uSolDir'), tom: gl.getUniformLocation(skyProg, 'uTom'),
     ...locsTinta(skyProg) };
   const Q = QUAL[S.qualidade];
-  const G = Q.G, verts = [], cols = [], mats = [], rios = [], idx = [];
+  // Boot leve (ilha pequena): mesh/patch/arvores/casas/malhas do mapa
+  // grande nao sao gerados — buffers dummy vazios p/ as referencias do
+  // branch do mapa, que nunca desenha neste modo (?ilha=grande reload).
+  const mapaLeve = modoIlhaPequena;
+  const G = mapaLeve ? 0 : Q.G, verts = [], cols = [], mats = [], rios = [], idx = [];
   const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
     return [tMapData[i], tMapData[i + 1], tMapData[i + 2], tMapData[i + 3]]; };
   for (let z = 0; z <= G; z++) for (let x = 0; x <= G; x++) {
@@ -2797,7 +2804,7 @@ function initGL(note) {
   const vbo = buffer(new Float32Array(verts)), cbo = buffer(new Float32Array(cols));
   const mbo = buffer(new Float32Array(mats)), rbo = buffer(new Float32Array(rios));
   const ibo = buffer(new Uint32Array(idx), gl.ELEMENT_ARRAY_BUFFER);
-  const PATCH = Q.patch;
+  const PATCH = mapaLeve ? 1 : Q.patch;
   const patchVerts = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
   const patchCols = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
   const patchMats = new Float32Array((PATCH + 1) * (PATCH + 1) * 4);
@@ -2811,6 +2818,7 @@ function initGL(note) {
   const patchIbo = buffer(new Uint32Array(patchIdx), gl.ELEMENT_ARRAY_BUFFER);
   let patchCx = 1e9, patchCz = 1e9, patchSize = 0;
   function updatePatch(size) {
+    if (mapaLeve) return;
     if (Math.abs(S.centerX - patchCx) < Math.max(size * 0.08, 1.2) && Math.abs(S.centerZ - patchCz) < Math.max(size * 0.08, 1.2) && Math.abs(size - patchSize) < Math.max(size * 0.15, 2)) return; // piso absoluto: perto, sem recomputar quase todo frame
     patchCx = S.centerX; patchCz = S.centerZ; patchSize = size;
     let n = 0, m = 0, ri = 0;
@@ -2897,7 +2905,7 @@ function initGL(note) {
     0, 0, 0.7, -0.15, 0, -0.2, 0.15, 0, -0.2
   ]);
   const birdVbo = buffer(birdGeo);
-  const COUNT = Q.arvores;
+  const COUNT = mapaLeve ? 0 : Q.arvores;
   const inst = new Float32Array(COUNT * 4), icol = new Float32Array(COUNT * 3);
   let placed = 0, guard = 0, seed = 12345;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
@@ -2990,7 +2998,7 @@ function initGL(note) {
   }
   const CLOUDS = 270;
   const cloudInst = new Float32Array(CLOUDS * 4), cloudCol = new Float32Array(CLOUDS * 3);
-  for (let i = 0; i < CLOUDS; i += 3) {
+  for (let i = 0; !mapaLeve && i < CLOUDS; i += 3) {
     const cx = (rnd() - 0.5) * 1500, cy = 95 + rnd() * 30, cz = (rnd() - 0.5) * 1500, cs = 0.5 + rnd() * 1.0; // cumulo 1-3 km de largura
     for (let j = 0; j < 3; j++) {
       cloudInst.set([cx + (rnd() - 0.5) * cs * 1.6, cy + (rnd() - 0.5) * 5, cz + (rnd() - 0.5) * cs, cs * (0.55 + rnd() * 0.6)], (i + j) * 4);
@@ -3000,14 +3008,14 @@ function initGL(note) {
   const cloudInstBuf = buffer(cloudInst), cloudColBuf = buffer(cloudCol);
   const BIRDS = 240;
   const birdInst = new Float32Array(BIRDS * 4), birdCol = new Float32Array(BIRDS * 3);
-  for (let i = 0; i < BIRDS; i++) {
+  for (let i = 0; !mapaLeve && i < BIRDS; i++) {
     birdInst.set([(rnd() - 0.5) * 900, 34 + rnd() * 26, (rnd() - 0.5) * 900, 0.0002 + rnd() * 0.0002], i * 4); // envergadura ~1 m
     birdCol.set([0.12, 0.12, 0.16], i * 3);
   }
   const birdInstBuf = buffer(birdInst), birdColBuf = buffer(birdCol);
   const plumeInst = new Float32Array(90 * 4), plumeCol = new Float32Array(90 * 3);
   const kura = REF_SITES[0];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; !mapaLeve && i < 90; i++) {
     plumeInst.set([kura.wx + (rnd() - 0.5) * 8 + i * 0.35, 58 + i * 0.45, kura.wz + (rnd() - 0.5) * 8, 1.6 + i * 0.10], i * 4);
     plumeCol.set([0.86, 0.87, 0.88], i * 3); // vapor branco suave
   }
@@ -3334,7 +3342,7 @@ function initGL(note) {
     [REF_SITES[7].wx-25, REF_SITES[7].wz+25, 16, 0.9, 0.70, 4, -30, 120, 0.60]
   ];
   const TELHA_CASA = [0.45, 0.90, 0.00, 0.70, 0.20]; // prob. telha por tipo
-  VILAS_CASA.forEach(([cx,cz,meta,raio,declMax,tipo,altMin,altMax,rioMax], vila) => {
+  (mapaLeve ? [] : VILAS_CASA).forEach(([cx,cz,meta,raio,declMax,tipo,altMin,altMax,rioMax], vila) => {
     centrosVila.push([cx, cz]); let feitas=0, tent=0;
     while (feitas<meta && tent++<meta*300) {
       const ang=rnd()*Math.PI*2, r=raio*Math.sqrt(rnd());
@@ -3394,7 +3402,9 @@ function initGL(note) {
   }
   const casaInstBuf=buffer(new Float32Array(casaInst)), casaInst2Buf=buffer(new Float32Array(casaInst2));
   const casaTotal=casaInst.length/4;
-  hudMsg.textContent = placed.toLocaleString('pt-BR') + ' árvores';
+  hudMsg.textContent = mapaLeve
+    ? 'Kuralis — favo hexagonal, rio central, mar cercando · ?ilha=grande volta ao país'
+    : placed.toLocaleString('pt-BR') + ' árvores';
   // Colisão com casas (só as desenhadas no nível): dentro da planta o
   // piso vira o telhado + margem — a câmera desliza por cima em vez de
   // entrar na parede. Sem gate de regime (item 5/5): longe/alto o teto
@@ -3578,6 +3588,35 @@ function initGL(note) {
   out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_SOMBRA_LOCAL}${GLSL_GRADE}
   float hashR(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  // Favo hexagonal R=38 pointy-top + rio da folha (espelho world.js).
+  float segDist(vec2 p,vec2 a,vec2 b){ vec2 pa=p-a,ba=b-a;
+    float t=clamp(dot(pa,ba)/dot(ba,ba),0.0,1.0); return length(pa-ba*t); }
+  vec3 hexInfo(vec2 p){ // centro da celula + distancia a borda
+    float qf=(0.5773503*p.x-p.y/3.0)/38.0, rf=(0.6666667*p.y)/38.0;
+    float q=floor(qf+0.5), r=floor(rf+0.5), sf=floor(-qf-rf+0.5);
+    float dq=abs(q-qf), dr=abs(r-rf), ds=abs(sf+qf+rf);
+    if(dq>dr&&dq>ds) q=-r-sf; else if(dr>ds) r=-q-sf;
+    vec2 c=vec2(65.8179*(q+r*0.5),57.0*r); vec2 d=p-c;
+    float dHex=max(abs(d.x),max(abs(0.5*d.x+0.8660254*d.y),
+      abs(-0.5*d.x+0.8660254*d.y)))-32.909;
+    return vec3(c,-dHex); }
+  float rotaDist(vec2 p){ float d=1e5;
+    d=min(d,segDist(p,vec2(0.0,190.0),vec2(0.0,152.0)));
+    d=min(d,segDist(p,vec2(0.0,152.0),vec2(32.9,133.0)));
+    d=min(d,segDist(p,vec2(32.9,133.0),vec2(32.9,95.0)));
+    d=min(d,segDist(p,vec2(32.9,95.0),vec2(0.0,76.0)));
+    d=min(d,segDist(p,vec2(0.0,152.0),vec2(-32.9,133.0)));
+    d=min(d,segDist(p,vec2(-32.9,133.0),vec2(-32.9,95.0)));
+    d=min(d,segDist(p,vec2(-32.9,95.0),vec2(0.0,76.0)));
+    d=min(d,segDist(p,vec2(0.0,76.0),vec2(0.0,38.0)));
+    return d; }
+  vec2 rioDist(vec2 p){ // principal, vasos
+    float eixo=170.0+45.0*sin(p.x/210.0)+20.0*sin(p.x/73.0);
+    float vasos=min(min(segDist(p,vec2(-540.0,-300.0),vec2(-150.0,120.0)),
+      segDist(p,vec2(540.0,-280.0),vec2(190.0,210.0))),
+      min(segDist(p,vec2(-500.0,320.0),vec2(-240.0,140.0)),
+      segDist(p,vec2(500.0,320.0),vec2(240.0,215.0))));
+    return vec2(abs(p.y-eixo),vasos); }
   void main(){
     vec2 p=vpos.xz;
     float distCam=length(vpos-uCamLocal);
@@ -3589,16 +3628,23 @@ function initGL(note) {
     vec4 tMac=texture(detail,p*0.025), tMic=texture(detail,pRot*0.14);
     float dMacro=tMac.a;  // G1: mottling (antes .r, que virou normal x)
     float dMicro=tMic.b;  // G1: altura (antes .g, que virou normal y)
-    float dFino=uTerreno>0.75?texture(detail,p*0.38).b:dMicro;
+    float dFino=(uTerreno>0.75&&detalhe>0.02)?textureLod(detail,p*0.38,1.0).b:dMicro;
     // Frente 4: fora da celula autoral o entorno e varzea trabalhada —
     // talhao/canal continuam a mesma grade/hash da faixa autoral (sem
     // costura na borda), rua vira caminho estreito, lote some. Forca cai
     // com a distancia da ancora e nasce com a epoca (antes: varzea/mata).
     float foraAutoral=smoothstep(248.0,312.0,max(abs(p.x),abs(p.y)));
     float raioAncora=length(p);
-    float agua=smoothstep(0.03,0.14,vcol.b-vcol.r); // bioma de agua nao vira talhao
-    // Quarteirao: variacao estavel por bloco de 64 m + grao fino contido.
-    vec2 bloco=floor((p+32.0)/64.0);
+    // Ilha pequena: repintura anti-turquesa DESLIGADA (apagava rio/mar).
+    float agua=uIlhaPequena>0.5?0.0:smoothstep(0.03,0.14,vcol.b-vcol.r);
+    vec3 hex=hexInfo(p);
+    float dBorda=hex.z, dRota=rotaDist(p);
+    float urbanoFavo=1.0-smoothstep(300.0,400.0,raioAncora);
+    vec2 dRioV=rioDist(p); float dRio=min(dRioV.x,dRioV.y);
+    float rioMasc=max(1.0-smoothstep(8.0,12.0,dRioV.x),
+      1.0-smoothstep(3.5,6.0,dRioV.y));
+    // Quarteirao: variacao por celula hexagonal (pequena) ou bloco 64 m.
+    vec2 bloco=uIlhaPequena>0.5?hex.xy*0.01:floor((p+32.0)/64.0);
     vec3 col=vcol*(0.90+0.20*hashR(bloco));
     // Print Alto 26/12: base turquesa de agua rasa lia como rio no
     // chao inteiro da vila. Recorte e terra firme: agua so canal/
@@ -3615,7 +3661,9 @@ function initGL(note) {
     col=mix(col,col*vec3(0.62,0.92,0.70),placaUmida*0.34*detalhe);
     // Lotes de 16 m dentro do quarteirao (so leitura urbana da autoral).
     vec2 dLote=abs(mod(p+8.0,16.0)-8.0);
-    float lote=1.0-smoothstep(0.10,0.38,min(dLote.x,dLote.y));
+    float lote=uIlhaPequena>0.5
+      ? 1.0-smoothstep(0.10,0.38,abs(fract(dBorda/8.0)-0.5)*8.0)
+      : 1.0-smoothstep(0.10,0.38,min(dLote.x,dLote.y));
     col*=1.0-0.13*lote*detalhe*(1.0-foraAutoral*0.85);
     // Rua de 64 em 64 (8 m) + avenidas em cruz na ancora (14 m): espelho
     // de mascaraRuaRecorte/RECORTE_GRADE do world.js.
@@ -3660,7 +3708,17 @@ function initGL(note) {
     }
     // Centro autoral Kuralis (frente 3): patios agroindustriais e horta
     // nos quarteiroes, por cima do talhao. Rua/praca desenham depois.
-    if(max(abs(p.x),abs(p.y))<256.0){
+    if(uIlhaPequena>0.5&&raioAncora<280.0){
+      float patioFavo=0.0;
+      patioFavo=max(patioFavo,1.0-smoothstep(26.0,32.0,length(p-vec2(98.7,57.0))));
+      patioFavo=max(patioFavo,1.0-smoothstep(26.0,32.0,length(p-vec2(131.6,114.0))));
+      patioFavo=max(patioFavo,1.0-smoothstep(26.0,32.0,length(p-vec2(65.8,114.0))));
+      patioFavo=max(patioFavo,1.0-smoothstep(26.0,32.0,length(p-vec2(-98.7,-57.0))));
+      patioFavo=max(patioFavo,1.0-smoothstep(26.0,32.0,length(p-vec2(-131.6,-114.0))));
+      patioFavo=max(patioFavo,1.0-smoothstep(26.0,32.0,length(p-vec2(-65.8,-114.0))));
+      col=mix(col,vec3(0.58,0.50,0.38)*(0.86+0.28*dMicro),patioFavo*0.85);
+    }
+    if(uIlhaPequena<0.5&&max(abs(p.x),abs(p.y))<256.0){
       float patio=max(
         step(68.0,p.x)*step(p.x,164.0)*step(68.0,p.y)*step(p.y,164.0),
         step(-164.0,p.x)*step(p.x,-68.0)*step(-132.0,p.y)*step(p.y,-52.0));
@@ -3676,19 +3734,23 @@ function initGL(note) {
     // Fora da autoral a rua da grade afina p/ caminho de terra entre
     // talhoes (mesmo alinhamento, sem costura); avenida continua cheia.
     float ruaMeia=mix(4.0,1.9,foraAutoral);
-    float rua=max(1.0-smoothstep(ruaMeia,ruaMeia+0.7,dRua.x),
-                  1.0-smoothstep(ruaMeia,ruaMeia+0.7,dRua.y));
-    float avenida=max(1.0-smoothstep(7.0,7.8,abs(p.x)),1.0-smoothstep(7.0,7.8,abs(p.y)));
-    rua=max(rua,avenida)*(1.0-agua*0.9);
-    if(uIlhaPequena>0.5){ // grade urbana so em Kuralis; avenida vira caminho da folha
-      rua*=mix(1.0,avenida,smoothstep(250.0,340.0,raioAncora));
-      col=mix(col,vcol*(0.94+0.12*dMacro),smoothstep(240.0,340.0,raioAncora)*0.92);
-    }
-    float calcada=max(smoothstep(3.7,4.3,dRua.x)*(1.0-smoothstep(5.3,6.1,dRua.x)),
-                      smoothstep(3.7,4.3,dRua.y)*(1.0-smoothstep(5.3,6.1,dRua.y)))
-      *(1.0-foraAutoral);
-    calcada=max(calcada,max(smoothstep(6.7,7.3,abs(p.x))*(1.0-smoothstep(8.4,9.2,abs(p.x))),
-                            smoothstep(6.7,7.3,abs(p.y))*(1.0-smoothstep(8.4,9.2,abs(p.y)))));
+    float ruaFavo=(1.0-smoothstep(2.4,4.4,dBorda))*urbanoFavo*(1.0-rioMasc);
+    float rotaFavo=1.0-smoothstep(4.7,6.9,dRota);
+    float rua=uIlhaPequena>0.5?max(ruaFavo,rotaFavo)
+      :max(1.0-smoothstep(ruaMeia,ruaMeia+0.7,dRua.x),
+           1.0-smoothstep(ruaMeia,ruaMeia+0.7,dRua.y));
+    float avenida=uIlhaPequena>0.5?rotaFavo
+      :max(1.0-smoothstep(7.0,7.8,abs(p.x)),1.0-smoothstep(7.0,7.8,abs(p.y)));
+    if(uIlhaPequena<0.5) rua=max(rua,avenida)*(1.0-agua*0.9);
+    float calcada=uIlhaPequena>0.5
+      ? max(smoothstep(3.6,4.4,dBorda)*(1.0-smoothstep(5.4,6.2,dBorda))*urbanoFavo,
+            smoothstep(5.9,6.9,dRota)*(1.0-smoothstep(7.9,8.7,dRota)))
+      : max(smoothstep(3.7,4.3,dRua.x)*(1.0-smoothstep(5.3,6.1,dRua.x)),
+            smoothstep(3.7,4.3,dRua.y)*(1.0-smoothstep(5.3,6.1,dRua.y)))
+        *(1.0-foraAutoral);
+    if(uIlhaPequena<0.5)
+      calcada=max(calcada,max(smoothstep(6.7,7.3,abs(p.x))*(1.0-smoothstep(8.4,9.2,abs(p.x))),
+                              smoothstep(6.7,7.3,abs(p.y))*(1.0-smoothstep(8.4,9.2,abs(p.y)))));
     col=mix(col,vec3(0.60,0.56,0.46),calcada*(1.0-rua)*0.85);
     vec3 terra=mix(vec3(0.30,0.23,0.16),vec3(0.46,0.37,0.26),
       smoothstep(0.35,0.75,tMic.a*0.55+tMac.b*0.45)); // terra em 2 tons
@@ -3700,28 +3762,40 @@ function initGL(note) {
     // indefinido p/ base negativa (dRuaMin<1.55) e vira NaN no Adreno
     // — faixa preta no eixo da rua que contamina col inteiro (C2-2).
     float qTrilho=(dRuaMin-1.55)/0.45;
-    float trilho=exp(-qTrilho*qTrilho)*rua;
-    float qTrilhoAv=min(abs(abs(p.x)-2.6),
-      abs(abs(p.y)-2.6))/0.55;
+    float qTrilhoF=(dBorda-1.4)/0.45;
+    float trilho=uIlhaPequena>0.5?exp(-qTrilhoF*qTrilhoF)*ruaFavo
+      :exp(-qTrilho*qTrilho)*rua;
+    float qTrilhoAv=uIlhaPequena>0.5?abs(dRota-2.2)/0.55
+      :min(abs(abs(p.x)-2.6),abs(abs(p.y)-2.6))/0.55;
     float trilhoAv=exp(-qTrilhoAv*qTrilhoAv)*avenida;
     col*=1.0-0.12*max(trilho,trilhoAv)*detalhe;
-    float bordaRua=smoothstep(ruaMeia-0.8,ruaMeia+0.5,dRuaMin)
-      *(1.0-smoothstep(ruaMeia+0.5,ruaMeia+1.6,dRuaMin));
+    float bordaRua=uIlhaPequena>0.5
+      ? smoothstep(3.6,4.9,dBorda)*(1.0-smoothstep(4.9,6.0,dBorda))*urbanoFavo
+      : smoothstep(ruaMeia-0.8,ruaMeia+0.5,dRuaMin)
+        *(1.0-smoothstep(ruaMeia+0.5,ruaMeia+1.6,dRuaMin));
     col=mix(col,vec3(0.24,0.29,0.14),
       bordaRua*0.32*(1.0-foraAutoral*0.5)*detalhe);
     // Faixa central tracejada das avenidas (some com a distancia da vila).
-    float faixa=max((1.0-smoothstep(0.14,0.30,abs(p.y)))*step(mod(p.x,6.0),3.0),
-                    (1.0-smoothstep(0.14,0.30,abs(p.x)))*step(mod(p.y,6.0),3.0));
+    float faixa=uIlhaPequena>0.5
+      ? (1.0-smoothstep(0.14,0.30,dRota))*step(mod(p.x+p.y,6.0),3.0)
+      : max((1.0-smoothstep(0.14,0.30,abs(p.y)))*step(mod(p.x,6.0),3.0),
+            (1.0-smoothstep(0.14,0.30,abs(p.x)))*step(mod(p.y,6.0),3.0));
     col=mix(col,vec3(0.85,0.82,0.70),faixa*avenida*0.75*detalhe
       *(1.0-0.75*smoothstep(650.0,1250.0,raioAncora)));
     // Praca central da ancora (raio 32 m): pedra clara, anel de borda.
     float rPraca=length(p);
+    float sdfPraca=max(abs(p.x),max(abs(0.5*p.x+0.8660254*p.y),
+      abs(-0.5*p.x+0.8660254*p.y))); // celula central do favo
+    float pracaMask=uIlhaPequena>0.5?1.0-smoothstep(30.9,33.9,sdfPraca)
+      :1.0-smoothstep(30.0,34.0,rPraca);
     col=mix(col,vec3(0.66,0.62,0.52)*mix(0.88,1.08,dMicro),
-      (1.0-smoothstep(30.0,34.0,rPraca))*0.80); // pedra gasta (C2-2)
+      pracaMask*0.80); // pedra gasta (C2-2)
     vec2 dJunta=abs(mod(p,2.0)-1.0); // junta sutil de lajes 2 m
     col*=1.0-0.10*(1.0-smoothstep(0.03,0.09,min(dJunta.x,dJunta.y)))
       *step(0.25,detalhe)*(1.0-smoothstep(28.0,32.0,rPraca));
-    col*=1.0-0.18*(1.0-smoothstep(0.4,1.2,abs(rPraca-32.0)));
+    col*=1.0-0.18*(uIlhaPequena>0.5
+      ?1.0-smoothstep(0.4,1.2,abs(sdfPraca-32.9))
+      :1.0-smoothstep(0.4,1.2,abs(rPraca-32.0)));
     // Praca autoral (frente 3): tanque de irrigacao no centro (mastro
     // no meio), anel de pedra e caminhos diagonais p/ as bancas.
     float raioDiag=1.0-smoothstep(1.2,2.2,abs(abs(p.x)-abs(p.y)));
@@ -3731,7 +3805,15 @@ function initGL(note) {
     // Canal da grade passa no eixo da avenida (x=0): sem limpar,
     // fresnel da agua viva pintava a terra batida de turquesa.
     aguaLocal*=(1.0-rua)*smoothstep(28.0,34.0,rPraca);
-    if(uIlhaPequena>0.5) aguaLocal=max(aguaLocal,1.0-smoothstep(-2.6,-1.6,vpos.y)); // mar+rio da folha
+    if(uIlhaPequena>0.5){ // rio analitico + mar da folha (sem repintura)
+      float margemRio=clamp((1.0-smoothstep(11.0,20.0,dRio))-rioMasc,0.0,1.0);
+      col=mix(col,col*vec3(0.42,0.50,0.46),margemRio*0.85);
+      vec3 corRio=mix(vec3(0.05,0.30,0.36),vec3(0.10,0.42,0.44),
+        smoothstep(0.0,10.0,dRio));
+      col=mix(col,corRio,rioMasc*0.96*(1.0-rotaFavo*0.9));
+      aguaLocal=max(aguaLocal,rioMasc*(1.0-rotaFavo*0.85));
+      aguaLocal=max(aguaLocal,1.0-smoothstep(-2.6,-1.6,vpos.y));
+    }
     float bordaTanque=smoothstep(5.0,5.5,rPraca)*(1.0-smoothstep(6.0,6.6,rPraca));
     col=mix(col,vec3(0.62,0.58,0.50),bordaTanque*0.92);
     float mTanque=(1.0-smoothstep(5.0,5.4,rPraca));
@@ -3744,14 +3826,14 @@ function initGL(note) {
     vec2 dCel=abs(mod(p+256.0,512.0)-256.0);
     float borda=1.0-smoothstep(0.35,1.0,min(dCel.x,dCel.y));
     col=mix(col,vec3(0.10,0.52,0.44),borda*0.16
-      *(1.0-smoothstep(420.0,760.0,distCam)));
+      *(uIlhaPequena>0.5?0.0:1.0)*(1.0-smoothstep(420.0,760.0,distCam)));
     // C1-5: faixa adjacente a lote/calcada escurece (contato com
     // muro/casa) e o chao de mata ganha dapple claro/escuro organico
     // (penumbra de dossel sem FBO, mesmo padrao sin do feixe).
     // G2 (D2 Claude): manchas umidas e de terra no chao livre (canal
     // .a do detailTex estava sem uso); limiares sao chute a calibrar
     // no olho do G52.
-    float livre=(1.0-rua)*(1.0-calcada)*(1.0-agua)*smoothstep(34.0,36.0,length(p));
+    float livre=(1.0-rua)*(1.0-calcada)*(1.0-agua)*(1.0-pracaMask);
     col*=mix(vec3(1.0),vec3(0.72,0.75,0.70),smoothstep(0.52,0.68,tMac.a)*livre);
     col=mix(col,vec3(0.34,0.28,0.20),
       smoothstep(0.54,0.68,tMic.a*0.6+tMac.b*0.4)*livre*detalhe*0.5);
@@ -3761,7 +3843,7 @@ function initGL(note) {
       dot(p,vec2(0.83,0.55))*1.35
       +sin(dot(p,vec2(-0.55,0.83))*0.42)*1.9));
     col*=mix(1.0,0.62+0.38*lacLocal,mataFator*0.85);
-    col*=1.0-0.45*sombraLocal(vpos,vec3(0.0,1.0,0.0))*uSolForca;
+    col*=1.0-0.45*(distCam<560.0?sombraLocal(vpos,vec3(0.0,1.0,0.0)):0.0)*uSolForca;
     // G1 (D2 Claude): F3-A apagado — lia .g como altura, mas .g virou
     // normal y; o relevo agora vem do normal map abaixo, centrado.
     // Modulacao solar do chao (auditoria Gemini C1-3): altura do sol e
@@ -3770,8 +3852,8 @@ function initGL(note) {
     // ~[0,69,0,76,0,84] a meia-noite (chao aceso); com ele, noite
     // segue [0,16,0,20,0,30] e as 14h o fator e ~[1,14,1,05,0,94].
     // F1 (Claude) + normal map rg do detailTex iluminado pelo sol (micro-relevo real no chao)
-    vec2 nmA=texture(detail,p*0.11).rg*2.0-1.0;
-    vec2 nmB=uTerreno>0.75?texture(detail,p*0.43+vec2(0.37,0.19)).rg*2.0-1.0:vec2(0.0);
+    vec2 nmA=detalhe>0.02?textureLod(detail,p*0.11,0.5).rg*2.0-1.0:vec2(0.0);
+    vec2 nmB=(uTerreno>0.75&&detalhe>0.02)?textureLod(detail,p*0.43+vec2(0.37,0.19),1.0).rg*2.0-1.0:vec2(0.0);
     // G1: detail_tex ja grava -gx/-gy; negar de novo invertia o relevo.
     vec3 nChao=normalize(vec3(nmA.x*0.55+nmB.x*0.35,1.0,nmA.y*0.55+nmB.y*0.35));
     // G1: centrado na elevacao do sol — plano=1.0 em qualquer hora
@@ -3779,6 +3861,14 @@ function initGL(note) {
     float nSol=1.0+0.38*uSolForca*(max(dot(nChao,uSolDir),0.0)-max(uSolDir.y,0.0));
     col*=nSol*uAmbiente*mix(mix(0.66,0.84,uNoite),1.08,smoothstep(0.0,0.85,uSolDir.y))
       *mix(vec3(0.82,0.90,1.0),vec3(1.02,0.99,0.92)*uSolTinta,uSolForca);
+    if(uIlhaPequena>0.5&&distCam<1200.0){ // hillshade dos morros reais
+      vec3 nGeo=cross(dFdy(vpos),dFdx(vpos));
+      float nl=length(nGeo); nGeo=nl>1e-6?nGeo/nl:vec3(0.0,1.0,0.0);
+      if(nGeo.y<0.0) nGeo=-nGeo;
+      float declive=1.0-nGeo.y;
+      float hs=clamp(dot(nGeo,uSolDir)/max(uSolDir.y,0.20),0.55,1.35);
+      col*=mix(1.0,hs,smoothstep(0.015,0.16,declive)*0.55*uSolForca);
+    }
     // Item 7 (D4): agua viva local (canal/tanque) — ondulacao barata,
     // fresnel de ceu e glint de sol, zero FBO novo.
     if(aguaLocal>0.01){
@@ -3814,13 +3904,21 @@ function initGL(note) {
     col+=vec3(0.55,0.32,0.13)*luzRua*0.30*(0.6+0.4*dMicro);
     // Pocas dos postes da avenida (grade 32 m, lados +-8 m): rua
     // preta com poste apagado no print noite Alto 26/12.
+    float pocaFavo=1e5;
+    pocaFavo=min(pocaFavo,length(p-vec2(0.0,190.0)));
+    pocaFavo=min(pocaFavo,length(p-vec2(0.0,152.0)));
+    pocaFavo=min(pocaFavo,length(p-vec2(32.9,114.0)));
+    pocaFavo=min(pocaFavo,length(p-vec2(-32.9,114.0)));
+    pocaFavo=min(pocaFavo,length(p-vec2(0.0,76.0)));
+    pocaFavo=min(pocaFavo,length(p-vec2(0.0,38.0)));
     float dzPoste=mod(p.y+16.0,32.0)-16.0;
     float dxPoste=min(abs(p.x-8.0),abs(p.x+8.0));
     float poca=exp(-(dxPoste*dxPoste+dzPoste*dzPoste)/60.0);
     float dzPosteX=mod(p.x+16.0,32.0)-16.0;
     float dxPosteX=min(abs(p.y-8.0),abs(p.y+8.0));
     poca=max(poca,exp(-(dxPosteX*dxPosteX+dzPosteX*dzPosteX)/60.0));
-    col+=vec3(0.85,0.52,0.20)*poca*avenida*uJanela*0.42;
+    col+=vec3(0.85,0.52,0.20)*(uIlhaPequena>0.5
+      ?exp(-pocaFavo*pocaFavo/60.0):poca*avenida)*uJanela*0.42;
     col+=vec3(0.85,0.48,0.18)*aguaLocal*uJanela*0.20;
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
@@ -4536,18 +4634,27 @@ function initGL(note) {
       const x=(gx+0.15+hashSB(gx,gz,1)*0.70)*passo;
       const z=(gz+0.15+hashSB(gx,gz,2)*0.70)*passo;
       if (Math.hypot(x-cx,z-cz) > rMax) continue;
-      if (modoIlhaPequena && !terraIlhaPequena(x, z)) continue; // capim nao nasce no mar/rio
+      if (modoIlhaPequena) { // favo: rua=borda hex, rota Y, praca hex
+        if (!terraIlhaPequena(x, z)) continue; // capim nao nasce no mar/rio
+        if (mascaraRuaFavo(x, z) > 0.05) continue;
+        if (distRotaEntradaFavo(x, z) < 8.5) continue;
+        const hexSb = celulaHexFavo(x, z);
+        if (hexSb.q === 0 && hexSb.r === 0) continue; // praca
+        if (pertoDe(x, z, [...FAVO_AGRO_SE, ...FAVO_AGRO_NW], 30)) continue;
+      }
       const foraAut=smoothstep(248,312,Math.max(Math.abs(x),Math.abs(z)));
       const dRuaX=Math.abs(modP(x+32,64)-32), dRuaZ=Math.abs(modP(z+32,64)-32);
       const ruaMeia=mix(4.8,2.4,foraAut)+(foraAut<0.5?2.5:1.2);
-      if (Math.min(dRuaX,dRuaZ) < ruaMeia) continue; // rua + calcada com folga
-      if (Math.min(Math.abs(x),Math.abs(z)) < 10.2) continue; // avenidas
-      if (Math.hypot(x,z) < 35.5) continue; // praca
-      if ((x>=66&&x<=166&&z>=66&&z<=166)||
-          (x>=-166&&x<=-66&&z>=-134&&z<=-50)) continue; // patios
-      const dCan=Math.min(Math.abs(modP(x+16,32)-16),
-        Math.abs(modP(z+16,32)-16));
-      if (dCan < 1.95) continue; // dentro da agua do canal
+      if (!modoIlhaPequena) {
+        if (Math.min(dRuaX,dRuaZ) < ruaMeia) continue; // rua + calcada
+        if (Math.min(Math.abs(x),Math.abs(z)) < 10.2) continue; // avenidas
+        if (Math.hypot(x,z) < 35.5) continue; // praca
+        if ((x>=66&&x<=166&&z>=66&&z<=166)||
+            (x>=-166&&x<=-66&&z>=-134&&z<=-50)) continue; // patios
+      }
+      const dCan=modoIlhaPequena ? distRioIlha(x, z).min
+        : Math.min(Math.abs(modP(x+16,32)-16), Math.abs(modP(z+16,32)-16));
+      if (!modoIlhaPequena && dCan < 1.95) continue; // agua do canal
       let ocupado = false;
       for (const o of obst) {
         if (Math.abs(x-o.x)>o.alcance || Math.abs(z-o.z)>o.alcance) continue;
@@ -4557,9 +4664,12 @@ function initGL(note) {
       }
       if (ocupado) continue;
       const hSel=hashSB(gx,gz,3), hEsc=hashSB(gx,gz,4);
-      const margemCanal=dCan>=1.95 && dCan<3.9;
-      const mata=foraAut>0.3 &&
-        hashSB(Math.floor((x+64)/128)+53,Math.floor((z+64)/128)+53,0)>=0.72;
+      const margemCanal=modoIlhaPequena ? (dCan>=14 && dCan<24)
+        : (dCan>=1.95 && dCan<3.9);
+      const mata=modoIlhaPequena
+        ? (Math.hypot(x, z) > 300 || distBordaHexFavo(x, z) < 9)
+        : foraAut>0.3 &&
+          hashSB(Math.floor((x+64)/128)+53,Math.floor((z+64)/128)+53,0)>=0.72;
       const tipo=mata ? (hSel<0.28?2:hSel<0.70?1:0)
         : margemCanal ? (hSel<0.65?1:0)
         : (hSel<0.10?2:hSel<0.30?1:0);
@@ -4986,7 +5096,7 @@ function initGL(note) {
     [-1,-1, 1,-1, -1,1, 1,1]));
   function desenharBlobsLocal(mvp, tinta, alfa) {
     if (!USAR_SOMBRA || QORDEM[S.qualidade] > 0 ||
-        tinta.solForca <= 0.05) return; // so Baixo; Medio/Alto: mapa
+        tinta.solForca <= 0.05 || S.recorte.distLocalM > 600) return;
     gl.useProgram(blobProg);
     gl.uniformMatrix4fv(blobU.mvp, false, mvp);
     gl.uniform3fv(blobU.solDir, tinta.solDir);
@@ -5117,6 +5227,7 @@ function initGL(note) {
     sombraEstado.forca = 0;
     const qual = QUAL[S.qualidade];
     if (!USAR_SOMBRA || !qual.sombraMapa || S.recorte.t <= 0.5 ||
+        S.recorte.distLocalM > 600 ||
         tinta.solForca <= 0.05 || tinta.solDir[1] <= 0.1) return;
     const tam = qual.sombraMapa, raio = qual.sombraRaio;
     if (sombraTam !== tam) {
@@ -5180,6 +5291,24 @@ function initGL(note) {
       for (let k = 0; k < 4; k++) soma += proj[k * 4 + r] * view[c * 4 + k];
       luz[c * 4 + r] = soma;
     }
+    // Cache: centro snapado ao texel + sol/epoca/avatar quantizados —
+    // camera parada (14h pausado) nao redesenha o shadow map.
+    const avLocal = S.avatar.ativo && S.avatar.modo === 'pe'
+      ? mundoParaLocal(S.centerX, S.centerZ) : null;
+    const chaveSombra = [Math.round(cx / texelM), Math.round(cy / texelM),
+      tam, Math.round(sol[0] * 200), Math.round(sol[1] * 200),
+      Math.round(sol[2] * 200), Math.round(S.epoca * 50),
+      avLocal ? Math.round(avLocal.x / 2) : 0,
+      avLocal ? Math.round(avLocal.z / 2) : 0,
+      S.avatar.cargaKg > 0 ? 1 : 0].join('|');
+    if (chaveSombra === prepararSombraLocal._chave && sombraTex) {
+      sombraEstado.mat = luz;
+      sombraEstado.forca = 1;
+      sombraEstado.texel = 1 / tam;
+      sombraEstado.taps = QORDEM[S.qualidade] > 1 ? 5 : 1;
+      return;
+    }
+    prepararSombraLocal._chave = chaveSombra;
     gl.bindFramebuffer(gl.FRAMEBUFFER, sombraFbo);
     gl.viewport(0, 0, tam, tam);
     gl.disable(gl.BLEND); gl.depthMask(true); gl.depthFunc(gl.LESS);
@@ -5308,7 +5437,7 @@ function initGL(note) {
   })();
   function desenharParticulasLocal(mvp, camPos, right, up, tinta, alfa,
       tempo) {
-    if (tinta.solForca <= 0.02) return; // noite: ar limpo, zero custo
+    if (tinta.solForca <= 0.02 || S.recorte.distLocalM > 140) return;
     gl.useProgram(particulasProg);
     gl.uniformMatrix4fv(particulasU.mvp, false, mvp);
     gl.uniform3fv(particulasU.camLocal, camPos);
@@ -5379,11 +5508,25 @@ function initGL(note) {
     tom: gl.getUniformLocation(fundoProg, 'uTom'),
     ...locsTinta(fundoProg) };
   const fundoMalha = (() => {
-    const SEG = 96, aneis = ANEIS_FUNDO_KURALIS;
+    // Ilha pequena: disco de mar curto (sem amostrar o pais); grande:
+    // aneis oficiais do heightmap.
+    const SEG = modoIlhaPequena ? 64 : 96;
+    const aneis = modoIlhaPequena ? [680, 950, 1400, 2200, 3400]
+      : ANEIS_FUNDO_KURALIS;
     const pos = [], col = [], idx = [];
     for (let a = 0; a < aneis.length; a++) for (let i = 0; i <= SEG; i++) {
       const ang = i / SEG * Math.PI * 2, r = aneis[a];
       const x = Math.cos(ang) * r, z = Math.sin(ang) * r;
+      if (modoIlhaPequena) {
+        const k = a / (aneis.length - 1);
+        pos.push(x, ILHA_PEQUENA.marYM, z);
+        col.push(mix(0.07, 0.03, k), mix(0.30, 0.16, k), mix(0.42, 0.32, k));
+        if (a > 0 && i < SEG) {
+          const b0 = (a - 1) * (SEG + 1) + i, b1 = a * (SEG + 1) + i;
+          idx.push(b0, b1, b0 + 1, b0 + 1, b1, b1 + 1);
+        }
+        continue;
+      }
       const w = localParaMundo(x, z), sm = sampleTMap(w.wx, w.wz);
       // Altitude media em cruz (raio ~6% do anel): texel de 1,95 km
       // amostrado seco virava faceta/rampa entre aneis (print 26/12).
@@ -5396,7 +5539,8 @@ function initGL(note) {
       const y = modoIlhaPequena ? ILHA_PEQUENA.marYM
         : suavizarAltFundoKuralis(alt) * exageroFundoKuralis(r) - (a === 0 ? 3 : 0);
       const c = corTerrenoBase(sm.alt, sm.moist, sm.river, w.wx, w.wz, sm.rota);
-      const cf = modoIlhaPequena ? [0.05, 0.22, 0.38] : corFundoKuralis(c); // oceano ate o horizonte pos.push(x, y, z); col.push(cf[0], cf[1], cf[2]); // azul-verde escuro, nunca branco
+      const cf = corFundoKuralis(c);
+      pos.push(x, y, z); col.push(cf[0], cf[1], cf[2]);
       if (a > 0 && i < SEG) {
         const b0 = (a - 1) * (SEG + 1) + i, b1 = a * (SEG + 1) + i;
         idx.push(b0, b1, b0 + 1, b0 + 1, b1, b1 + 1);
@@ -5407,6 +5551,126 @@ function initGL(note) {
       idx: buffer(new Uint32Array(idx), gl.ELEMENT_ARRAY_BUFFER),
       n: idx.length };
   })();
+  // Superficie de agua da ilha pequena: fita do rio principal e dos
+  // vasos em y=rioYM (-0,9 m) + disco do mar em y=marYM. O aterro da
+  // rota cobre a fita no cruzamento (depth), virando ponte.
+  const aguaProg = prog(`#version 300 es
+  layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
+  uniform mat4 mvp; out vec3 vcol; out vec3 vpos;
+  void main(){ vcol=col; vpos=pos; gl_Position=mvp*vec4(pos,1.0); }`,
+  `#version 300 es
+  precision highp float; in vec3 vcol; in vec3 vpos;
+  uniform float uGrade; uniform float uTempo;
+  uniform vec3 uCamLocal; uniform vec2 uNevoaLocal; out vec4 o;
+  ${GLSL_HORIZONTE}${GLSL_GRADE}
+  void main(){
+    vec3 vd=vpos-uCamLocal; float dist=length(vd);
+    vec3 Vw=-vd/max(dist,0.001);
+    float fadeOnda=1.0-smoothstep(60.0,420.0,dist);
+    float o1=(sin((vpos.x-uTempo*1.3)*1.4)*0.5
+      +sin((vpos.z+uTempo*1.0)*1.9)*0.5)*fadeOnda;
+    vec3 Nw=normalize(vec3(o1*0.16,1.0,
+      cos((vpos.x-vpos.z)*1.2-uTempo*1.4)*0.13*fadeOnda));
+    float fv=1.0-max(dot(Nw,Vw),0.0);
+    float fres=0.04+0.96*fv*fv*fv*fv;
+    vec3 col=mix(vcol*uAmbiente,mix(uCeuBaixo,uCeuAlto,0.35)
+      *mix(0.35,1.0,uSolForca+uNoite*0.35),fres*0.55);
+    vec3 Hw=Vw+uSolDir; Hw/=max(length(Hw),1e-4);
+    float ndh=max(dot(Nw,Hw),1e-4); float g2=ndh*ndh; float g4=g2*g2;
+    float g16=g4*g4; g16=g16*g16;
+    col+=vec3(1.0,0.90,0.72)*uSolTinta*uSolForca*g16*g16*1.4;
+    col+=vec3(0.85,0.48,0.18)*uJanela*0.10;
+    float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,dist)*0.62;
+    vec3 dir=vd/max(dist,0.001);
+    col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),
+      min(f*vec3(0.90,1.0,1.18),vec3(0.86)));
+    if(uGrade>0.5) col=grade(col);
+    o=vec4(col,1.0);
+  }`);
+  const aguaU = { mvp: gl.getUniformLocation(aguaProg, 'mvp'),
+    grade: gl.getUniformLocation(aguaProg, 'uGrade'),
+    tempo: gl.getUniformLocation(aguaProg, 'uTempo'),
+    camLocal: gl.getUniformLocation(aguaProg, 'uCamLocal'),
+    nevoaLocal: gl.getUniformLocation(aguaProg, 'uNevoaLocal'),
+    solDir: gl.getUniformLocation(aguaProg, 'uSolDir'),
+    tom: gl.getUniformLocation(aguaProg, 'uTom'),
+    ...locsTinta(aguaProg) };
+  const aguaMalha = (() => {
+    const pos = [], col = [], idx = [];
+    if (!modoIlhaPequena)
+      return { pos: buffer(new Float32Array(0)),
+        col: buffer(new Float32Array(0)),
+        idx: buffer(new Uint32Array(0), gl.ELEMENT_ARRAY_BUFFER), n: 0 };
+    const fita = (pontos, meia, cor) => {
+      const base = pos.length / 3;
+      pontos.forEach(([x, z], i) => {
+        const [px, pz] = pontos[Math.max(0, i - 1)];
+        const [qx, qz] = pontos[Math.min(pontos.length - 1, i + 1)];
+        let dx = qx - px, dz = qz - pz;
+        const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+        pos.push(x - dz * meia, ILHA_PEQUENA.rioYM, z + dx * meia,
+                 x + dz * meia, ILHA_PEQUENA.rioYM, z - dx * meia);
+        col.push(...cor, ...cor);
+        if (i > 0) { const b = base + (i - 1) * 2;
+          idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+      });
+    };
+    const rioPts = [];
+    for (let x = -640; x <= 640; x += 16) rioPts.push([x, eixoRioIlha(x)]);
+    fita(rioPts, 11, [0.06, 0.34, 0.40]);
+    for (const [x0, z0, x1, z1] of [[-540, -300, -150, 120],
+        [540, -280, 190, 210], [-500, 320, -240, 140],
+        [500, 320, 240, 215]]) {
+      const pts = [];
+      for (let i = 0; i <= 24; i++)
+        pts.push([mix(x0, x1, i / 24), mix(z0, z1, i / 24)]);
+      fita(pts, 4.5, [0.08, 0.38, 0.42]);
+    }
+    // Disco do mar: aneis ate 3 km, cor escurecendo p/ o horizonte.
+    const SEG = 64, aneis = [0, 300, 700, 1200, 2000, 3000];
+    const baseDisco = pos.length / 3;
+    aneis.forEach((r, a) => {
+      const k = a / (aneis.length - 1);
+      const cor = [mix(0.08, 0.03, k), mix(0.34, 0.17, k), mix(0.46, 0.33, k)];
+      for (let i = 0; i <= SEG; i++) {
+        const ang = i / SEG * Math.PI * 2;
+        pos.push(Math.cos(ang) * r, ILHA_PEQUENA.marYM, Math.sin(ang) * r);
+        col.push(...cor);
+        if (a > 0 && i < SEG) {
+          const b0 = baseDisco + (a - 1) * (SEG + 1) + i;
+          const b1 = baseDisco + a * (SEG + 1) + i;
+          idx.push(b0, b1, b0 + 1, b0 + 1, b1, b1 + 1);
+        }
+      }
+    });
+    return { pos: buffer(new Float32Array(pos)),
+      col: buffer(new Float32Array(col)),
+      idx: buffer(new Uint32Array(idx), gl.ELEMENT_ARRAY_BUFFER),
+      n: idx.length };
+  })();
+  function desenharAguaIlha(mvp, camPos, faixaLocal, gGrade, tinta, tempo) {
+    if (!aguaMalha.n) return;
+    gl.useProgram(aguaProg);
+    gl.uniformMatrix4fv(aguaU.mvp, false, mvp);
+    gl.uniform1f(aguaU.grade, gGrade);
+    gl.uniform1f(aguaU.tempo, tempo);
+    gl.uniform3fv(aguaU.camLocal, camPos);
+    gl.uniform2f(aguaU.nevoaLocal, faixaLocal[0], faixaLocal[1]);
+    setTinta(aguaU, tinta);
+    gl.bindBuffer(gl.ARRAY_BUFFER, aguaMalha.pos);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, aguaMalha.col);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(1, 0);
+    gl.disableVertexAttribArray(2);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, aguaMalha.idx);
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -1);
+    gl.drawElements(gl.TRIANGLES, aguaMalha.n, gl.UNSIGNED_INT, 0);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+  }
   function desenharFundoRecorte(mvpFundo, camPos, gGrade, tinta) {
     gl.useProgram(fundoProg);
     gl.uniformMatrix4fv(fundoU.mvp, false, mvpFundo);
@@ -5477,6 +5741,7 @@ function initGL(note) {
       gl.drawElements(gl.TRIANGLES, recTrisCelula * 3, gl.UNSIGNED_INT,
         s * recTrisCelula * 3 * 4);
     }
+    desenharAguaIlha(mvp, camPos, faixaLocal, gGrade, tinta, tempo);
     desenharBlobsLocal(mvp, tinta, alfa); // Baixo: apos chao, antes casas/arvores
     desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo);
     desenharSubBosque(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo); // C2-1
@@ -5652,7 +5917,7 @@ function initGL(note) {
     MADEIRA_AV = [0.42,0.30,0.19], ESCURO_AV = [0.16,0.13,0.10],
     LATAO_AV = [0.85,0.66,0.35];
   const VIDRO_AV = [0.10,0.23,0.28], OCRE_AV = [0.78,0.52,0.20];
-  const malhaDirigivel = malhaAvatar((face, caixa, faceN) => {
+  const malhaDirigivel = mapaLeve ? malhaAvatar(() => {}) : malhaAvatar((face, caixa, faceN) => {
     // Escala (23/12, autor): Zeppelin NT LZ N07, 75 m, envelope
     // Ø14,2 m, gondola 11,6 m, helice Ø2,7 m, lemes em Y invertido,
     // malha procedural em metros reais (nariz +x, centro do envelope
@@ -5884,7 +6149,7 @@ function initGL(note) {
   // com bandeira verde e caixas do Estado ao lado. Coordenadas de
   // mundo assadas apos o ajustarPortosTerra (initGL roda depois);
   // 1 draw extra so, ~150 tri/porto, some longe e no recorte pleno.
-  const malhaPortos = malhaAvatar((face, caixa) => {
+  const malhaPortos = mapaLeve ? malhaAvatar(() => {}) : malhaAvatar((face, caixa) => {
     for (const p of PORTOS) {
       const gy = groundHeight(p.wx, p.wz), topo = gy + 0.9, fundo = gy - 1.6;
       const R = 8.5, pt = (r, k, y) => {
@@ -5918,7 +6183,7 @@ function initGL(note) {
   // leitura do minimapa/mapa grande. Coordenadas de mundo assadas
   // (initGL depois do generateWorld/ajustarPortosTerra), 1 draw,
   // ~2,4k tri no total; some no recorte pleno (a pe nao e mapa).
-  const malhaFronteiras = malhaAvatar(face => {
+  const malhaFronteiras = mapaLeve ? malhaAvatar(() => {}) : malhaAvatar(face => {
     const cidades = [...PORTOS.map(p => ({ ...p, construido: false })),
       { nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz,
         construido: true },
@@ -6670,7 +6935,7 @@ function initGL(note) {
     const qual = QUAL[S.qualidade]; // 1 lookup/frame, nao ~20
     // Teto de pixels: Alto dpr 2 num monitor 1080p renderizava 4K
     // com MSAA HDR+bloom+75k arvores = 1 FPS no print do autor.
-    const dprTeto = Math.sqrt(3400000 /
+    const dprTeto = Math.sqrt(2073600 / // teto 2,07 Mpx (pos Medio/Alto)
       Math.max(1, innerWidth * innerHeight));
     const dpr = Math.min(devicePixelRatio || 1, qual.dpr,
       Math.max(1, dprTeto));
@@ -6700,7 +6965,9 @@ function initGL(note) {
     // (z=1 LEQUAL preenche o discard alem de 780 m). Restricao de
     // seguranca distLocalM<=180: nevoa local fecha a 240 m e esconde a
     // borda radial 640-780 m do chao.
-    const recortePleno = S.recorte.t >= 0.5 && recSlots.some(s => s.pronta);
+    // Ilha pequena: mapa grande NUNCA desenha (boot leve nem o gera).
+    const recortePleno = modoIlhaPequena ||
+      (S.recorte.t >= 0.5 && recSlots.some(s => s.pronta));
     const desenharCeu = () => {
       gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
       gl.useProgram(skyProg);
@@ -6875,11 +7142,15 @@ function initGL(note) {
 
 
 async function init() {
-  hudMsg.textContent = 'Gerando a ilha…';
+  hudMsg.textContent = modoIlhaPequena ? 'Gerando Kuralis…' : 'Gerando a ilha…';
   await new Promise(r => setTimeout(r, 30));
-  if (typeof loadHeightmap === 'function') await loadHeightmap();
-  generateWorld();
-  ajustarPortosTerra(); // plataforma em terra antes de desenhar/pousar
+  if (!modoIlhaPequena) {
+    // Boot leve da ilha pequena pula o pais inteiro (~20 MB +
+    // generateWorld); ?ilha=grande recarrega e gera tudo como antes.
+    if (typeof loadHeightmap === 'function') await loadHeightmap();
+    generateWorld();
+    ajustarPortosTerra(); // plataforma em terra antes de desenhar/pousar
+  }
   initGL('Talaroa-explorer');
   if (typeof TalaroaEra !== 'undefined') {
     const mapEraEpoca = [0.15, 0.40, 0.65, 0.85, 1.0];
@@ -6896,6 +7167,7 @@ async function init() {
   // Minimapa: base 1 vez sobre o terreno ja gerado; cidades = portos-
   // porta + Kuralis (ancora do recorte) + Centralis (planalto).
   if (typeof TalaroaMinimapa !== 'undefined') TalaroaMinimapa.mount({
+    ilhaPequena: modoIlhaPequena,
     // Campo entravel: gate do RECORTE (10 km cheio, 34 km zero) em
     // cada cidade; so Kuralis construido, demais reservado.
     cidades: modoIlhaPequena
@@ -6935,6 +7207,7 @@ async function init() {
         // que devolve o avatar ao dirigivel): posicao em metros
         // locais, celula central do 3x3 e gate radial do world.js.
         local: rec && rec.t > 0.5 ? {
+          favo: modoIlhaPequena,
           x: rec.centroLocal.x, z: rec.centroLocal.z,
           celula: rec.celulaCentro, celulaM: RECORTE.celulaM,
           raioCheioM: RECORTE.raioCheioKm * 1000,

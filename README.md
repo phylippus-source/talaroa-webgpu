@@ -24,8 +24,12 @@ autor: **_Talaroa-explorer_** *(slug do repositório/Pages mantido como
 
 - **Jogar:** https://phylippus-source.github.io/talaroa-webgpu/
 - **Ilha pequena temporária (26/12/2026):** o jogo abre encolhido numa
-  folha menor que Paquetá/RJ (~1,7 km²), rio central, mar em volta,
-  Kuralis única cidade. Atlas e cânone continuam 550.000 km².
+  folha menor que Paquetá/RJ (~1,7 km²), rio central com vasos e
+  superfície de água, morros reais de 18–25 m, mar em volta, Kuralis
+  única cidade em favo hexagonal (ruas = bordas de hexágonos R=38 m,
+  praça na célula central, rota de entrada em Y; sem grade ortogonal).
+  Boot leve pula o país inteiro; teto de 2,07 Mpx no pós. Atlas e
+  cânone continuam 550.000 km².
   `?entrada=kuralis` anda na rua; `?ilha=grande` volta ao país original
   no mesmo link. Reverter definitivo: padrão em `modoIlhaDaUrl`
   (source/src/world.js) + rebuild + testes.

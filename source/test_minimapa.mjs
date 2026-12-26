@@ -138,6 +138,17 @@ t('fronteiras: solida construida x tracejada reservada, marcos e rotulo', () => 
   assert(v.rotulo.includes('reservada'), v.rotulo);
 });
 
+t('favo: hex R38 pointy-top, praca central, rota Y', () => {
+  assert.equal(M.FAVO_R, 38);
+  const c = M.centroHexMapa(1, 0);
+  assert(Math.abs(c.x - 65.818) < 0.01 && c.z === 0);
+  const v = M.verticesHexMapa(0, 0, M.FAVO_R);
+  assert(Math.abs(v[0][0]) < 1e-9 && Math.abs(v[0][1] - 38) < 1e-9,
+    'vertice sul da praca');
+  assert.deepEqual(M.ROTA_FAVO_MAPA[0], [0, 190]);
+  assert.deepEqual(M.ROTA_FAVO_MAPA[M.ROTA_FAVO_MAPA.length - 1], [0, 38]);
+});
+
 console.log(`\n${pass} testes de minimapa verdes, ${fail} falhas`);
 process.exit(fail ? 1 : 0);
 
