@@ -3563,6 +3563,7 @@ function initGL(note) {
   layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2; layout(location=5) in float aTipo;
   uniform mat4 mvp; uniform float uEpoca; uniform float uTempo;
   out vec3 vcol; out vec3 vnor; out vec3 vpos; out float vLocalY;
+  out float vCopa; out float vAlt; // T2 (D3): folha/luz da copa
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
     float tipo=inst2.y, hash=inst2.w;
@@ -3593,16 +3594,27 @@ function initGL(note) {
     vcol=col*inst2.z;
     if (tipo>-0.5 && tipo<0.5 && pos.y>2.0) // copa varia por arvore
       vcol=mix(vcol, vcol*vec3(1.18,1.04,0.55), fract(hash*7.7)*0.7);
-    vpos=p; vLocalY=q.y;
+    vpos=p; vLocalY=q.y; vCopa=copa; vAlt=pos.y;
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vpos; in float vLocalY;
+  in float vCopa; in float vAlt;
   uniform float uGrade; out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_SOMBRA_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
   void main(){
     vec3 n=normalize(vnor);
-    o=saidaLocal(iluminarHemisferio(vcol,n)*contatoAO(vLocalY)
-      *(1.0-0.45*sombraLocal(vpos,n)*uSolForca),vpos);
+    // T2 (D3 Claude): mancha de folha perto, gradiente de altura na
+    // copa e translucidez contra o sol (borda acende, miolo escuro).
+    float dCam=length(vpos-uCamLocal);
+    float folha=sin(vpos.x*5.1)*sin(vpos.y*6.3)*sin(vpos.z*4.7);
+    vec3 alb=vcol*(1.0+0.35*folha*vCopa*(1.0-smoothstep(25.0,70.0,dCam)))
+      *mix(1.0,mix(0.65,1.15,smoothstep(3.6,7.8,vAlt)),vCopa);
+    float trs0=max(dot(normalize(vpos-uCamLocal),uSolDir),0.0);
+    float trs=trs0*trs0*trs0*vCopa*uSolForca;
+    vec3 corProp=(iluminarHemisferio(alb,n)*contatoAO(vLocalY)
+      +alb*vec3(1.1,1.2,0.4)*trs*0.8)
+      *(1.0-0.45*sombraLocal(vpos,n)*uSolForca);
+    o=saidaLocal(corProp,vpos);
     if(o.a<0.004) discard;
     if(uGrade>0.5) o.rgb=grade(o.rgb);
   }`);
