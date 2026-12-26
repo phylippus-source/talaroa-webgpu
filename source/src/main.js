@@ -3929,7 +3929,7 @@ function initGL(note) {
   const sbI1Data = new Float32Array(sbCfg.cap * 4);
   const sbI2Data = new Float32Array(sbCfg.cap * 4);
   const sbI1Buf = buffer(sbI1Data), sbI2Buf = buffer(sbI2Data);
-  let sbAtivos = 0, sbLastX = 1e9, sbLastZ = 1e9;
+  let sbAtivos = 0, sbLastX = 1e9, sbLastZ = 1e9, sbTrechos = [];
   const subBosqueProg = prog(`#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec2 aDados;
   layout(location=2) in vec4 inst; layout(location=3) in vec4 inst2;
@@ -4048,6 +4048,25 @@ function initGL(note) {
       k++;
     }
     sbAtivos = k;
+    // Culling por trecho: ordena os tufos por quadrante ao redor do
+    // centro do snap (4 trechos); draw pula quadrante fora do frustum.
+    sbTrechos = [];
+    if (k > 0) {
+      const ordem = Array.from({ length: k }, (_, i) => i).sort((a, b) =>
+        ((sbI1Data[b*4+2] >= cz) * 2 + (sbI1Data[b*4] >= cx)) -
+        ((sbI1Data[a*4+2] >= cz) * 2 + (sbI1Data[a*4] >= cx)));
+      const t1 = new Float32Array(k * 4), t2 = new Float32Array(k * 4);
+      ordem.forEach((de, para) => {
+        t1.set(sbI1Data.subarray(de*4, de*4+4), para*4);
+        t2.set(sbI2Data.subarray(de*4, de*4+4), para*4);
+        const q = (t1[para*4+2] >= cz) * 2 + (t1[para*4] >= cx);
+        const ult = sbTrechos[sbTrechos.length - 1];
+        if (ult && ult.q === q) ult.n++;
+        else sbTrechos.push({ q, inicio: para, n: 1,
+          sx: q % 2 ? 1 : -1, sz: q >= 2 ? 1 : -1 });
+      });
+      sbI1Data.set(t1); sbI2Data.set(t2);
+    }
     if (k > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, sbI1Buf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, sbI1Data.subarray(0, k*4));
@@ -4077,12 +4096,23 @@ function initGL(note) {
     for (let a = 0; a < 4; a++) {
       gl.bindBuffer(gl.ARRAY_BUFFER, bufs[a]);
       gl.enableVertexAttribArray(a);
-      gl.vertexAttribPointer(a, comps[a], gl.FLOAT, false, 0, 0);
       gl.vertexAttribDivisor(a, a >= 2 ? 1 : 0);
     }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sbIbo);
-    gl.drawElementsInstanced(gl.TRIANGLES, sbIdx.length,
-      gl.UNSIGNED_SHORT, 0, sbAtivos);
+    const planosSB = planosFrustum(mvp);
+    const rQ = sbCfg.raio * 0.71 + 2; // meia-diagonal do quadrante + tufo/vento
+    for (const t of sbTrechos) {
+      if (!esferaVisivel(planosSB,
+          sbLastX + t.sx * sbCfg.raio / 2, camPos[1],
+          sbLastZ + t.sz * sbCfg.raio / 2, rQ)) continue;
+      for (let a = 0; a < 4; a++) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, bufs[a]);
+        gl.vertexAttribPointer(a, comps[a], gl.FLOAT, false, 0,
+          a >= 2 ? t.inicio * 16 : 0);
+      }
+      gl.drawElementsInstanced(gl.TRIANGLES, sbIdx.length,
+        gl.UNSIGNED_SHORT, 0, t.n);
+    }
     gl.vertexAttribDivisor(2, 0); gl.vertexAttribDivisor(3, 0);
     gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
   }
