@@ -34,3 +34,10 @@ const smoke = readFileSync(new URL('./smoke_motor2.mjs', import.meta.url), 'utf8
 assert.match(smoke, /swiftshader/);
 assert.match(smoke, /vista-\$\{v\}\.png/);
 console.log('motor2 ok');
+// Lote visual 26/12: splat, far canopy, contato, agua, sol sul, anthurium.
+for (const marca of ['vertexColors: true', 'grass_ground', 'grass_path_2', 'brown_mud',
+  'far canopy', 'contatosInstanciados', 'texturaNormalAgua', 'fitaRio', 'seguirSombra',
+  'setURLModifier', 'Models/jpg/1k/anthurium_botany_01/', 'Models/gltf/8k/anthurium_botany_01/',
+  'vegetacaoCortavel', 'luzPraca'])
+  assert.match(js, new RegExp(marca.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'lote visual: ' + marca);
+assert.doesNotMatch(js, /scale\.setScalar\(0\.0022\)/, 'anthurium nao pode voltar a escala invisivel');

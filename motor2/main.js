@@ -7,11 +7,22 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
 const $ = (id) => document.getElementById(id);
 const hudText=$('hudText'), fpsEl=$('fps'), objetivoEl=$('objetivo');
+// Assets CC0 Poly Haven (licenca CC0, so CC0). Texturas 1k:
+// splat de chao por tintura de vertice + mapas reais; fallback procedural
+// em textura() se a rede falhar (nunca chao preto).
+const PH = 'https://dl.polyhaven.org/file/ph-assets/';
 const ASSETS = {
-  ceu: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloofendal_48d_partly_cloudy_puresky_2k.hdr',
-  grama: 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_grass_rock/aerial_grass_rock_diff_2k.jpg',
-  gramaNormal: 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_grass_rock/aerial_grass_rock_nor_gl_2k.jpg',
-  planta: 'https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/anthurium_botany_01/anthurium_botany_01_1k.gltf',
+  ceu: PH + 'HDRIs/hdr/2k/kloofendal_48d_partly_cloudy_puresky_2k.hdr',
+  grama: PH + 'Textures/jpg/1k/grass_ground/grass_ground_diff_1k.jpg',
+  gramaNormal: PH + 'Textures/jpg/1k/grass_ground/grass_ground_nor_gl_1k.jpg',
+  gramaRough: PH + 'Textures/jpg/1k/grass_ground/grass_ground_rough_1k.jpg',
+  trilha: PH + 'Textures/jpg/1k/grass_path_2/grass_path_2_diff_1k.jpg',
+  trilhaNormal: PH + 'Textures/jpg/1k/grass_path_2/grass_path_2_nor_gl_1k.jpg',
+  lama: PH + 'Textures/jpg/1k/brown_mud/brown_mud_diff_1k.jpg',
+  lamaNormal: PH + 'Textures/jpg/1k/brown_mud/brown_mud_nor_gl_1k.jpg',
+  madeira: PH + 'Textures/jpg/1k/brown_planks_03/brown_planks_03_diff_1k.jpg',
+  madeiraNormal: PH + 'Textures/jpg/1k/brown_planks_03/brown_planks_03_nor_gl_1k.jpg',
+  planta: PH + 'Models/gltf/1k/anthurium_botany_01/anthurium_botany_01_1k.gltf',
 };
 const R_HEX = 38;
 const rng = (() => { let s = 0x1b57ccde; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32; })();
@@ -23,33 +34,82 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.08;
 await renderer.init();
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xbcd6dd, 0.0016);
+scene.fog = new THREE.FogExp2(0xc9dee6, 0.00105); // perspectiva aerea: cor do horizonte, nao come o frame heroi
 const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 5000);
 
 const sun = new THREE.DirectionalLight(0xffe3b3, 3.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -300, right: 300, top: 300, bottom: -300, near: 10, far: 900 });
-sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03; sun.shadow.radius = 4;
-const hemi = new THREE.HemisphereLight(0xbfe3ff, 0x3d5a34, 0.55);
+Object.assign(sun.shadow.camera, { left: -170, right: 170, top: 170, bottom: -170, near: 40, far: 900 }); // caixa segue o jogador (seguirSombra)
+sun.shadow.bias = -0.00015; sun.shadow.normalBias = 0.06; sun.shadow.radius = 2.5;
+const hemi = new THREE.HemisphereLight(0xbfe3ff, 0x3d5a34, 0.28); // HDRI ja ilumina; hemi alto lava contraste
 scene.add(sun, sun.target, hemi);
 
 new HDRLoader().load(ASSETS.ceu, (env) => {
   env.mapping = THREE.EquirectangularReflectionMapping;
-  scene.environment = env; scene.background = env; scene.environmentIntensity = 0.55;
+  scene.environment = env; scene.background = env; scene.environmentIntensity = 0.34; scene.backgroundBlurriness = 0.08;
 }, undefined, () => { scene.background = new THREE.Color(0x9fc8dd); });
 
 const texLoader = new THREE.TextureLoader();
 texLoader.setCrossOrigin('anonymous');
-function textura(url, rep, srgb = true) {
-  const t = texLoader.load(url, undefined, undefined, () => {});
+function textura(url, rep, srgb = true, corFallback = '#5d7a3a') {
+  const t = texLoader.load(url, undefined, undefined, () => {
+    // Fallback procedural: rede fora degrada p/ ruido tingido, nunca preto.
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d');
+    if (!srgb) { x.fillStyle = 'rgb(128,128,255)'; x.fillRect(0, 0, 128, 128); } // normal plano / rough neutro
+    else { x.fillStyle = corFallback; x.fillRect(0, 0, 128, 128);
+      let sd = 1234567; const rnd = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+      for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${60+rnd()*70|0},${85+rnd()*80|0},${35+rnd()*45|0},.35)`;
+        x.fillRect(rnd() * 128, rnd() * 128, 2, 2); } }
+    t.image = c; t.needsUpdate = true;
+  });
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep);
   t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+// Normal de agua procedural tileavel (senos de frequencia inteira): glint
+// do sol/lua sem asset novo e deterministico no smoke offline.
+function texturaNormalAgua(rep) {
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
+  const x = c.getContext('2d'), im = x.createImageData(N, N);
+  const ondas = [[3,1,.9],[5,-2,.6],[-2,6,.5],[8,3,.35],[1,-9,.3]];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    let dx = 0, dy = 0;
+    for (const [fx, fy, a] of ondas) { const f = (fx * i + fy * j) / N * Math.PI * 2;
+      dx += Math.cos(f) * fx * a; dy += Math.cos(f) * fy * a; }
+    const inv = 1 / Math.hypot(dx * 0.09, dy * 0.09, 1), k = (j * N + i) * 4;
+    im.data[k] = (-dx * 0.09 * inv * 0.5 + 0.5) * 255;
+    im.data[k+1] = (-dy * 0.09 * inv * 0.5 + 0.5) * 255;
+    im.data[k+2] = inv * 255; im.data[k+3] = 255;
+  }
+  x.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep);
+  return t;
+}
+function texturaAlfaRadial() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 4, 64, 64, 62);
+  g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(0.65, 'rgba(255,255,255,.45)');
+  g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const alfaRadial = texturaAlfaRadial();
+const matContato = new THREE.MeshBasicMaterial({ color: 0x0a1408, transparent: true, opacity: 0.3,
+  alphaMap: alfaRadial, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+function contatosInstanciados(pontos, raio, yOff = 0.2) {
+  if (!pontos.length) return null;
+  const geo = new THREE.CircleGeometry(raio, 20); geo.rotateX(-Math.PI / 2);
+  const m = new THREE.InstancedMesh(geo, matContato, pontos.length);
+  const d = new THREE.Object3D();
+  pontos.forEach(([x, z, esc = 1], i) => { d.position.set(x, altura(x, z) + yOff, z);
+    d.scale.setScalar(esc); d.rotation.set(0, 0, 0); d.updateMatrix(); m.setMatrixAt(i, d.matrix); });
+  m.renderOrder = 1; scene.add(m); return m;
 }
 
 // ---- Geografia da folha e zonas livres (posições sem sobreposição) ----
@@ -88,27 +148,88 @@ terrenoGeo.rotateX(-Math.PI / 2);
   const p = terrenoGeo.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, altura(p.getX(i), p.getZ(i)));
   terrenoGeo.computeVertexNormals();
+  // Splat macro por tintura de vertice (multiplica o mapa real): grama
+  // seca/umida, caminho de terra na rota Y, margem molhada do rio, areia
+  // da costa, praca quente, rocha em encosta. Detalhe fino vem do mapa.
+  const n = terrenoGeo.attributes.normal, cores = new Float32Array(p.count * 3);
+  const mistura = (c, alvo, t) => c.map((v, i) => v + (alvo[i] - v) * Math.min(1, Math.max(0, t)));
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), y = p.getY(i);
+    const ruido = 0.5 + 0.5 * Math.sin(x * 0.021 + Math.sin(z * 0.017) * 3.1) * Math.cos(z * 0.019 - x * 0.008);
+    let c = mistura([0.72, 0.86, 0.55], [1.08, 1.02, 0.68], ruido); // umido -> seco
+    if (n.getY(i) < 0.82) c = mistura(c, [0.62, 0.58, 0.52], (0.82 - n.getY(i)) * 3.2); // rocha
+    const dRio = distRio(x, z);
+    if (dRio < 20) c = mistura(c, [0.42, 0.36, 0.26], (20 - dRio) / 20 * 0.85); // margem molhada
+    if (y < -0.9) c = mistura(c, [1.18, 1.02, 0.72], Math.min(1, (-0.9 - y) / 1.6)); // areia/leito
+    const dRota = distRota(x, z);
+    if (dRota < 8) c = mistura(c, [1.22, 0.92, 0.58], (8 - dRota) / 8 * 0.9); // terra batida
+    const dPraca = Math.hypot(x, z);
+    if (dPraca < 30) c = mistura(c, [1.12, 0.98, 0.74], (30 - dPraca) / 30 * 0.8);
+    if (!naFolha(x, z, 1.0)) c = mistura(c, [0.5, 0.55, 0.42], 0.75); // fundo sob o mar
+    cores.set(c, i * 3);
+  }
+  terrenoGeo.setAttribute('color', new THREE.BufferAttribute(cores, 3));
 }
 const terreno = new THREE.Mesh(terrenoGeo, new THREE.MeshStandardMaterial({
-  map: textura(ASSETS.grama, 90), normalMap: textura(ASSETS.gramaNormal, 90, false), roughness: 0.95,
+  map: textura(ASSETS.grama, 150), normalMap: textura(ASSETS.gramaNormal, 150, false),
+  roughnessMap: textura(ASSETS.gramaRough, 150, false), roughness: 1, vertexColors: true, envMapIntensity: 0.25,
 }));
 terreno.receiveShadow = true;
 scene.add(terreno);
 
-const mar = new THREE.Mesh(new THREE.CircleGeometry(2600, 48),
-  new THREE.MeshStandardMaterial({ color: 0x1d6f7a, roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.92 }));
-mar.rotation.x = -Math.PI / 2; mar.position.y = -2.4; mar.receiveShadow = true;
+const normalMar = texturaNormalAgua(220), normalRio = texturaNormalAgua(1);
+const matMar = new THREE.MeshPhysicalMaterial({ color: 0x0f4c5c, roughness: 0.09, metalness: 0,
+  normalMap: normalMar, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 1.5,
+  transparent: true, opacity: 0.96, depthWrite: false });
+const mar = new THREE.Mesh(new THREE.CircleGeometry(2600, 48), matMar);
+mar.rotation.x = -Math.PI / 2; mar.position.y = -2.4; mar.renderOrder = 1;
 scene.add(mar);
-
+// Espuma da costa: anel eliptico fino sobre a linha da folha.
 {
   const pts = [];
-  for (let x = -720; x <= 720; x += 24) pts.push(new THREE.Vector3(x, -1.6, rioZ(x)));
-  const rio = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 7, 8, false),
-    new THREE.MeshStandardMaterial({ color: 0x2b8a8f, roughness: 0.12, transparent: true, opacity: 0.9 }));
-  rio.scale.y = 0.18; rio.receiveShadow = true; scene.add(rio);
+  for (let i = 0; i <= 96; i++) { const a = i / 96 * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.cos(a) * 612, -2.28, Math.sin(a) * 424)); }
+  const espumaCosta = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 160, 1.1, 5, true),
+    new THREE.MeshBasicMaterial({ color: 0xeaf6f2, transparent: true, opacity: 0.4, depthWrite: false }));
+  espumaCosta.scale.y = 0.25; espumaCosta.renderOrder = 3; scene.add(espumaCosta);
+}
+// Rio como fita plana (nao tubo achatado) + margem molhada + espuma.
+function fitaRio(largura, y, desloc = 0) {
+  const pos = [], uv = [], idx = [];
+  for (let x = -720, i = 0; x <= 720; x += 18, i++) {
+    const zc = rioZ(x) + desloc;
+    pos.push(x, y, zc - largura / 2, x, y, zc + largura / 2);
+    uv.push(x / 14, 0, x / 14, 1);
+    if (i) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+const matRio = new THREE.MeshPhysicalMaterial({ color: 0x14666b, roughness: 0.07, metalness: 0,
+  normalMap: normalRio, normalScale: new THREE.Vector2(0.2, 0.2), envMapIntensity: 1.35,
+  transparent: true, opacity: 0.96, depthWrite: false });
+{
+  const margem = new THREE.Mesh(fitaRio(21, -2.05),
+    new THREE.MeshStandardMaterial({ color: 0x4a3a26, roughness: 0.55, envMapIntensity: 0.4 }));
+  margem.receiveShadow = true; scene.add(margem);
+  const rio = new THREE.Mesh(fitaRio(14, -1.78), matRio);
+  rio.renderOrder = 2; scene.add(rio);
+  const matEspuma = new THREE.MeshBasicMaterial({ color: 0xeaf6f2, transparent: true, opacity: 0.32,
+    alphaMap: alfaRadial, depthWrite: false });
+  for (const lado of [-6.4, 6.4]) {
+    const espuma = new THREE.Mesh(fitaRio(1.7, -1.7, lado), matEspuma);
+    espuma.renderOrder = 3; scene.add(espuma);
+  }
+  const sombraPonte = new THREE.Mesh(new THREE.PlaneGeometry(12, 18),
+    new THREE.MeshBasicMaterial({ color: 0x06222a, transparent: true, opacity: 0.3, depthWrite: false }));
+  sombraPonte.rotation.x = -Math.PI / 2; sombraPonte.position.set(3, -1.68, rioZ(0));
+  sombraPonte.renderOrder = 3; scene.add(sombraPonte);
 }
 {
-  const madeira = new THREE.MeshStandardMaterial({ color: 0x7a5a38, roughness: 0.95 });
+  const madeira = new THREE.MeshStandardMaterial({ map: textura(ASSETS.madeira, 3, true, '#7a5a38'), normalMap: textura(ASSETS.madeiraNormal, 3, false), roughness: 0.9, envMapIntensity: 0.35 });
   const deck = new THREE.Mesh(new THREE.BoxGeometry(10, 0.5, 52), madeira);
   deck.position.set(0, 1.8, 120); deck.castShadow = deck.receiveShadow = true; scene.add(deck);
   for (const sx of [-4.6, 4.6]) {
@@ -127,13 +248,13 @@ for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) {
   const x = R_HEX * Math.sqrt(3) * (q + r / 2), z = R_HEX * 1.5 * r;
   if (Math.hypot(x, z) < 205 && distRio(x, z) > 52) centros.push([x, z]);
 }
-const ruaMat = new THREE.MeshStandardMaterial({ color: 0x9a7d55, roughness: 1 });
+const ruaMat = new THREE.MeshStandardMaterial({ map: textura(ASSETS.trilha, 9, true, '#8a7a4a'), normalMap: textura(ASSETS.trilhaNormal, 9, false), color: 0xd8c49a, roughness: 1, envMapIntensity: 0.25 });
 for (const [x, z] of centros) {
   const quadra = new THREE.Mesh(new THREE.CylinderGeometry(R_HEX - 3.5, R_HEX - 3.5, 0.35, 6), ruaMat);
   quadra.position.set(x, altura(x, z) + 0.3, z); quadra.rotation.y = 0; // vertices nos cruzamentos, divisa uniforme
   quadra.receiveShadow = true; scene.add(quadra);
 }
-const rotaMat = new THREE.MeshStandardMaterial({ color: 0xb08d5f, roughness: 1 });
+const rotaMat = new THREE.MeshStandardMaterial({ map: textura(ASSETS.lama, 2, true, '#8a6a42'), normalMap: textura(ASSETS.lamaNormal, 2, false), color: 0xd9b98a, roughness: 1, envMapIntensity: 0.25 });
 for (const [x1, z1, x2, z2] of ROTA_Y) {
   const len = Math.hypot(x2 - x1, z2 - z1), passos = Math.ceil(len / 6);
   for (let i = 0; i <= passos; i++) {
@@ -146,11 +267,17 @@ for (const [x1, z1, x2, z2] of ROTA_Y) {
   }
 }
 const yPraca = altura(0, 0) + 0.45;
+{ // piso da praca: disco de trilha/pedra sobre o splat
+  const piso = new THREE.Mesh(new THREE.CircleGeometry(28, 36),
+    new THREE.MeshStandardMaterial({ map: textura(ASSETS.trilha, 12, true, '#9a8a5a'),
+      normalMap: textura(ASSETS.trilhaNormal, 12, false), color: 0xe2d2a8, roughness: 1, envMapIntensity: 0.3 }));
+  piso.rotation.x = -Math.PI / 2; piso.position.y = yPraca + 0.06;
+  piso.receiveShadow = true; scene.add(piso);
+}
 const tanque = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 2.2, 24),
   new THREE.MeshStandardMaterial({ color: 0xd8cfb8, roughness: 0.8 }));
 tanque.position.y = yPraca + 1.1; tanque.castShadow = tanque.receiveShadow = true; scene.add(tanque);
-const aguaTanque = new THREE.Mesh(new THREE.CircleGeometry(8.2, 24),
-  new THREE.MeshStandardMaterial({ color: 0x2b8a8f, roughness: 0.1 }));
+const aguaTanque = new THREE.Mesh(new THREE.CircleGeometry(8.2, 24), matRio);
 aguaTanque.rotation.x = -Math.PI / 2; aguaTanque.position.y = yPraca + 2.25; scene.add(aguaTanque);
 
 {
@@ -164,7 +291,7 @@ aguaTanque.rotation.x = -Math.PI / 2; aguaTanque.position.y = yPraca + 2.25; sce
 }
 // ---- Casas só em posição livre registrada ----
 const paleta = [0xf2e8d5, 0xd9a066, 0x7fb3a3, 0xe0c084, 0xc96f4a];
-const telhaMat = new THREE.MeshStandardMaterial({ color: 0xa8542f, roughness: 0.9 });
+const telhaMat = new THREE.MeshStandardMaterial({ color: 0xa8542f, roughness: 0.9, envMapIntensity: 0.45 });
 const janelaMat = new THREE.MeshStandardMaterial({
   color: 0x2c4a55, roughness: 0.2, emissive: 0xffb84d, emissiveIntensity: 0,
 });
@@ -172,7 +299,7 @@ function casa(x, z, rot) {
   const g = new THREE.Group();
   const w = 7 + rng() * 2, d = 6 + rng() * 2, h = 3.4 + rng() * 1.2;
   const corpo = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshStandardMaterial({ color: paleta[(rng() * paleta.length) | 0], roughness: 0.85 }));
+    new THREE.MeshStandardMaterial({ color: paleta[(rng() * paleta.length) | 0], roughness: 0.85, envMapIntensity: 0.45 }));
   corpo.position.y = h / 2; corpo.castShadow = corpo.receiveShadow = true; g.add(corpo);
   const telhado = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) / 2 + 0.5, 2.2, 4), telhaMat);
   telhado.position.y = h + 1.1; telhado.rotation.y = Math.PI / 4; telhado.castShadow = true; g.add(telhado);
@@ -192,45 +319,117 @@ for (const [cx, cz] of centros) {
   }
 }
 
+contatosInstanciados(casasPos.map(([x, z]) => [x, z, 1.15]), 7.5, 0.62); // AO de contato: casa nao flutua
 // ---- Vegetação em camadas fora de casa/rua/praça/rio/mar ----
-function camada(geo, mat, n, raioMin, raioMax, raioCasa, semente = 7) {
+const vegetacaoCortavel = []; // qualidade escala count, sem reamostrar
+function camada(geo, mat, n, raioMin, raioMax, raioCasa, semente = 7, op = {}) {
   let s = semente * 2654435761 >>> 0;
   const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
   const m = new THREE.InstancedMesh(geo, mat, n);
-  const d = new THREE.Object3D(); let i = 0, guarda = 0;
+  const d = new THREE.Object3D(), cor = new THREE.Color(); let i = 0, guarda = 0;
   while (i < n && guarda++ < n * 40) {
     const a = rnd() * Math.PI * 2, r = raioMin + rnd() * (raioMax - raioMin);
     const x = Math.cos(a) * r * 1.25, z = Math.sin(a) * r * 0.85;
     if (!livreVegetacao(x, z, raioCasa)) continue;
     d.position.set(x, altura(x, z), z);
-    d.rotation.y = rnd() * Math.PI * 2;
+    d.rotation.set(0, rnd() * Math.PI * 2, 0);
     const esc = 0.75 + rnd() * 0.6; d.scale.set(esc, esc * (0.9 + rnd() * 0.4), esc);
-    d.updateMatrix(); m.setMatrixAt(i++, d.matrix);
+    d.updateMatrix(); m.setMatrixAt(i, d.matrix);
+    if (op.cores) { const h = ((i * 2654435761) >>> 0) / 2 ** 32; // hash, nao rnd(): tronco/copa mesma semente nao podem divergir
+      cor.set(op.cores[0]).lerp(new THREE.Color(op.cores[1]), h); m.setColorAt(i, cor); }
+    if (op.coletar) op.coletar.push([x, z, esc]);
+    i++;
   }
-  m.count = i; m.castShadow = m.receiveShadow = true; m.computeBoundingSphere();
-  scene.add(m); return m;
+  m.count = i; m.castShadow = op.sombra !== false; m.receiveShadow = op.recebe !== false;
+  m.computeBoundingSphere(); scene.add(m);
+  vegetacaoCortavel.push({ mesh: m, total: i });
+  return m;
 }
-camada(new THREE.CylinderGeometry(0.22, 0.35, 5, 6),
-  new THREE.MeshStandardMaterial({ color: 0x5a4230, roughness: 1 }), 900, 225, 560, 10).position.y = 2.5;
-camada(new THREE.IcosahedronGeometry(3.4, 1),
-  new THREE.MeshStandardMaterial({ color: 0x2e6b34, roughness: 0.95, flatShading: true }), 900, 225, 560, 10)
-  .position.y = 7.5;
-camada(new THREE.IcosahedronGeometry(1.5, 1),
-  new THREE.MeshStandardMaterial({ color: 0x3f7d3a, roughness: 0.95, flatShading: true }), 2600, 60, 560, 9, 11)
-  .position.y = 1.2;
-camada(new THREE.ConeGeometry(0.5, 1.1, 5),
-  new THREE.MeshStandardMaterial({ color: 0x5d9b45, roughness: 1, flatShading: true }), 9000, 25, 560, 7, 13)
-  .position.y = 0.5;
+function texturaFolha(tipo) { // cards procedurais: folha/grama sem asset
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d'); let sd = tipo === 'grama' ? 987654 : 24680;
+  const rnd = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  x.clearRect(0, 0, 128, 128);
+  if (tipo === 'grama') {
+    for (let i = 0; i < 90; i++) { const bx = 8 + rnd() * 112;
+      x.strokeStyle = `rgba(${45+rnd()*50|0},${105+rnd()*70|0},${35+rnd()*35|0},.95)`;
+      x.lineWidth = 2.4; x.beginPath(); x.moveTo(bx, 128);
+      x.quadraticCurveTo(bx + (rnd() - .5) * 18, 70, bx + (rnd() - .5) * 34, 12 + rnd() * 55); x.stroke(); }
+  } else {
+    for (let i = 0; i < 150; i++) { const a = rnd() * 6.28, r = Math.sqrt(rnd()) * 52;
+      x.fillStyle = `rgba(${30+rnd()*45|0},${85+rnd()*75|0},${30+rnd()*35|0},.96)`;
+      x.beginPath(); x.ellipse(64 + Math.cos(a) * r, 64 + Math.sin(a) * r * 0.85,
+        5 + rnd() * 9, 3 + rnd() * 6, rnd() * 3, 0, 7); x.fill(); }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const geoTronco = new THREE.CylinderGeometry(0.2, 0.38, 5.4, 7); geoTronco.translate(0, 2.7, 0);
+const geoCopa = new THREE.IcosahedronGeometry(3.5, 1); geoCopa.translate(0, 7.6, 0); geoCopa.scale(1, 0.82, 1);
+const matTronco = new THREE.MeshStandardMaterial({ color: 0x5a4230, roughness: 1, envMapIntensity: 0.2 });
+const matCopa = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true, envMapIntensity: 0.2 });
+const pontosArvore = [];
+camada(geoTronco, matTronco, 650, 215, 560, 10, 7, { coletar: pontosArvore });
+camada(geoCopa, matCopa, 650, 215, 560, 10, 7, { cores: [0x245c2c, 0x5d8f35] });
+// far canopy shell: copa larga achatada e dessaturada leva a mata ao
+// horizonte sem desenhar arvore individual (estrategia StarKnightt).
+const geoFar = new THREE.IcosahedronGeometry(5.2, 0); geoFar.translate(0, 6.2, 0); geoFar.scale(1.25, 0.55, 1.25);
+camada(geoFar, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true, envMapIntensity: 0.15 }),
+  950, 250, 585, 8, 17, { sombra: false, recebe: false, cores: [0x2c5a3d, 0x6b8f57] });
+const geoArbusto = new THREE.IcosahedronGeometry(1.5, 1); geoArbusto.translate(0, 1.15, 0);
+camada(geoArbusto, matCopa, 2400, 55, 560, 9, 11, { sombra: false, cores: [0x2e6b34, 0x74a047] });
+const geoTufo = new THREE.PlaneGeometry(1.15, 0.95); geoTufo.translate(0, 0.45, 0);
+camada(geoTufo, new THREE.MeshStandardMaterial({ map: texturaFolha('grama'), alphaTest: 0.38,
+  side: THREE.DoubleSide, roughness: 1, envMapIntensity: 0.15 }), 7500, 22, 560, 7, 13, { sombra: false });
+// Juncos na margem do rio (fora da ponte): primeiro plano do frame heroi.
+{
+  const geoJunco = new THREE.PlaneGeometry(1.5, 1.7); geoJunco.translate(0, 0.8, 0);
+  const juncos = new THREE.InstancedMesh(geoJunco, new THREE.MeshStandardMaterial({
+    map: texturaFolha('grama'), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1, color: 0xb9c98a }), 1300);
+  const d = new THREE.Object3D(); let i = 0, guarda = 0, sd = 13579;
+  const rnd = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  while (i < 1300 && guarda++ < 20000) {
+    const x = -580 + rnd() * 1160; if (Math.abs(x) < 9) continue;
+    const z = rioZ(x) + (rnd() < 0.5 ? -1 : 1) * (8.5 + rnd() * 5);
+    if (!naFolha(x, z)) continue;
+    d.position.set(x, altura(x, z) + 0.25, z); d.rotation.set(0, rnd() * 6.28, 0);
+    d.scale.setScalar(0.8 + rnd() * 0.7); d.updateMatrix(); juncos.setMatrixAt(i++, d.matrix);
+  }
+  juncos.count = i; juncos.receiveShadow = true; scene.add(juncos);
+  vegetacaoCortavel.push({ mesh: juncos, total: i });
+}
+// Arvores deterministicas: moldura do frame heroi, rua e anel da praca.
+const arvoresHeroi = [[-13, 178, 1.25], [14, 183, 1.15], [-9, 150, 1], [10, 126, 0.95],
+  [-11, 96, 1.05], [11, 70, 0.9], [-24, 22, 1], [25, 18, 1], [-20, -24, 0.95], [21, -26, 1]];
+for (const [x, z, esc] of arvoresHeroi) {
+  for (const [geo, mat] of [[geoTronco, matTronco], [geoCopa, new THREE.MeshStandardMaterial({
+      color: 0x356f31, roughness: 0.95, flatShading: true, envMapIntensity: 0.2 })]]) {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, altura(x, z) + 0.45, z);
+    m.scale.setScalar(esc); m.castShadow = m.receiveShadow = true; scene.add(m);
+  }
+  pontosArvore.push([x, z, esc]);
+}
+contatosInstanciados(pontosArvore, 4.6);
 
-new GLTFLoader().load(ASSETS.planta, (gltf) => {
+// Anthurium CC0: o glTF referencia textures/*.jpg e *.bin relativos, mas
+// no Poly Haven os irmaos vivem em Models/jpg/1k/... e Models/gltf/8k/...
+// (404 confirmado no log do Actions). setURLModifier mapeia os tres.
+const gerenciadorPlanta = new THREE.LoadingManager();
+gerenciadorPlanta.setURLModifier((url) => {
+  const tex = url.match(/textures\/(anthurium_botany_01_\w+_1k\.jpg)$/);
+  if (tex) return PH + 'Models/jpg/1k/anthurium_botany_01/' + tex[1];
+  if (url.endsWith('anthurium_botany_01.bin'))
+    return PH + 'Models/gltf/8k/anthurium_botany_01/anthurium_botany_01.bin';
+  return url;
+});
+new GLTFLoader(gerenciadorPlanta).load(ASSETS.planta, (gltf) => {
   let postas = 0, guarda = 0;
-  while (postas < 26 && guarda++ < 400) {
-    const a = rng() * Math.PI * 2, r = 55 + rng() * 180;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r * 0.8;
+  while (postas < 14 && guarda++ < 400) {
+    const a = rng() * Math.PI * 2, r = 34 + rng() * 85;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r * 0.85;
     if (!livreVegetacao(x, z, 9)) continue;
     const p = gltf.scene.clone();
-    p.position.set(x, altura(x, z) + 0.4, z);
-    p.scale.setScalar(0.0022); p.rotation.y = rng() * Math.PI * 2;
+    p.position.set(x, altura(x, z) + 0.5, z);
+    p.scale.setScalar(1.05 + rng() * 0.45); p.rotation.y = rng() * Math.PI * 2;
     p.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
     scene.add(p); postas++;
   }
@@ -251,6 +450,27 @@ const avatar = new THREE.Group();
 }
 scene.add(avatar);
 
+// Noite legivel: 1 PointLight real na praca + globos emissivos (praca/ponte).
+const luzPraca = new THREE.PointLight(0xffb45c, 0, 34, 2);
+luzPraca.position.set(0, yPraca + 5.5, 18); scene.add(luzPraca);
+const matGlobo = new THREE.MeshStandardMaterial({ color: 0x554422, emissive: 0xffb45c, emissiveIntensity: 0 });
+for (const [x, z] of [[-7, 18], [7, 18], [-4.6, 120], [4.6, 120]]) {
+  const poste = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 4.6, 6), matTronco);
+  poste.position.set(x, altura(x, z) + 2.7, z); poste.castShadow = true; scene.add(poste);
+  const globo = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), matGlobo);
+  globo.position.set(x, altura(x, z) + 5.15, z); scene.add(globo);
+}
+let solDir = new THREE.Vector3(-0.3, 0.8, -0.5), centroSombra = new THREE.Vector3(0, 0, 120), extensaoSombra = 170;
+function seguirSombra(centro, extensao) {
+  const snap = 4, cx = Math.round(centro.x / snap) * snap, cz = Math.round(centro.z / snap) * snap;
+  if (Math.abs(cx - centroSombra.x) < 1 && Math.abs(cz - centroSombra.z) < 1
+      && Math.abs(extensao - extensaoSombra) < 4) return;
+  centroSombra.set(cx, 0, cz); extensaoSombra = extensao;
+  Object.assign(sun.shadow.camera, { left: -extensao, right: extensao, top: extensao, bottom: -extensao });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.target.position.copy(centroSombra);
+  sun.position.copy(centroSombra).addScaledVector(solDir, 460);
+}
 // ---- Hora, câmera (a pé/terceira/órbita), vistas 1-8 ----
 let hora = Math.min(24, Math.max(0, parseFloat(params.get('hora')) || 14));
 const jogador = new THREE.Vector3(0, 0, 190);
@@ -276,15 +496,31 @@ function atualizarHud() {
   document.querySelectorAll('#qualidade button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.q===qualidade));
 }
 function aplicarHora() {
-  const ang = (hora - 6) / 12 * Math.PI, alt = Math.sin(ang);
-  sun.position.set(Math.cos(ang) * -320, Math.max(18, alt * 340), 120);
-  sun.intensity = Math.max(0.04, alt) * 3.2;
-  sun.color.setHSL(0.1, 0.65, 0.62 + Math.max(0, alt) * 0.18);
-  hemi.intensity = 0.12 + Math.max(0, alt) * 0.45;
-  scene.fog.color.setHSL(0.54, 0.32, 0.12 + Math.max(0, alt) * 0.62);
-  scene.environmentIntensity = 0.08 + Math.max(0, alt) * 0.5;
-  scene.backgroundIntensity = 0.06 + Math.max(0, alt) * 0.94;
-  janelaMat.emissiveIntensity = alt < 0.12 ? 1.6 : 0;
+  // Hemisferio sul (~25S): 14h = sol NNW a frente-esquerda do frame heroi,
+  // sombra p/ SSE e glint no rio/mar. A noite o mesmo DirectionalLight
+  // vira lua (sem sol rasante fantasma) e a praca acende.
+  const frac = (hora - 6) / 12, alt = Math.sin(frac * Math.PI);
+  const az = (90 - (hora - 6) * 15) * Math.PI / 180, elev = Math.max(0.03, alt) * 1.08;
+  const dia = Math.min(1, Math.max(0, (alt + 0.05) / 0.4));
+  if (alt > -0.04) {
+    solDir.set(Math.cos(elev) * Math.sin(az), Math.sin(elev), -Math.cos(elev) * Math.cos(az)).normalize();
+    sun.intensity = 3.6 * Math.min(1, Math.max(0, alt / 0.25));
+    sun.color.setHSL(0.09, 0.72 - dia * 0.35, 0.58 + dia * 0.24);
+  } else {
+    solDir.set(0.45, 0.72, 0.35).normalize();
+    sun.intensity = 0.38; sun.color.set(0x9db8e6);
+  }
+  sun.target.position.copy(centroSombra);
+  sun.position.copy(centroSombra).addScaledVector(solDir, 460);
+  hemi.intensity = 0.05 + dia * 0.16;
+  scene.fog.color.setHSL(0.54, 0.3, 0.05 + dia * 0.72);
+  scene.environmentIntensity = 0.05 + dia * 0.3;
+  scene.backgroundIntensity = 0.08 + dia * 0.82;
+  renderer.toneMappingExposure = 1.12 - dia * 0.06;
+  janelaMat.emissiveIntensity = alt < 0.12 ? 1.7 : 0;
+  luzPraca.intensity = (1 - dia) * 30;
+  matGlobo.emissiveIntensity = (1 - dia) * 2.4;
+  matContato.opacity = 0.1 + dia * 0.13;
   atualizarHud();
 }
 const VISTAS = {
@@ -436,6 +672,8 @@ function aplicarQualidade(q){
   renderer.setPixelRatio(Math.min(devicePixelRatio,cfg.dpr)); renderer.setSize(innerWidth,innerHeight);
   if(sun.shadow.mapSize.x!==cfg.sombra){ sun.shadow.mapSize.set(cfg.sombra,cfg.sombra);
     if(sun.shadow.map){sun.shadow.map.dispose(); sun.shadow.map=null;} }
+  const fatorVeg = { baixo: 0.35, medio: 0.65, alto: 1 }[q];
+  for (const v of vegetacaoCortavel) v.mesh.count = Math.max(1, Math.round(v.total * fatorVeg));
   $('qAviso').textContent=' · '+q; atualizarHud();
 }
 for(const [q,rotulo] of [['baixo','Baixo'],['medio','Médio'],['alto','Alto']]){
@@ -508,7 +746,11 @@ renderer.setAnimationLoop(() => {
     camera.lookAt(camera.position.clone().add(new THREE.Vector3(
       Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))));
   }
-  scene.fog.density = modo === 'orbita' ? Math.min(0.0016, Math.max(0.00035, 0.9 / (orbita.raio + 450))) : 0.0016;
+  scene.fog.density = modo === 'orbita'
+    ? Math.min(0.00105, Math.max(0.0003, 0.55 / (orbita.raio + 420))) : 0.00105;
+  seguirSombra(modo === 'orbita' ? orbita.alvo : jogador,
+    modo === 'orbita' ? Math.min(430, Math.max(170, orbita.raio * 0.9)) : 170);
+  normalRio.offset.x -= dt * 0.045; normalMar.offset.x += dt * 0.004; normalMar.offset.y += dt * 0.0025;
   frames++;
   if (agora - mapaTimer > 200) { mapaTimer = agora; desenharMinimapa();
     if($('mapaFundo').classList.contains('aberto')) desenharMinimapa($('mapaGrande'));

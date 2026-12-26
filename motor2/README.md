@@ -16,10 +16,20 @@ O órbita, Q/E zoom da órbita, N noite/dia, Shift+N +1h, H HUD,
 Posições sem sobreposição: casas/vegetação só em zona livre registrada
 (fora de rio, rota Y, praça, casa vizinha e mar); ponte na rota Y.
 
-Assets CC0 carregados em runtime (licença CC0, sem Megascans/Fab):
+Assets CC0 carregados em runtime (licença CC0, sem Megascans/Fab/Kenney/Quaternius):
 - Poly Haven HDRI `kloofendal_48d_partly_cloudy_puresky` 2k
-- Poly Haven textura `aerial_grass_rock` diff/normal 2k
-- Poly Haven modelo glTF `anthurium_botany_01` 1k
+- Poly Haven texturas 1k `grass_ground`, `grass_path_2`, `brown_mud`,
+  `brown_planks_03` (diff/normal; splat macro por tintura de vértice)
+- Poly Haven modelo glTF `anthurium_botany_01` 1k — texturas irmãs
+  remapeadas com `setURLModifier` (o glTF aponta `textures/*.jpg`, os
+  arquivos vivem em `Models/jpg/1k/...`; `.bin` em `Models/gltf/8k/...`)
+
+Lote visual 26/12/2026 (frame herói entrada 14h): chão com splat
+grama/caminho/margem/areia/praça, vegetação em camadas + far canopy
+shell + juncos + contato AO instanciado, sol do hemisfério sul com
+sombra que segue, água rio/mar com normal procedural e espuma, noite
+com lua + luz da praça. Longe de Far Cry 4/StarKnightt/Abyssal ainda;
+smoke prova quebra/HUD/imagem, beleza só no print do autor no PC.
 
 three.js 0.188.0 via CDN jsDelivr, `WebGPURenderer` com fallback WebGL2
 automático, AgX, sombras PCF 4096, vegetação instanciada em camadas.
