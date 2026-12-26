@@ -1,11 +1,96 @@
 # Dificuldades recorrentes — Talaroa-explorer
 
-Registro honesto, pedido pelo autor em 26/12/2026: os problemas que voltam,
-principalmente o que ele pede pra tirar e depois colocar (ou vice-versa),
-e o que já foi tentado. Serve pra próxima sessão — humana ou IA — não
-repetir o ciclo sem saber que ele existe.
+Reescrito em 26/12/2026 (topo de referência `a399f20`). Primeiro o que vale
+hoje; o histórico vem no fim, marcado, sem apagar nada.
 
-## O padrão por trás de quase tudo
+## Estado atual
+
+- Ilha temporária em forma de folha, 0,908 km², mar em volta, rio central,
+  só Kuralis em favo hexagonal, sem zepelim.
+- Motor novo em `motor2/`: three.js 0.188.0 `WebGPURenderer` com fallback
+  WebGL2, AgX, assets CC0 do Poly Haven carregados em runtime.
+- Alvo: PC com RTX 3060 Ti. Moto G52 fora. HUD e comandos antigos restaurados.
+- Atlas, cânone e país de 550.000 km² intactos (`?ilha=grande`).
+
+## Dificuldades abertas
+
+1. **Navegador embutido do Kura (Muse) travou** carregando o `motor2` e foi
+   fechado pelo autor. Não usar para este motor. (relato)
+2. **Smoke antigo sem ambiente:** faltam playwright e Chrome no Kura em várias
+   entregas; `source/smoke_talaroa.mjs` não rodou lá. Ele é do motor antigo.
+3. **Headless via enxame** sem resultado após cerca de 14 minutos. (relato)
+4. **Verde não é visual.** `test_motor2.mjs` só procura texto no código. Print
+   do autor no PC é a aprovação. Quem cria não revisa; cada erro vira teste.
+5. **Assets em runtime:** o glTF do Poly Haven referencia texturas irmãs e
+   pode falhar remoto. Toda captura precisa listar requisições que falharam.
+6. **Palmeira CC0** não encontrada no Poly Haven nem no ambientCG. Megascans/Fab
+   ficam fora (licença em repositório público).
+7. **WebGPU varia** por aparelho e navegador; o fallback WebGL2 tem de ser
+   testado à parte.
+8. **Captura não é determinística:** só existe `?hora=`. Faltam `?vista=`,
+   `?webgl=1` e um sinal de "cena pronta". Exigem código: aguardam aprovação.
+9. **Tokens:** em 23/12 uma sessão gastou tudo depurando harness. Uma
+   tentativa, com tempo limite; falhou, reporta e para.
+
+### Achados da captura de 26/12 (GPU simulada, WebGL2 forçado, sem Poly Haven)
+
+- A rota funciona: primeira foto em cerca de 33 s, 1 a 2 FPS (não vale como FPS).
+- Em 1280x720 o painel do HUD cobre o topo do minimapa.
+- Área preta à direita na entrada: causa não verificada (assets ausentes).
+
+## Como testar
+
+| Opção | Gráfico | Custo | Preparo | Prova | Não prova |
+|---|---|---|---|---|---|
+| Print no PC do autor | GPU real; WebGPU se o navegador tiver | zero | nenhum | beleza, FPS | não é automático |
+| Script Playwright rodado pelo autor, janela visível | GPU real | zero | instalar Node e playwright no PC | fotos repetíveis, FPS | outros aparelhos; não testado |
+| GitHub Actions, runner padrão | WebGL2 por software | grátis em repo público | 1 workflow + 1 script | carga, erros, assets, HUD, geometria | beleza, FPS, WebGPU |
+| Playwright local (Kura ou Claude) | WebGL2 por software | zero | playwright + Chrome | idem; no Claude, sem assets | idem |
+| Google Colab com T4 | GPU de servidor | camada grátis; limites não verificados | notebook + driver/flags | render em GPU | a 3060 Ti |
+| GitHub runner com GPU T4 | GPU de servidor | US$ 0,052/min | exige plano Team/Enterprise | render em GPU | a 3060 Ti |
+| RunPod ou similar | GPU de servidor | por segundo; preço de pod pequeno não verificado | conta e crédito | render em GPU | a 3060 Ti |
+| Browserbase / Browserless | GPU não verificada (Browserless: só Enterprise ou licença própria) | camada grátis, depois pago | conta e chave | navegação remota | GPU real no plano barato |
+| Playwright MCP | o da máquina onde roda | zero | `npx @playwright/mcp@latest` | só controla o navegador | não traz GPU |
+
+Cuidados:
+
+- WebGPU headless no Linux pode renderizar e sair **preto** na captura
+  (documentado pela ferramenta agent-browser). Capturar em WebGL2 ou com janela.
+- WebGL2 forçado sem mexer no jogo: o script esconde `navigator.gpu` antes da
+  página carregar (verificado em 26/12). Com código: `forceWebGL: true`.
+- Chrome sem GPU: `--use-angle=swiftshader --enable-unsafe-swiftshader
+  --ignore-gpu-blocklist`.
+- Runner próprio no PC do autor ligado a repositório público é risco de
+  segurança; não recomendado.
+
+### Rota principal (Kura, Linux): GitHub Actions
+
+1. Criar workflow de disparo manual, `ubuntu-latest`, `timeout-minutes: 10`.
+2. `npm i playwright` e `npx playwright install --with-deps chromium`.
+3. Abrir o link publicado `?v=<commit>`, 1920x1080, WebGL2 forçado, `?hora=14`
+   e `?hora=22`; teclas `1` e `0` para as vistas; espera fixa.
+4. Salvar PNGs e um `log.txt` (erros, requisições falhas, se é WebGL2) como artefato.
+5. Kura dispara e baixa com `gh`; autor ou Claude revisa as fotos.
+6. Falhou: copiar o erro e parar. Sem segunda rodada sem aprovação.
+
+Não verificado: se o conector do Kura pode criar arquivo de workflow.
+
+### Rota reserva (Claude): captura local
+
+1. Clonar o branch; servir a pasta por HTTP local.
+2. `npm pack three@0.188.0` e entregar esses arquivos no lugar do CDN.
+3. Chrome sem GPU, WebGL2 forçado, limite de 200 s, uma tentativa.
+4. Fotos + log. O Poly Haven é bloqueado nesse ambiente: não prova assets.
+
+### Aprovação final
+
+Print do autor no PC. As duas rotas só pegam quebra.
+
+---
+
+# Histórico
+
+### O padrão por trás de quase tudo [AINDA VALE]
 
 Três tensões que nunca se resolvem de uma vez, só se equilibram:
 
@@ -19,9 +104,9 @@ Três tensões que nunca se resolvem de uma vez, só se equilibram:
    nunca provaram visual. Várias entregas "prontas" só existiam no
    relatório; o print do autor no Moto G52/PC é a aprovação real.
 
-## Vai-e-vem registrados (tirar → colocar, colocar → tirar)
+### Vai-e-vem registrados (tirar → colocar, colocar → tirar) [MOTOR ANTIGO]
 
-### Escala das casas e árvores no mapa geral
+#### Escala das casas e árvores no mapa geral [MOTOR ANTIGO; escala 1:1 ainda vale]
 - Casas do mapa geral chegaram a ~6,6 km de largura e árvores a
   ~3,6 km de altura: impostor que inflava objeto pra leitura de longe.
 - Autor: "casas estão muito imensas no mapa geral, deixe-as tamanho
@@ -31,7 +116,7 @@ Três tensões que nunca se resolvem de uma vez, só se equilibram:
 - Exceções ainda abertas: dirigível (escala 0,16 do Zeppelin NT) e
   deck do porto seguem símbolo pilotável, decisão do autor pendente.
 
-### Exagero vertical do relevo: 12× aprovado → desfeito
+#### Exagero vertical do relevo: 12× aprovado → desfeito [MOTOR ANTIGO; relevo 1:1 ainda vale]
 - D4: autor decidiu "exagero 12× fica" pra relevo ler no mapa
   grandão (serra de 1 km em mapa de 550 km é ~1 px no celular).
 - Depois, vendo a serra atrás de Kuralis íngreme e branca, perguntou
@@ -43,7 +128,7 @@ Três tensões que nunca se resolvem de uma vez, só se equilibram:
   caiu dentro de um comentário e a malha colapsou numa linha reta
   clara atravessando a ilha. Corrigido com teste travando a atribuição.
 
-### Névoa: o pêndulo mais longo
+#### Névoa: o pêndulo mais longo [MOTOR ANTIGO; a lição ainda vale]
 Sequência real de tentativas, cada uma corrigindo a anterior:
 1. Névoa do fundo 0,78–0,93: serra desenhada mas pintada da cor do
    céu — autor: "não mudou nada, a serra não apareceu no horizonte".
@@ -64,14 +149,14 @@ Sequência real de tentativas, cada uma corrigindo a anterior:
 - Lição: névoa não é um número, é uma curva com alvo de cor. Mexer
   só na força troca um defeito pelo oposto.
 
-### Serra branca → azul-verde
+#### Serra branca → azul-verde [MOTOR ANTIGO]
 - Branco vinha de névoa clara + cor de neve/rocha do heightmap
   vazando num bioma úmido sem neve. Teto por canal resolveu; não
   voltar a clarear o fundo sem checar o bioma.
 
-## Problemas recorrentes que não são vai-e-vem
+### Problemas recorrentes que não são vai-e-vem [MOTOR ANTIGO]
 
-### Minimapa apagado
+#### Minimapa apagado [MOTOR ANTIGO]
 - Base usava cor pré-grade feita pro ACES do 3D: no canvas 2D mar e
   terra tinham a mesma luminância, rio de 1 px sumia. Dados certos,
   pintura ilegível.
@@ -83,7 +168,7 @@ Sequência real de tentativas, cada uma corrigindo a anterior:
 - Verdade que o desenho precisa continuar dizendo: só Kuralis tem
   recorte 1:1 construído; as outras cidades mostram campo reservado.
 
-### Câmera
+#### Câmera [MOTOR ANTIGO; lição do teste morto vale]
 - Morro tapando o dirigível; câmera apontando pro chão; setas
   girando em círculo; dedo parado não travando o seguir; teste de
   câmera morto depois de `process.exit` (verde falso).
@@ -92,7 +177,7 @@ Sequência real de tentativas, cada uma corrigindo a anterior:
 - `?hora=` ignorado: entrada/foto sobrescreviam a hora da URL depois
   da leitura. Quebrava o método da foto alvo reproduzível.
 
-### Noite e flicker
+#### Noite e flicker [MOTOR ANTIGO]
 - Janela acesa de poucos pixels sem halo: pontinho, não cidade.
   Noite precisou escurecer o ambiente e dar brilho à janela, não
   adicionar janela.
@@ -102,7 +187,7 @@ Sequência real de tentativas, cada uma corrigindo a anterior:
   qualquer giro parecer tremulação; não confundir com flicker de
   shader, e não usar esse FPS como prova do Moto G52.
 
-### Processo
+#### Processo [PARCIAL: G52 e "proibido rodar" foram superados]
 - Visual anunciado pronto sem screenshot: defeito que o autor
   apontou mais de uma vez. Regra atual: screenshot/controles antes
   quando possível, nomear o não verificado, link versionado visível,
@@ -116,7 +201,7 @@ Sequência real de tentativas, cada uma corrigindo a anterior:
   Baixo (G52) / Médio / Alto (Ryzen 5800X3D + 32 GB + 3060 Ti);
   Far Cry 4 é referência só de visual, nunca de mecânica.
 
-## Como usar este arquivo
+### Como usar este arquivo [AINDA VALE]
 
 Antes de propor "aumentar/tirar névoa", "inflar pra ler" ou
 "exagerar relevo", reler a seção correspondente e dizer em que
@@ -124,7 +209,7 @@ ponto do pêndulo estamos. Decisão revertida pelo autor não é erro
 dele nem nosso: é o equilíbrio sendo procurado com o olho na tela.
 Registrar aqui cada novo vai-e-vem com data e motivo.
 
-### Ilha encolhida temporariamente (26/12/2026)
+#### Ilha encolhida temporariamente (26/12/2026) [ESTADO ATUAL; G52 superado]
 
 - Autor mandou encolher o jogo p/ menor que a Ilha de Paquetá/RJ
   (~1,7 km²), só mar cercando, folha com rio central/vasos, única
@@ -144,7 +229,7 @@ Registrar aqui cada novo vai-e-vem com data e motivo.
   Reverter definitivo = trocar o padrão em `modoIlhaDaUrl`
   (world.js), rebuild, testes verdes, olho do autor no G52.
 
-### Limpeza Uncle Bob (26/12/2026)
+#### Limpeza Uncle Bob (26/12/2026) [ESTADO ATUAL]
 
 - Autor mandou refazer as 8 vistas, remover o código do
   zepelim/dirigível e limpar o código inteiro. Vistas da folha
