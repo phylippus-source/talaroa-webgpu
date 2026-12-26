@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const src = fs.readFileSync(new URL('src/kuralis.js', import.meta.url), 'utf-8');
 const puro = src.slice(src.indexOf('KURALIS_PURO_INICIO'), src.indexOf('// KURALIS_PURO_FIM'));
 const C = vm.runInNewContext('//' + puro +
-  ';({ FOTO_ALVO_KURALIS, ENTRADA_KURALIS, olharPrimeiraPessoa, especieArvoreKuralis, paletaCasaKuralis, ANEIS_FUNDO_KURALIS, exageroFundoKuralis, nevoaFundoKuralis, corFundoKuralis, calorSolKuralis })');
+  ';({ FOTO_ALVO_KURALIS, ENTRADA_KURALIS, olharPrimeiraPessoa, especieArvoreKuralis, paletaCasaKuralis, ANEIS_FUNDO_KURALIS, exageroFundoKuralis, nevoaFundoKuralis, corFundoKuralis, suavizarAltFundoKuralis, calorSolKuralis })');
 test('foto alvo fixa: praca, 14h, recorte pleno', () => {
   assert.equal(C.FOTO_ALVO_KURALIS.hora, 14);
   assert.equal(C.FOTO_ALVO_KURALIS.dist, 14);
@@ -48,5 +48,12 @@ test('entrada 1a pessoa: avenida sul, olho 1,7 m, olhar p/ norte', () => {
 test('fundo nunca branco: azul-verde escuro mesmo com neve clara', () => {
   const c = C.corFundoKuralis([0.95, 0.97, 1.0]);
   assert.ok(c.every(v => v < 0.45));
-  assert.ok(c[1] > c[0] && c[2] > c[0]); // verde-azulado, nao cinza
+  assert.ok(c[1] > c[2] && c[2] > c[0]); // verde > azul, sem turquesa
+});
+test('inclinacao suave: entrada plena e altitude do fundo comprimida', () => {
+  assert.equal(C.ENTRADA_KURALIS.dist, 12); // DIST_MIN: recorte pleno, sem transicao
+  assert.ok(Math.abs(C.suavizarAltFundoKuralis(10) - 10) < 0.01); // perto: identidade
+  assert.ok(C.suavizarAltFundoKuralis(1000) < 600); // serra sem paredao
+  assert.ok(C.suavizarAltFundoKuralis(2000) > C.suavizarAltFundoKuralis(1000)); // monotona
+  assert.ok(C.suavizarAltFundoKuralis(-100) < 0);
 });

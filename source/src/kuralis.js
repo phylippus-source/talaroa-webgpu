@@ -13,7 +13,7 @@ const FOTO_ALVO_KURALIS = { nome: 'kuralis', dist: 14, yaw: 0,
 // olho a 1,7 m, olhando p/ o norte (yaw 0 = -z, convencao da camera).
 // Caminho: avenida sul -> praca (0,0). URL ?entrada=kuralis ou tecla P.
 const ENTRADA_KURALIS = { nome: 'kuralis', x: 0, z: 190, olhoM: 1.7,
-  yaw: 0, pitchOlho: 0.02, hora: 14, epoca: 1, dist: 14 };
+  yaw: 0, pitchOlho: 0.02, hora: 14, epoca: 1, dist: 12 }; // 12 = DIST_MIN, recorte pleno (14 era a borda da transicao)
 // Forward do olhar 1a pessoa: yaw 0 = norte (-z), pitchOlho > 0 sobe.
 const olharPrimeiraPessoa = (yaw, pitchOlho) => {
   const cp = Math.cos(pitchOlho || 0);
@@ -51,8 +51,12 @@ const nevoaFundoKuralis = distM => 0.18 + 0.37 *
 // Cor do fundo: azul-verde enevoado, sempre mais escuro que o ceu.
 // Teto por canal mata o branco de neve/rocha clara do corTerrenoBase
 // em altitude (Kuralis e barlavento umido, nao tem neve).
-const corFundoKuralis = c => [Math.min(c[0], 0.55) * 0.48,
-  Math.min(c[1], 0.62) * 0.66, Math.min(c[2], 0.62) * 0.62];
+const corFundoKuralis = c => [Math.min(c[0], 0.55) * 0.42,
+  Math.min(c[1], 0.62) * 0.62, Math.min(c[2], 0.62) * 0.46]; // verde > azul: sem turquesa saturado
+// Suaviza a altitude do fundo: compressao macia (tanh) — perto da
+// ancora quase identidade, serra alta perde o paredao sem sumir.
+// Print 26/12: inclinacao cortada em rampa unica atras de Kuralis.
+const suavizarAltFundoKuralis = alt => 600 * Math.tanh((alt || 0) / 600);
 // Item 6 luz: calor do sol no barlavento umido (tom 0..1) — sol
 // dourado sem lavar o bioma seco. Espelho em GLSL_LUZ_LOCAL.
 const calorSolKuralis = tom => {

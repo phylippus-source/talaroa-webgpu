@@ -3411,8 +3411,8 @@ function initGL(note) {
         - recAlturas[iz * lado + Math.max(0, ix - 1)]) / (2 * passo);
       const dhdz = (recAlturas[Math.min(recSeg, iz + 1) * lado + ix]
         - recAlturas[Math.max(0, iz - 1) * lado + ix]) / (2 * passo);
-      const shade = clamp(0.88 + 0.35 * clamp(
-        -dhdx * SOL_DIR[0] - dhdz * SOL_DIR[2], -0.6, 0.6), 0.68, 1.10)
+      const shade = clamp(0.92 + 0.18 * clamp(
+        -dhdx * SOL_DIR[0] - dhdz * SOL_DIR[2], -0.6, 0.6), 0.80, 1.04) // declive sem faixa dura
         * tint * (0.94 + 0.12 * noise2(x * 0.08, z * 0.08, 1357));
       recScratchPos[n] = x; recScratchPos[n + 1] = recAlturas[i]; recScratchPos[n + 2] = z;
       recScratchCol[n] = c[0] * shade * 1.04;
@@ -5215,8 +5215,13 @@ function initGL(note) {
     // local enevoado, longe fecha sem apagar a silhueta.
     float f=0.18+0.37*(1.0-exp(-max(dist-600.0,0.0)/8000.0));
     vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.55));
-    vec3 col=mix(vcol,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0))*vec3(0.52,0.70,0.74),f3);
+    vec3 col=mix(vcol,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0))*vec3(0.60,0.70,0.66),f3);
     if(uGrade>0.5) col=grade(col);
+    // Depth remapeado p/ colado no far: o fundo desenha ANTES do chao
+    // local e nunca pinta por cima dele (near/far proprios tornavam o
+    // depth incomparavel e a rampa turquesa cobria a rua, print 26/12);
+    // ceu z=1 LEQUAL nao cobre onde o fundo desenhou.
+    gl_FragDepth=0.99995+0.00004*gl_FragCoord.z;
     o=vec4(col,1.0);
   }`);
   const fundoU = { mvp: gl.getUniformLocation(fundoProg, 'mvp'),
@@ -5232,9 +5237,15 @@ function initGL(note) {
       const ang = i / SEG * Math.PI * 2, r = aneis[a];
       const x = Math.cos(ang) * r, z = Math.sin(ang) * r;
       const w = localParaMundo(x, z), sm = sampleTMap(w.wx, w.wz);
+      // Altitude media em cruz (raio ~6% do anel): texel de 1,95 km
+      // amostrado seco virava faceta/rampa entre aneis (print 26/12).
+      const dKm = Math.max(0.15, r * 0.00006);
+      const altMedia = (sm.alt +
+        sampleTMap(w.wx + dKm, w.wz).alt + sampleTMap(w.wx - dKm, w.wz).alt +
+        sampleTMap(w.wx, w.wz + dKm).alt + sampleTMap(w.wx, w.wz - dKm).alt) / 5;
       // Oceano vira plano do mar (alt negativa nao cava buraco no fundo)
-      const alt = Math.max(sm.alt, 0) - datumRecorteM;
-      const y = alt * exageroFundoKuralis(r) - (a === 0 ? 3 : 0);
+      const alt = Math.max(altMedia, 0) - datumRecorteM;
+      const y = suavizarAltFundoKuralis(alt) * exageroFundoKuralis(r) - (a === 0 ? 3 : 0);
       const c = corTerrenoBase(sm.alt, sm.moist, sm.river, w.wx, w.wz, sm.rota);
       const cf = corFundoKuralis(c); pos.push(x, y, z); col.push(cf[0], cf[1], cf[2]); // azul-verde escuro, nunca branco
       if (a > 0 && i < SEG) {
@@ -5282,6 +5293,7 @@ function initGL(note) {
     gl.bindTexture(gl.TEXTURE_2D,
       sombraEstado.forca > 0 ? sombraTex : sombraDummy);
     gl.clear(gl.DEPTH_BUFFER_BIT);
+    desenharFundoRecorte(mvpFundo, camPos, gGrade, tinta); // item 5: serra oficial 360, atras de tudo (depth remapeado)
     // Alfa cheio (t>=0,72): BLEND desligado — no Adreno o blend tela
     // cheia forca leitura-modificacao-escrita do framebuffer a toa.
     if (alfa >= 0.999) gl.disable(gl.BLEND);
@@ -5324,7 +5336,6 @@ function initGL(note) {
         S.avatar.peRumo, 1, S.avatar.peInclinacao || 0,
         S.avatar.peArfagem || 0, S.avatar.cargaKg, gGrade, tinta, 1);
     }
-    desenharFundoRecorte(mvpFundo, camPos, gGrade, tinta); // item 5: serra oficial 360
     desenharParticulasLocal(mvp, camPos, right, up, tinta, alfa, tempo);
     gl.disable(gl.BLEND);
   }
@@ -6117,6 +6128,10 @@ function initGL(note) {
     if (S.flash && movendo && !(S.keys['e'] || S.joyDown))
       S.distTarget = distAlvoFlash(S.distTarget, S.flashCarga, dt,
         S.recorte ? S.recorte.t : 0);
+    // 1a pessoa nao sai do recorte pleno por zoom (roda/pinca/Q): sair
+    // da transicao devolvia o terreno do mapa inclinado/turquesa por
+    // cima da rua (print 26/12, recorte 80%). P volta p/ 3a e libera.
+    if (S.primeiraPessoa) S.distTarget = Math.min(S.distTarget, 14);
     S.dist = clampDist(S.dist + (S.distTarget - S.dist) * Math.min(1, dt * 6));
     // Alvo segue o terreno: media de bordas + suavizacao temporal (o
     // bilinear de texel 1,95 km tremeria cru ao andar na rua); snap no
