@@ -1,37 +1,46 @@
 <!--
 COMO USAR (Phylippus — conta FREE da Anthropic, janela de 5 horas)
-Atualizado em 25/12/2026 para o checkpoint D3. D0, D1 e D2 já
+Atualizado em 25/12/2026 para o checkpoint D4. D0, D1, D2 e D3 já
 foram entregues e executados; NÃO peça nenhum deles de novo.
-1. Esforço: ALTO no máximo. EXTRA ESTÁ PROIBIDO — queima ~3x os
-   tokens e foi o que matou a primeira tentativa (23/12/2026).
-   Se a interface resetar pra Extra, baixe na mão antes de enviar.
+1. Esforço: ALTO — confira na mão antes de enviar. O D3 rodou em
+   esforço BAIXO por esquecimento e mesmo assim acertou tudo
+   (verificado linha a linha); o D4 pede Alto de propósito, porque
+   fecha a auditoria com síntese. EXTRA ESTÁ PROIBIDO — queima ~3x
+   os tokens e foi o que matou a primeira tentativa (23/12/2026).
 2. Cole a MENSAGEM CURTA abaixo numa conversa nova (ou na mesma,
-   se ela ainda tiver o D2 no histórico). Se ele disser que não
+   se ela ainda tiver o D3 no histórico). Se ele disser que não
    abre o link, anexe este arquivo + README.md + source/src/main.js
-   atuais (topo b59f7fe).
+   atuais (topo b00f5e0).
 3. Ele entrega UM checkpoint curto (~1.200 palavras) e para.
    Copie e cole a resposta no Kura-Os ANTES de pedir o próximo.
 4. Réplica padrão: "continue com o próximo checkpoint, mesmo
    formato, sem executar nada".
 
---- MENSAGEM CURTA D3 (colar no Claude, esforço Alto) ---
-Checkpoint D3 do Talaroa, itens 5 (névoa/céu) e 6 (árvores).
-Topo atual da branch turno-noite-20261222: b59f7fe. D0/D1/D2 já
-entregues e executados — não reproponha nada deles (lista completa
-no prompt). Releia o PROMPT-AUDITORIA-CLAUDE.md atualizado:
+--- MENSAGEM CURTA D4 (colar no Claude, esforço Alto) ---
+Checkpoint D4 do Talaroa, itens 7 (água/reflexo) e 8
+(pós/gradação) + síntese final. Topo atual da branch
+turno-noite-20261222: b00f5e0. D0/D1/D2/D3 já entregues e
+executados — não reproponha nada deles (lista completa no
+prompt; o D3 rodou em esforço baixo e foi confirmado linha a
+linha, este D4 é em esforço Alto). Releia o
+PROMPT-AUDITORIA-CLAUDE.md atualizado:
 https://github.com/phylippus-source/talaroa-webgpu/blob/turno-noite-20261222/PROMPT-AUDITORIA-CLAUDE.md
-Leia SÓ o diff fcce133..b59f7fe + os trechos de céu/névoa e
-árvores/copa em source/src/main.js. Leitura 100% estática:
+Leia SÓ o diff b59f7fe..b00f5e0 + os trechos de água/reflexo e
+pós/gradação em source/src/main.js. Leitura 100% estática:
 PROIBIDO executar código, harness, navegador, build ou testes.
 Esforço Alto no máximo, Extra proibido. Números contados ou
 estimados com método declarado; se não ler um arquivo, declare
 "não li X". Sem escrever no repo.
-Entregue: (1) sincronização em no máximo 5 linhas — o que o D2
-executado muda pro D3; (2) D3 diagnóstico + soluções executáveis
-dos itens 5 e 6, mesmo formato do D2 (problema, evidência
-arquivo:linha, solução GLSL, custo Baixo G52/Médio/Alto Ryzen,
-risco, aceite G52, dependência), tabela final. Pare no D3.
---- FIM DA MENSAGEM CURTA D3 ---
+Entregue: (1) sincronização em no máximo 5 linhas — o que o D3
++ culling executados mudam pro D4; (2) D4 diagnóstico +
+soluções executáveis dos itens 7 e 8, mesmo formato do D3
+(problema, evidência arquivo:linha, solução GLSL, custo Baixo
+G52/Médio/Alto Ryzen, risco, aceite G52, dependência);
+(3) síntese final: ordem de execução de tudo que resta,
+descartados com o número que matou, riscos, não verificados
+sem executar, perguntas abertas pro autor. Tabela final. Pare
+no D4 — é o último checkpoint desta auditoria.
+--- FIM DA MENSAGEM CURTA D4 ---
 -->
 
 # Auditoria externa do Talaroa — Claude (do infantil ao profissional)
@@ -87,21 +96,22 @@ nascem da tragédia, sem exceção:
 </tragedia_que_nao_se_repete>
 
 <estado_auditoria>
-Estado em 25/12/2026, branch turno-noite-20261222, topo b59f7fe
+Estado em 25/12/2026, branch turno-noite-20261222, topo b00f5e0
 (confira o topo real ao abrir; se houver commit mais novo, cite-o
 e leia só o delta). Contexto apenas, do que JÁ EXISTE no código —
 não analise, não revise, não reproponha; construa por cima.
 
-D0, D1 E D2 JÁ FORAM ENTREGUES E EXECUTADOS (não refaça nenhum):
-D0 diagnóstico itens 1–2 verificado (8 verdadeiros, 3 parciais,
-nenhum falso); D1 soluções F1–F5 executadas e aprovadas pelo
-autor no olho ("bem melhor, ainda longe de Far Cry 4"); D2
-executado em 25/12/2026, um commit por item — ver <pos_d2>
-abaixo. Sua próxima entrega é sincronização em 5 linhas + D3
-(itens 5 névoa/céu e 6 árvores) sobre b59f7fe. Visual do D2
-ainda NÃO validado pelo olho do autor no G52: não presuma que
-ficou bom nem ruim; proponha o D3 sobre o código, não sobre
-screenshot que você não viu.
+D0, D1, D2 E D3 JÁ FORAM ENTREGUES E EXECUTADOS (não refaça
+nenhum): D0 diagnóstico itens 1–2 verificado (8 verdadeiros, 3
+parciais, nenhum falso); D1 soluções F1–F5 executadas e
+aprovadas pelo autor no olho ("bem melhor, ainda longe de Far
+Cry 4"); D2 executado em 25/12/2026 — ver <pos_d2>; D3
+executado em 25/12/2026 — ver <pos_d3> abaixo. Sua próxima e
+ÚLTIMA entrega é sincronização em 5 linhas + D4 (itens 7
+água/reflexo e 8 pós/gradação) + síntese final sobre b00f5e0.
+Visual de D2, D3 e culling ainda NÃO validado pelo olho do
+autor no G52: não presuma que ficou bom nem ruim; proponha o
+D4 sobre o código, não sobre screenshot que você não viu.
 
 FEITO E EXECUTADO a partir do Gemini Helium (um commit por item,
 bateria de testes verde em cada publicação, heightmap/editor/
@@ -281,6 +291,50 @@ EXECUTADO DEPOIS DO D1 (não repropor; construa por cima):
   como resíduo, sem gastar o checkpoint neles.
 </pos_d2>
 
+
+<pos_d3>
+EXECUTADO DEPOIS DO D2 (não repropor; construa por cima):
+- Seu D3 rodou em esforço BAIXO (o autor esqueceu de subir) e
+  mesmo assim foi confirmado linha a linha antes de executar —
+  inclusive o achado principal: C1/C3 do D2 tinham ido pro
+  casaProg (casa-símbolo do mapa) e a casa 1:1 (casaLocalProg)
+  seguia maquete. Este D4 pede esforço Alto porque fecha a
+  auditoria com síntese, não porque o D3 tenha falhado.
+- D3 executado 25/12/2026 na sua ordem, um commit por item,
+  testes verdes a cada item, intocáveis conferidos:
+  conserto C1/C3 cf56903 (vrep/textureGrad + vBeiral/cor 4
+  faixas na casaLocalProg, compondo com tint época/zinco, cor
+  metade da intensidade); N1 47049eb névoa local faixa 1,5× /
+  mínimo 420 m e f3 azulado por canal (world.js intocado);
+  T1 6a86d51 copa sem clone (jitter por vértice + escala XZ/Y
+  por árvore, também no depth); T2 a37d1fd folha/luz da copa
+  (mancha perto, gradiente de altura, translucidez); N2
+  54828da nuvem da detailTex andando com uTempo e barriga de
+  sombra (4 taps no lugar de 16 hashes sin); T3 71982ca 3
+  galhos do tronco pros lóbulos (+18 tri/árvore, 60→78).
+- DESVIOS da sua receita do D3 (registrados, não são achado
+  novo): T1 depth usa a mesma detecção de copa por cor
+  (col.g>col.r+0.05) em vez do seu step(3.81,pos.y) — sombra e
+  copa com a mesma conta; T2 pow(x,3) virou multiplicação
+  tripla (regra anti-NaN do Adreno); N2 removeu
+  skyHash/skyNoise/skyFbm, que ficaram mortas.
+- CULLING POR TRECHO executado depois do D3 (ideia externa:
+  instância agrupada por trecho pulável fora de vista), 3
+  commits: bc89e6e conteúdo local 1:1 por quadrante 128 m +
+  slot 512 m (esfera de frustum, draw por subfaixa); 7bb5070
+  depth da sombra contra o frustum da luz + blobs do Baixo
+  nos mesmos trechos; b00f5e0 sub-bosque ordenado por
+  quadrante no snap, draw só do quadrante visível. DESVIO da
+  proposta: corte de distância em 790 m, não ~500 m — a 500 m
+  apagaria silhueta que a névoa (satura 0,82) ainda mostra;
+  critério foi imagem idêntica. Draws sobem (~16→30–60 no
+  recorte), vértice cai ~50–70% das instâncias fora do
+  frustum a pé (estimativa por teto, não medição).
+- flora.js segue CÓDIGO MORTO; smoothstep invertidos antigos
+  seguem resíduo conhecido — cite arquivo:linha se ainda
+  existirem, sem gastar o checkpoint neles.
+</pos_d3>
+
 </estado_auditoria>
 
 <mission_summary>
@@ -377,20 +431,20 @@ Restrições sagradas — violar qualquer uma descarta a proposta inteira:
 Um checkpoint por mensagem, nesta ordem, parando ao fim de cada um.
 Esforço Alto no máximo, Extra proibido, teto ~1.200 palavras por
 checkpoint. Cada checkpoint autossuficiente; o mais valioso primeiro:
-- D0, D1, D2 JÁ ENTREGUES E EXECUTADOS (não refaça). Se esta for
-  uma conversa nova sem eles no histórico, NÃO os reproduza: trate
-  <pos_d0> e <pos_d2> como o estado vigente e comece pelo D3.
-- D3 AGORA: sincronização em no máximo 5 linhas (o que o D2
-  executado muda pro D3) + itens 5–6 (névoa/céu e árvores):
-  diagnóstico + soluções executáveis no formato abaixo, com
-  resíduo real pós c741baa/a2dcbb3 — custo do FBM de nuvem em
-  tela cheia no Baixo, cor da névoa × céu/hora/horizonte sem
-  lavar, profundidade; variação entre árvores, tronco/galho,
-  luz atravessando a copa, destino do flora.js morto. Pare.
-- D4 DEPOIS, só quando o autor pedir: itens 7–8 (água/reflexo e
-  pós/gradação) + síntese em 10 linhas: ordem de execução,
-  descartados com o número que matou, perguntas abertas, não
-  verificável sem executar.
+- D0, D1, D2, D3 JÁ ENTREGUES E EXECUTADOS (não refaça). Se
+  esta for uma conversa nova sem eles no histórico, NÃO os
+  reproduza: trate <pos_d0>, <pos_d2> e <pos_d3> como o estado
+  vigente e comece pelo D4.
+- D4 AGORA (último checkpoint): sincronização em no máximo 5
+  linhas (o que D3 + culling executados mudam pro D4) + itens
+  7–8 (água/reflexo e pós/gradação): diagnóstico + soluções
+  executáveis no formato abaixo — canal/tanque/poça com
+  brilho de sol, fresnel e margem molhada sem religar o
+  oceano global no recorte; curva de cor, vinheta, bloom
+  contido, nitidez sobre o grade/W_POST existente — +
+  síntese final: ordem de execução de tudo que resta,
+  descartados com o número que matou, riscos, não verificados
+  sem executar, perguntas abertas pro autor. Pare no D4.
 </checkpoints>
 
 <finding_format>
@@ -416,8 +470,8 @@ custo Baixo, custo Alto, risco, ordem de execução sugerida.
 <output_contract>
 Critério de sucesso: cada mensagem sua, sozinha, já vale a janela que
 custou — o enxame executa item a item sem adivinhar e o autor aprova
-ou recusa olhando um número e uma tela. Comece agora pela sincronização + D3, curto,
-e pare ao fim do D3 esperando o autor pedir o D4. Nada de executar, nada de
+ou recusa olhando um número e uma tela. Comece agora pela sincronização + D4, curto,
+e pare ao fim do D4: é o último checkpoint desta auditoria. Nada de executar, nada de
 Extra, nada de relatório gigante em silêncio: entregue cedo, entregue
 em pedaços, e que sobre token no fim.
 </output_contract>
