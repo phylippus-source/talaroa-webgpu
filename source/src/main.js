@@ -13,6 +13,9 @@ canvas.addEventListener('webglcontextlost', e => {
   }
 });
 canvas.addEventListener('webglcontextrestored', () => location.reload());
+// Ilha pequena temporaria (26/12/2026): padrao ligado, ?ilha=grande
+// volta ao pais de 550.000 km2 no mesmo index.html (atlas intacto).
+if (typeof modoIlhaDaUrl !== 'undefined') modoIlhaPequena = modoIlhaDaUrl(location.search);
 // Estado único do jogo (Etapa 0): substitui os antigos window.__joy/__joyUp/
 // __joyDown/__cameraDist/__getDist/__talarAudio e as variáveis soltas de
 // câmera/entrada. Tudo que outra frente precise ler ou comandar mora aqui.
@@ -1003,6 +1006,16 @@ function entrarKuralisPrimeiraPessoa() {
 if (typeof ENTRADA_KURALIS !== 'undefined' &&
     new URLSearchParams(location.search).get('entrada') === ENTRADA_KURALIS.nome)
   entrarKuralisPrimeiraPessoa();
+// Ilha pequena sem foto/entrada explicitas: abre na vista da folha
+// inteira (mar cercando, rio central, Kuralis unica cidade).
+else if (typeof modoIlhaPequena !== 'undefined' && modoIlhaPequena &&
+    new URLSearchParams(location.search).get('foto') !== 'kuralis') {
+  S.centerX = ANCORA_RECORTE.wx; S.centerZ = ANCORA_RECORTE.wz;
+  S.dist = S.distTarget = 78; S.yaw = 0.78; S.pitch = 0.72;
+  S.hora = 14; S.ciclo = false; S.epoca = 1; S.avatar.ativo = false;
+  S.vistaAtiva = 7;
+  hudMsg.textContent = 'Ilha pequena temporária — folha com rio central, mar em volta, Kuralis única cidade · ?entrada=kuralis anda na rua · ?ilha=grande volta ao país';
+}
 // ?hora= vence sessao/foto/entrada: sem isto ?entrada=kuralis&hora=22
 // abria 14h (a entrada sobrescrevia a hora inicial). URL e o pedido
 // explicito de teste, manda por ultimo.
@@ -1131,6 +1144,18 @@ function atualizarInstrumentos() {
 // initGL (S.ready=false) a distância é ignorada, semântica atual das teclas.
 function irParaVista(i) {
   const v = VISTAS_FOCO[i]; if (!v) return;
+  if (modoIlhaPequena) { // so Kuralis/folha: vista geral = folha, resto = rua/praca
+    const estavaAvatar0 = S.avatar.ativo;
+    if (estavaAvatar0) alternarAvatar();
+    S.centerX = ANCORA_RECORTE.wx; S.centerZ = ANCORA_RECORTE.wz;
+    S.yaw = i === 7 ? 0.78 : 0; S.pitch = i === 7 ? 0.72 : 0.30;
+    S.velYaw = 0; S.velPitch = 0; S.vistaAtiva = i;
+    if (S.ready) S.distTarget = i === 7 ? 78 : 16;
+    hudMsg.textContent = i === 7
+      ? 'Folha inteira — mar cercando, rio central, Kuralis única cidade'
+      : 'Kuralis — única cidade da ilha pequena';
+    return;
+  }
   // Pilotando/a pe, o centro segue o avatar a cada frame: saltar pra
   // vista sem desligar fazia a camera voltar sozinha no frame seguinte
   // (e a pe teleportava o personagem). Vista = camera livre, dito no HUD.
@@ -1211,6 +1236,8 @@ function textoObjetivo() {
   }
   // Conserto 23/12: o objetivo diz o que apertar AGORA em cada estado
   // (camera livre nao pilota: joystick move a camera, nao o dirigivel).
+  if (!a.ativo && modoIlhaPequena)
+    return '◆ Ilha pequena temporária · Kuralis única cidade · botão do avatar anda a pé · ?ilha=grande volta ao país';
   if (!a.ativo)
     return '◆ Toque no botão do dirigível (coluna esquerda) p/ pilotar · ' +
       (a.cargaKg > 0
@@ -3484,9 +3511,10 @@ function initGL(note) {
         -dhdx * SOL_DIR[0] - dhdz * SOL_DIR[2], -0.6, 0.6), 0.80, 1.04) // declive sem faixa dura
         * tint * (0.94 + 0.12 * noise2(x * 0.08, z * 0.08, 1357));
       recScratchPos[n] = x; recScratchPos[n + 1] = recAlturas[i]; recScratchPos[n + 2] = z;
-      recScratchCol[n] = c[0] * shade * 1.04;
-      recScratchCol[n + 1] = c[1] * shade * 1.08;
-      recScratchCol[n + 2] = c[2] * shade;
+      const cv = modoIlhaPequena ? corIlhaPequena(x, z, recAlturas[i]) : c;
+      recScratchCol[n] = cv[0] * shade * 1.04;
+      recScratchCol[n + 1] = cv[1] * shade * 1.08;
+      recScratchCol[n + 2] = cv[2] * shade;
       n += 3;
     }
     const off = slot * recVertsCelula * 3 * 4;
@@ -3546,7 +3574,7 @@ function initGL(note) {
   precision highp float; in vec3 vcol; in vec3 vpos;
   uniform float uGrade; uniform float uAlfa; uniform float uVeu;
   uniform float uEpoca; uniform float uTempo; uniform sampler2D detail; uniform float uTerreno;
-  uniform vec3 uCamLocal; uniform vec2 uNevoaLocal; uniform vec2 uCentroLocal;
+  uniform vec3 uCamLocal; uniform vec2 uNevoaLocal; uniform vec2 uCentroLocal; uniform float uIlhaPequena;
   out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_SOMBRA_LOCAL}${GLSL_GRADE}
   float hashR(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
@@ -3597,7 +3625,7 @@ function initGL(note) {
     float bordaTalhao=smoothstep(164.0,176.0,max(abs(p.x),abs(p.y)));
     float mataFator=0.0; // p/ dapple de penumbra (C1-5) fora do if
     float aguaLocal=0.0; // item 7 (D4): canal/tanque com fresnel, glint e margem molhada
-    float forcaTalhao=mix(bordaTalhao,
+    float forcaTalhao=(uIlhaPequena>0.5?0.0:1.0)*mix(bordaTalhao,
       1.0-smoothstep(950.0,1650.0,raioAncora),foraAutoral)
       *(0.22+0.78*smoothstep(0.18,0.55,uEpoca))*(1.0-agua);
     if(forcaTalhao>0.01){
@@ -3652,6 +3680,10 @@ function initGL(note) {
                   1.0-smoothstep(ruaMeia,ruaMeia+0.7,dRua.y));
     float avenida=max(1.0-smoothstep(7.0,7.8,abs(p.x)),1.0-smoothstep(7.0,7.8,abs(p.y)));
     rua=max(rua,avenida)*(1.0-agua*0.9);
+    if(uIlhaPequena>0.5){ // grade urbana so em Kuralis; avenida vira caminho da folha
+      rua*=mix(1.0,avenida,smoothstep(250.0,340.0,raioAncora));
+      col=mix(col,vcol*(0.94+0.12*dMacro),smoothstep(240.0,340.0,raioAncora)*0.92);
+    }
     float calcada=max(smoothstep(3.7,4.3,dRua.x)*(1.0-smoothstep(5.3,6.1,dRua.x)),
                       smoothstep(3.7,4.3,dRua.y)*(1.0-smoothstep(5.3,6.1,dRua.y)))
       *(1.0-foraAutoral);
@@ -3699,6 +3731,7 @@ function initGL(note) {
     // Canal da grade passa no eixo da avenida (x=0): sem limpar,
     // fresnel da agua viva pintava a terra batida de turquesa.
     aguaLocal*=(1.0-rua)*smoothstep(28.0,34.0,rPraca);
+    if(uIlhaPequena>0.5) aguaLocal=max(aguaLocal,1.0-smoothstep(-2.6,-1.6,vpos.y)); // mar+rio da folha
     float bordaTanque=smoothstep(5.0,5.5,rPraca)*(1.0-smoothstep(6.0,6.6,rPraca));
     col=mix(col,vec3(0.62,0.58,0.50),bordaTanque*0.92);
     float mTanque=(1.0-smoothstep(5.0,5.4,rPraca));
@@ -3816,6 +3849,7 @@ function initGL(note) {
     tom: gl.getUniformLocation(recProg, 'uTom'),
     detail: gl.getUniformLocation(recProg, 'detail'),
     terreno: gl.getUniformLocation(recProg, 'uTerreno'),
+    ilhaPequena: gl.getUniformLocation(recProg, 'uIlhaPequena'),
     ...locsSombra(recProg), ...locsTinta(recProg) };
   // MVP local (metros): mesma convencao do mat4 do mapa via
   // posicaoCameraLocal; near/far em metros, FOV herdado do mapa p/ o
@@ -4502,6 +4536,7 @@ function initGL(note) {
       const x=(gx+0.15+hashSB(gx,gz,1)*0.70)*passo;
       const z=(gz+0.15+hashSB(gx,gz,2)*0.70)*passo;
       if (Math.hypot(x-cx,z-cz) > rMax) continue;
+      if (modoIlhaPequena && !terraIlhaPequena(x, z)) continue; // capim nao nasce no mar/rio
       const foraAut=smoothstep(248,312,Math.max(Math.abs(x),Math.abs(z)));
       const dRuaX=Math.abs(modP(x+32,64)-32), dRuaZ=Math.abs(modP(z+32,64)-32);
       const ruaMeia=mix(4.8,2.4,foraAut)+(foraAut<0.5?2.5:1.2);
@@ -5358,9 +5393,10 @@ function initGL(note) {
         sampleTMap(w.wx, w.wz + dKm).alt + sampleTMap(w.wx, w.wz - dKm).alt) / 5;
       // Oceano vira plano do mar (alt negativa nao cava buraco no fundo)
       const alt = Math.max(altMedia, 0) - datumRecorteM;
-      const y = suavizarAltFundoKuralis(alt) * exageroFundoKuralis(r) - (a === 0 ? 3 : 0);
+      const y = modoIlhaPequena ? ILHA_PEQUENA.marYM
+        : suavizarAltFundoKuralis(alt) * exageroFundoKuralis(r) - (a === 0 ? 3 : 0);
       const c = corTerrenoBase(sm.alt, sm.moist, sm.river, w.wx, w.wz, sm.rota);
-      const cf = corFundoKuralis(c); pos.push(x, y, z); col.push(cf[0], cf[1], cf[2]); // azul-verde escuro, nunca branco
+      const cf = modoIlhaPequena ? [0.05, 0.22, 0.38] : corFundoKuralis(c); // oceano ate o horizonte pos.push(x, y, z); col.push(cf[0], cf[1], cf[2]); // azul-verde escuro, nunca branco
       if (a > 0 && i < SEG) {
         const b0 = (a - 1) * (SEG + 1) + i, b1 = a * (SEG + 1) + i;
         idx.push(b0, b1, b0 + 1, b0 + 1, b1, b1 + 1);
@@ -5423,6 +5459,7 @@ function initGL(note) {
     gl.bindTexture(gl.TEXTURE_2D, detailTex);
     gl.uniform1i(recU.detail, 1);
     gl.uniform1f(recU.terreno, QUAL[S.qualidade].terreno);
+    gl.uniform1f(recU.ilhaPequena, modoIlhaPequena ? 1 : 0);
     gl.uniform3fv(recU.camLocal, camPos);
     gl.uniform2f(recU.nevoaLocal, faixaLocal[0], faixaLocal[1]);
     gl.uniform2f(recU.centroLocal, S.recorte.centroLocal.x, S.recorte.centroLocal.z);
@@ -6312,6 +6349,12 @@ function initGL(note) {
     // da transicao devolvia o terreno do mapa inclinado/turquesa por
     // cima da rua (print 26/12, recorte 80%). P volta p/ 3a e libera.
     if (S.primeiraPessoa) S.distTarget = Math.min(S.distTarget, 14);
+    if (modoIlhaPequena) { // centro/dist presos na folha: continente nao volta no zoom
+      S.distTarget = Math.min(S.distTarget, 90);
+      S.centerX = clamp(S.centerX, ANCORA_RECORTE.wx - 0.85, ANCORA_RECORTE.wx + 0.85);
+      S.centerZ = clamp(S.centerZ, ANCORA_RECORTE.wz - 0.85, ANCORA_RECORTE.wz + 0.85);
+      if (S.avatar.ativo && S.avatar.modo === 'dirigivel') S.avatar.modo = 'pe';
+    }
     S.dist = clampDist(S.dist + (S.distTarget - S.dist) * Math.min(1, dt * 6));
     // Alvo segue o terreno: media de bordas + suavizacao temporal (o
     // bilinear de texel 1,95 km tremeria cru ao andar na rua); snap no
@@ -6855,7 +6898,11 @@ async function init() {
   if (typeof TalaroaMinimapa !== 'undefined') TalaroaMinimapa.mount({
     // Campo entravel: gate do RECORTE (10 km cheio, 34 km zero) em
     // cada cidade; so Kuralis construido, demais reservado.
-    cidades: [...PORTOS,
+    cidades: modoIlhaPequena
+      ? [{ nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz,
+          campo: { cheioKm: RECORTE.raioCheioKm, zeroKm: RECORTE.raioZeroKm,
+            construido: true } }]
+      : [...PORTOS,
       { nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz,
         campo: { cheioKm: RECORTE.raioCheioKm, zeroKm: RECORTE.raioZeroKm,
           construido: true } },
@@ -6863,7 +6910,12 @@ async function init() {
       .map(c => c.campo ? c : { ...c, campo: {
         cheioKm: RECORTE.raioCheioKm, zeroKm: RECORTE.raioZeroKm,
         construido: false } }),
-    amostrar: sampleTMap, cor: corTerrenoBase,
+    amostrar: modoIlhaPequena ? (wx, wz) => {
+        const l = mundoParaLocal(wx, wz);
+        const h = alturaIlhaPequenaM(l.x, l.z);
+        return { alt: h, moist: 0.7,
+          river: distRioIlha(l.x, l.z).min < 14 && h < 0.2 ? 0.9 : 0, rota: 0 };
+      } : sampleTMap, cor: corTerrenoBase,
     estado: () => {
       // A pe, quem anda e o centro (avatar.wx fica no pouso) e o rumo
       // do corpo e peRumo (pi = norte) — converte p/ convencao do
@@ -6876,8 +6928,9 @@ async function init() {
         rumo: aPe ? Math.PI - S.avatar.peRumo
           : S.avatar.ativo ? Math.PI - S.avatar.rumo
           : Math.atan2(-Math.sin(S.yaw), Math.cos(S.yaw)),
-        destino: S.mapaDestino ||
-          PORTOS[S.avatar.cargaKg > 0 ? S.avatar.destino : S.avatar.origem],
+        destino: S.mapaDestino || (modoIlhaPequena
+          ? { nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz }
+          : PORTOS[S.avatar.cargaKg > 0 ? S.avatar.destino : S.avatar.origem]),
         // Planta local so no recorte de verdade (t>0,5, mesmo limiar
         // que devolve o avatar ao dirigivel): posicao em metros
         // locais, celula central do 3x3 e gate radial do world.js.

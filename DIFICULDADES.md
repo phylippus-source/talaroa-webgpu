@@ -123,3 +123,15 @@ Antes de propor "aumentar/tirar névoa", "inflar pra ler" ou
 ponto do pêndulo estamos. Decisão revertida pelo autor não é erro
 dele nem nosso: é o equilíbrio sendo procurado com o olho na tela.
 Registrar aqui cada novo vai-e-vem com data e motivo.
+
+### Ilha encolhida temporariamente (26/12/2026)
+
+- Autor mandou encolher o jogo p/ menor que a Ilha de Paquetá/RJ
+  (~1,7 km²), só mar cercando, folha com rio central/vasos, única
+  cidade Kuralis — temporário, depois volta aos 500.000 km².
+- Registros do atlas e cânone intactos: `generateWorld`/heightmap/
+  `atlas/` não mudaram (hash `0x1b57ccde` idem). A folha mora no
+  recorte 1:1 de Kuralis; padrão atual = pequena.
+- Caminho de volta: `?ilha=grande` no mesmo link, sem rebuild.
+  Reverter definitivo = trocar o padrão em `modoIlhaDaUrl`
+  (world.js), rebuild, testes verdes, olho do autor no G52.

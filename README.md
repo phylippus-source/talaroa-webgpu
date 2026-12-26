@@ -23,6 +23,12 @@ autor: **_Talaroa-explorer_** *(slug do repositório/Pages mantido como
 `talaroa-webgpu` para preservar links existentes)*.
 
 - **Jogar:** https://phylippus-source.github.io/talaroa-webgpu/
+- **Ilha pequena temporária (26/12/2026):** o jogo abre encolhido numa
+  folha menor que Paquetá/RJ (~1,7 km²), rio central, mar em volta,
+  Kuralis única cidade. Atlas e cânone continuam 550.000 km².
+  `?entrada=kuralis` anda na rua; `?ilha=grande` volta ao país original
+  no mesmo link. Reverter definitivo: padrão em `modoIlhaDaUrl`
+  (source/src/world.js) + rebuild + testes.
 - **Atlas de Talaroa:** https://phylippus-source.github.io/talaroa-webgpu/atlas/
 - Branch viva: `turno-noite-20261222` · base deste pacote de auditoria:
   commit `be21503` (23/12/2026, 28 testes verdes) · diário técnico

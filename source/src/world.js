@@ -845,6 +845,18 @@ function fatorTransicaoRecorte(dist, distCentroAncoraKm) {
 // engrossa a névoa e esconde a troca de escala. distLocalM interpola em
 // log entre bairro e rua pelo tDist (zoom), não pelo gate (posição).
 function estadoTransicaoRecorte(dist, centerX, centerZ) {
+  if (typeof modoIlhaPequena !== 'undefined' && modoIlhaPequena) {
+    // Ilha pequena temporaria: recorte pleno sempre (mapa grandao nao
+    // desenha); dist vira zoom local ate ver a folha inteira (~2,4 km).
+    const cx0 = isFinite(centerX) ? centerX : ANCORA_RECORTE.wx;
+    const cz0 = isFinite(centerZ) ? centerZ : ANCORA_RECORTE.wz;
+    const centroLocal0 = mundoParaLocal(cx0, cz0);
+    return { t: 1, tDist: 1, gate: 1, veu: 0, pesoMapa: 0, pesoRecorte: 1,
+      ancora: ancoraRecorte(),
+      distCentroAncoraKm: Math.hypot(cx0 - ANCORA_RECORTE.wx, cz0 - ANCORA_RECORTE.wz),
+      centroLocal: centroLocal0, celulaCentro: celulaRecorte(centroLocal0.x, centroLocal0.z),
+      distLocalM: clamp(26 * Math.pow(Math.max(12, dist || 12) / 12, 2.2), 26, 2400) };
+  }
   const cx = isFinite(centerX) ? centerX : ANCORA_RECORTE.wx;
   const cz = isFinite(centerZ) ? centerZ : ANCORA_RECORTE.wz;
   const distCentroAncoraKm = Math.hypot(cx - ANCORA_RECORTE.wx, cz - ANCORA_RECORTE.wz);
@@ -1004,15 +1016,110 @@ function alturaMicroRecorte(x, z) {
 // amostrado no ponto correspondente + micro-relevo. Fonte única p/
 // vértice do chão, alvo/piso da câmera local e assentamento das
 // frentes 3-4 — ninguém inventa outra altura.
+
+// --- Ilha pequena temporaria (26/12/2026, ordem do autor) ---
+// O jogo encolhe p/ menor que a Ilha de Paqueta/RJ (~1,7 km2): folha
+// de ~1,24x0,86 km com rio central (vasos/tributarios), mar cercando
+// e Kuralis como unica cidade. TEMPORARIO e reversivel: o cânone e o
+// atlas continuam 550.000 km2 (generateWorld/heightmap/atlas intactos);
+// padrao atual = pequena, ?ilha=grande volta ao mapa original no mesmo
+// index.html, sem rebuild. Reverter definitivo = trocar o padrao em
+// modoIlhaDaUrl e rebuildar. Geometria mora no recorte 1:1 (3x3 de
+// 512 m ja comporta a folha): alturaChaoLocalM desvia p/ ca, casas/
+// arvores/camera assentam pela mesma fonte unica de sempre.
+// ILHA_PEQUENA_PURO_INICIO
+let modoIlhaPequena = false;
+const ILHA_PEQUENA = { aM: 620, bM: 430, marYM: -2.5, rioYM: -0.9,
+  cidades: ['Kuralis'] };
+// Parser puro da flag: padrao pequeno (pedido atual), grande so
+// explicito; lixo cai no padrao seguro.
+const modoIlhaDaUrl = search =>
+  !/(?:^|[?&])ilha=grande(?:&|$)/.test(String(search || ''));
+// Mascara da folha: superelipse apontada nas pontas do eixo longo
+// (x = nervura central da folha). >0 terra, 0 costa, <0 mar.
+function mascaraFolhaIlha(x, z) {
+  const q = Math.pow(Math.abs(x) / ILHA_PEQUENA.aM, 2.6)
+          + Math.pow(Math.abs(z) / ILHA_PEQUENA.bM, 2.6);
+  return 1 - Math.pow(q, 0.38);
+}
+// Rio central: meandro ao sul da praca (z~170 m, nao corta o centro
+// autoral), ligando os dois mares; avenida x=0 cruza em aterro/ponte.
+const eixoRioIlha = x => 170 + 45 * Math.sin(x / 210) + 20 * Math.sin(x / 73);
+function distSegmentoIlha(x, z, x0, z0, x1, z1) {
+  const dx = x1 - x0, dz = z1 - z0;
+  const t = clamp(((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz), 0, 1);
+  return Math.hypot(x - (x0 + dx * t), z - (z0 + dz * t));
+}
+// Distancia ao rio principal e aos vasos (tributarios diagonais).
+function distRioIlha(x, z) {
+  const principal = Math.abs(z - eixoRioIlha(x));
+  const vasos = Math.min(
+    distSegmentoIlha(x, z, -540, -300, -150, 120),
+    distSegmentoIlha(x, z, 540, -280, 170, 130),
+    distSegmentoIlha(x, z, -480, 330, -180, 190),
+    distSegmentoIlha(x, z, 500, 320, 200, 185));
+  return { principal, vasos, min: Math.min(principal, vasos) };
+}
+function alturaIlhaPequenaM(x, z) {
+  const m = mascaraFolhaIlha(x, z);
+  if (m <= 0) // fundo do mar descendo da costa
+    return mix(-2.8, -15, smoothstep(0, -0.45, m));
+  // Domo suave + morros fora do centro urbano; praca/plano ~0 m.
+  let h = 30 * Math.pow(m, 0.75)
+    + (fbm2(x * 0.004 + 3.1, z * 0.004 - 1.7, 3, 271828) - 0.5) * 14 * m
+    + alturaMicroRecorte(x, z) * 0.5;
+  const urbano = smoothstep(210, 340, Math.hypot(x, z));
+  h = mix(h * 0.06, h, urbano);
+  h = mix(-1.2, h, smoothstep(0, 0.10, m)); // praia na borda
+  // Calha do rio/vasos escavada ate abaixo do nivel do rio; aterro
+  // da avenida (x~0) preserva a travessia entrada->praca.
+  const d = distRioIlha(x, z);
+  const aterro = smoothstep(7, 15, Math.abs(x));
+  const calha = Math.max(
+    (1 - smoothstep(11, 27, d.principal)) * aterro,
+    (1 - smoothstep(5, 14, d.vasos)) * 0.9);
+  return mix(h, -2.3, clamp(calha, 0, 1) * smoothstep(-0.02, 0.05, m));
+}
+// Cor por vertice da folha (o fragmento refina rua/praca/agua).
+function corIlhaPequena(x, z, h) {
+  const d = distRioIlha(x, z);
+  if (h < ILHA_PEQUENA.marYM + 0.4) { // mar raso -> fundo
+    const k = clamp((-h - 2.5) / 12, 0, 1);
+    return [mix(0.16, 0.03, k), mix(0.42, 0.16, k), mix(0.52, 0.34, k)];
+  }
+  if (d.min < 13 && h < 0.2) return [0.08, 0.34, 0.38]; // rio/vasos
+  if (h < 0.6) return [0.80, 0.70, 0.46]; // areia da costa/margem
+  const mata = fbm2(x * 0.005 - 6.2, z * 0.005 + 4.4, 3, 141421);
+  const urbano = 1 - smoothstep(200, 330, Math.hypot(x, z));
+  const verde = [mix(0.16, 0.30, mata), mix(0.38, 0.50, mata), 0.16];
+  return [mix(verde[0], 0.34, urbano * 0.55),
+          mix(verde[1], 0.44, urbano * 0.55),
+          mix(verde[2], 0.20, urbano * 0.55)];
+}
+// Area de terra acima do mar (km2), integrada na grade de 10 m —
+// e o numero que prova "menor que Paqueta" na unidade que se anda.
+function areaIlhaPequenaKm2() {
+  let terra = 0;
+  for (let x = -ILHA_PEQUENA.aM; x <= ILHA_PEQUENA.aM; x += 10)
+    for (let z = -ILHA_PEQUENA.bM; z <= ILHA_PEQUENA.bM; z += 10)
+      if (alturaIlhaPequenaM(x, z) > ILHA_PEQUENA.marYM) terra++;
+  return terra * 100 / 1e6;
+}
+const terraIlhaPequena = (x, z) =>
+  alturaIlhaPequenaM(x, z) > 0.5 && distRioIlha(x, z).min > 18;
+// ILHA_PEQUENA_PURO_FIM
+
 function alturaChaoLocalM(x, z, altAncoraM) {
+  if (modoIlhaPequena) return alturaIlhaPequenaM(x, z);
   const w = localParaMundo(x, z);
   return alturaLocalM(w.wx, w.wz, altAncoraM) + alturaMicroRecorte(x, z);
 }
 // Névoa do recorte em METROS (a nevoa() do mapa é em km e carrega feixe/
 // foco da fatia: reusar com metros saturava). Faixa cresce com a
 // distância local: na rua fecha ~240 m, no bairro abre até ~1100 m.
-const faixaNevoaLocalM = distLocalM => [
-  clamp(distLocalM * 1.1, 35, 420), clamp(distLocalM * 8, 240, 1100)];
+const faixaNevoaLocalM = distLocalM => modoIlhaPequena
+  ? [clamp(distLocalM * 1.5, 70, 900), clamp(distLocalM * 9, 500, 4200)]
+  : [clamp(distLocalM * 1.1, 35, 420), clamp(distLocalM * 8, 240, 1100)];
 // Alfa do chão local no crossfade: nasce dentro do véu (t~0,5 é o pico
 // da névoa da troca) e está pleno antes de t=1 — sem pop nos extremos.
 const alfaRecorte = t => smoothstep(0.18, 0.72, clamp(isFinite(t) ? t : 0, 0, 1));
@@ -1272,7 +1379,8 @@ function layoutProceduralRecorte(cx, cz, nivel, amostra) {
   const hp = (x, z, sal) => hash2(Math.round(x * 4) + sal * 101,
     Math.round(z * 4) - sal * 57, 0x51f4 + sal * 7919);
   const dentro = (x, z, margem) => x > ox + margem && x < ox + 512 - margem
-    && z > oz + margem && z < oz + 512 - margem;
+    && z > oz + margem && z < oz + 512 - margem
+    && (!modoIlhaPequena || terraIlhaPequena(x, z)); // nada nasce no mar/rio
   // Casas esparsas: lotes de frente p/ as ruas/caminhos da grade de 64 m
   // (centro 17 m da linha, como na autoral), prioridade por hash com
   // bonus p/ avenida (x=0/z=0 continuam) e p/ lado voltado a vila.
