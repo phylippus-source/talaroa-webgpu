@@ -229,6 +229,17 @@ Em ordem aproximada de dor — repriorizar com números é parte da auditoria:
 
 ## Guardrails e harness (vale pra toda proposta, sem exceção)
 
+### Protocolo de trabalho com IA (6 hábitos SpaceX / Lauren Tan)
+
+Obrigatório para qualquer IA que abrir e editar este repositório (ref.: vídeo `https://youtu.be/c5YA5LLZibQ` — *Davi Xavier | IA na Prática*, baseado no método de Lauren Tan):
+
+1. **"Pronto" não significa provado.** Não declare tarefa concluída por resumo de texto. Traga evidência observável: saída de `npm --prefix source run build` e `npm --prefix source test`, logs sem erro de console/shader, FPS medido e capturas reais de tela (dia e noite quando mexer em visual/shader).
+2. **Separe quem cria de quem revisa.** Toda mudança não trivial passa por uma revisão independente e adversarial (outra conversa, outro modelo ou subagente só-leitura focado em caçar bugs, `NaN`, riscos Adreno/WebGL2, regressões visuais e furos de teste) antes do aceite/push.
+3. **Defina restrições rígidas — o que não pode mudar.** Antes de gerar código, liste o que permanece intacto: `source/src/heightmap_data.js`, `source/src/editor.js`, `atlas/`, o fallback procedural em `source/src/world.js` (`hash=0x1b57ccde`), os 3 níveis `QUAL` (`Baixo`/`Médio`/`Alto`), 0 asset externo e custo contido no Moto G52.
+4. **Transforme todo erro em teste fixo.** Regra de texto sozinha sofre *drift*. Cada bug real encontrado (ex.: `smoothstep` GLSL invertido, rio morto acima de 18 m, cisalhamento temporal `* ehRio`, corte ternário rio–mar, `espumaL` brilhando à noite, `vertexAttribDivisor(3, 0)` esquecido) deve virar checagem automatizada em `source/test_*.mjs` — nunca só um aviso no prompt.
+5. **Mire alto e rejeite remendo tímido.** Em vez de empurrar 10% sobre uma base quebrada, diagnostique a causa-raiz no código/dados reais (ex.: decodificar o PNG real `TALAROA_HM_B64` em vez de supor valores) e resolva a arquitetura de uma vez dentro dos guardrails.
+6. **Decisão final humana em portas de mão única.** Arquitetura, cânone (posições finas, nomes, eras), aceite visual/FPS no Moto G52, deleções, gastos e publicação definitiva são sempre decididos pelo autor (Phylippus).
+
 ### Os três níveis de qualidade — sempre os três
 
 Toda solução visual declara **orçamento e comportamento nos três
