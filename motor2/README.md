@@ -5,12 +5,16 @@ Alvo PC RTX 3060 Ti (Moto G52 fora), assets gratuitos CC0, fatia Kuralis
 na folha pequena em favo hexagonal, rio central, mar cercando, única
 cidade. Dirigível removido não volta.
 
-Motor atual preservado na raiz até este vencer no print do autor.
-País/atlas/cânone/escala 550.000 km² preservados; legado em `../?ilha=grande`.
+Motor aprovado pelo autor em 26/12/2026 ("muito melhor visualmente") e padrão:
+raiz sem parâmetro (ou só `?v=`) redireciona pra cá. País/atlas/cânone/escala
+550.000 km² preservados; legado em `../?ilha=grande` e `../?legado=1`.
 
-Comparar frame herói rua de Kuralis 14h:
-- novo: `motor2/` (esta pasta)
-- atual: `../?entrada=kuralis&hora=14`
+Comandos: arrastar olha/orbita, WASD/setas, Shift rápido, roda zoom,
+1–8 vistas da folha, 0 folha inteira, P primeira/terceira pessoa,
+O órbita, Q/E zoom da órbita, N noite/dia, Shift+N +1h, H HUD,
+`?hora=` na URL. Minimapa com folha/rio/favo/praça/jogador.
+Posições sem sobreposição: casas/vegetação só em zona livre registrada
+(fora de rio, rota Y, praça, casa vizinha e mar); ponte na rota Y.
 
 Assets CC0 carregados em runtime (licença CC0, sem Megascans/Fab):
 - Poly Haven HDRI `kloofendal_48d_partly_cloudy_puresky` 2k

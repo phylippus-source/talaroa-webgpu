@@ -7,6 +7,12 @@
     <meta http-equiv="expires" content="0">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Talaroa-explorer</title>
+<script>
+// Motor three.js aprovado 26/12/2026 vira padrao: raiz sem parametro
+// (ou so ?v=) vai pra motor2/; qualquer parametro legado fica aqui.
+(function(){var q=location.search;if(!q||/^\?v=[^&]*$/.test(q))location.replace('motor2/'+q);})();
+</script>
+
     <style>
     body, html { margin:0; padding:0; overflow:hidden; overscroll-behavior:none; }
     :root { --mar:rgba(9,32,44,.82); --latao:#d9b36a; --latao2:#8a6a32; --pergaminho:#f3e6c4; }

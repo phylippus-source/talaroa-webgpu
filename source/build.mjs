@@ -40,7 +40,8 @@ const build = () => {
   // acima resolve; esta checagem impede regressao silenciosa.
   const finalHtml = fs.readFileSync('../index.html', 'utf-8');
   if (finalHtml.includes('/*SCRIPT*/')) throw new Error('build: /*SCRIPT*/ vazou pro index.html');
-  const scriptFinal = finalHtml.match(/<script>([\s\S]*)<\/script>/);
+  const scripts = [...finalHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const scriptFinal = scripts[scripts.length - 1];
   if (!scriptFinal) throw new Error('build: <script> nao encontrado no index.html');
   new Function(scriptFinal[1]); // parse: sintaxe quebrada nao publica
   const content = fs.readFileSync('../index.html');
