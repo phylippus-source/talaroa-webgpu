@@ -125,6 +125,19 @@ t('zoom: niveis com teto/piso e vista grampeada na extensao', () => {
   assert(M.POI_CIDADE.Mandlav.includes('porto'));
 });
 
+t('fronteiras: solida construida x tracejada reservada, marcos e rotulo', () => {
+  const k = M.fronteiraCidade({ nome: 'Kuralis',
+    campo: { cheioKm: 10, zeroKm: 34, construido: true } });
+  assert.equal(k.traco, 'solido');
+  assert.equal(k.cheioKm, 10); assert.equal(k.zeroKm, 34);
+  assert.equal(k.marcos, 12);
+  assert(k.rotulo.includes('fronteira Kuralis') &&
+    k.rotulo.includes('construída'), k.rotulo);
+  const v = M.fronteiraCidade({ nome: 'Vantapo' });
+  assert.equal(v.traco, 'tracejado', 'reservada nao finge construida');
+  assert(v.rotulo.includes('reservada'), v.rotulo);
+});
+
 console.log(`\n${pass} testes de minimapa verdes, ${fail} falhas`);
 process.exit(fail ? 1 : 0);
 

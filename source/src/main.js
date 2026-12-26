@@ -5780,6 +5780,61 @@ function initGL(note) {
       caixa(p.wx - 6.0, gy + 3.1, p.wz + 5.0, 1.9,1.2,1.9, MADEIRA_AV);
     }
   });
+  // FRONTEIRAS das cidades na vista geral 3D (26/12/2026, "ative
+  // fronteiras"): faixa sobre o terreno nos dois raios do campo
+  // entravel — anel interno 10 km (1:1 cheio) e externo 34 km
+  // (limite andavel/gate), com marcos radiais cruzando o externo.
+  // Kuralis construida: faixa SOLIDA dourada; demais reservadas:
+  // faixa TRACEJADA creme (segmento sim, segmento nao). Mesma
+  // leitura do minimapa/mapa grande. Coordenadas de mundo assadas
+  // (initGL depois do generateWorld/ajustarPortosTerra), 1 draw,
+  // ~2,4k tri no total; some no recorte pleno (a pe nao e mapa).
+  const malhaFronteiras = malhaAvatar(face => {
+    const cidades = [...PORTOS.map(p => ({ ...p, construido: false })),
+      { nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz,
+        construido: true },
+      { nome: 'Centralis', wx: REF_SITES[2].wx, wz: REF_SITES[2].wz,
+        construido: false }];
+    const DOURADO = [1.0, 0.82, 0.42], CREME = [0.95, 0.90, 0.77];
+    const SEG = 96; // segmentos por anel (3,75 graus: curva lisa)
+    const ponto = (c, raio, k) => {
+      const a = k / SEG * Math.PI * 2;
+      const wx = c.wx + Math.cos(a) * raio, wz = c.wz + Math.sin(a) * raio;
+      return [wx, groundHeight(wx, wz) + 0.35, wz]; // 350 m sobre o chao
+    };
+    const faixa = (c, raio, largura, cor) => {
+      for (let k = 0; k < SEG; k++) {
+        if (!c.construido && k % 3 === 2) continue; // tracejado
+        face([ponto(c, raio - largura / 2, k),
+              ponto(c, raio - largura / 2, k + 1),
+              ponto(c, raio + largura / 2, k + 1),
+              ponto(c, raio + largura / 2, k)], cor, 8);
+      }
+    };
+    for (const c of cidades) {
+      const cor = c.construido ? DOURADO : CREME;
+      faixa(c, RECORTE.raioZeroKm, 1.7, cor);  // fronteira externa
+      faixa(c, RECORTE.raioCheioKm, 1.1, cor); // fronteira do 1:1 cheio
+      for (let k = 0; k < 12; k++) { // marcos radiais de 30 em 30 graus
+        const a = k / 12 * Math.PI * 2;
+        const dir = [Math.cos(a), Math.sin(a)], perp = [-dir[1], dir[0]];
+        const canto = (r, lado) => {
+          const wx = c.wx + dir[0] * r + perp[0] * lado;
+          const wz = c.wz + dir[1] * r + perp[1] * lado;
+          return [wx, groundHeight(wx, wz) + 0.4, wz];
+        };
+        face([canto(RECORTE.raioZeroKm - 2.4, -0.45),
+              canto(RECORTE.raioZeroKm - 2.4, 0.45),
+              canto(RECORTE.raioZeroKm + 2.4, 0.45),
+              canto(RECORTE.raioZeroKm + 2.4, -0.45)], cor, 8);
+      }
+    }
+  });
+  function desenharFronteiras(mvp, gGrade, tinta) {
+    if (S.recorte && S.recorte.t > 0.85) return; // recorte pleno: a pe
+    desenharAvatar(malhaFronteiras, mvp, [0, 0, 0], Math.PI / 2, 1, 0, 0, 0,
+      gGrade, tinta);
+  }
   const malhaPersonagem = malhaAvatar((face, caixa) => {
     // Personagem 1:1 (~1,75 m), frente +x, carga empilhada nas costas
     // (-x) como parte 1: some sem carga. Geometria simples Besiege.
@@ -6622,6 +6677,7 @@ function initGL(note) {
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4); gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     desenharPortos(m, gGrade, tinta); // plataformas de pouso em terra
+    desenharFronteiras(m, gGrade, tinta); // fronteiras das cidades (vista geral)
     desenharDirigivel(m, gGrade, tinta, tempoSeg, planos); // avatar: simbolo no mapa
     // Ceu por ultimo entre os opacos: z=1 + LEQUAL + sem escrever depth
     // = fragmento so onde nada cobriu (antes era tela cheia sob tudo).

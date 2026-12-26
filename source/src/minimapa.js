@@ -277,6 +277,19 @@ const TalaroaMinimapa = (function () {
     cheioKm: (cidade.campo && cidade.campo.cheioKm) || 10,
     zeroKm: (cidade.campo && cidade.campo.zeroKm) || 34,
     construido: !!(cidade.campo && cidade.campo.construido) });
+  // Fronteira da cidade (26/12/2026, "ative fronteiras"): o limite
+  // andavel vira fronteira demarcada — anel duplo com halo escuro,
+  // marcos radiais de 30 em 30 graus e rotulo. Construida (Kuralis)
+  // traco SOLIDO dourado; reservada traco TRACEJADO creme (campo
+  // guardado pela regra, cidade ainda nao construida ali). Mesma
+  // leitura no minimapa, no mapa grande e nos aneis 3D do main.js.
+  const fronteiraCidade = cidade => {
+    const campo = campoEntravel(cidade);
+    return { ...campo, marcos: 12,
+      traco: campo.construido ? 'solido' : 'tracejado',
+      rotulo: 'fronteira ' + cidade.nome +
+        (campo.construido ? ' · construída' : ' · reservada') };
+  };
   // Rotulo de cada cidade: lado do texto p/ nao cobrir a vizinha.
   const ROTULO = { Mandlav: [1, 0], Suralis: [-1, 1], Vantapo: [-1, 0],
     Vespera: [1, 0], Kuralis: [1, 1], Centralis: [1, 0] };
@@ -318,34 +331,58 @@ const TalaroaMinimapa = (function () {
     ctx.drawImage(base, (vx.centro - vx.meio + EXT) * bp,
       (vz.centro - vz.meio + EXT) * bp, 2 * vx.meio * bp, 2 * vz.meio * bp,
       0, 0, W, W);
-    // Campo entravel completo de cada cidade: anel externo tracejado
-    // = fim do gate (34 km), disco dourado = 1:1 cheio (10 km).
-    // Construido (Kuralis) borda cheia; reservado borda tracejada.
+    // FRONTEIRAS ativas (26/12/2026): limite andavel de cada cidade
+    // bem demarcado — disco do campo + anel duplo (halo escuro sob
+    // traco claro, le sobre mar/terra/serra) nos dois raios, marcos
+    // radiais cruzando o anel externo e rotulo no mapa grande.
+    // Solido dourado = construida (Kuralis); tracejado creme =
+    // reservada. Anel interno = 1:1 cheio 10 km; externo = fim do
+    // gate/andavel 34 km.
+    const anelFronteira = (cx, cy, raioPx, fr, largura) => {
+      const tracejado = fr.traco === 'tracejado';
+      for (const [cor, extra] of [['rgba(20,12,4,.9)', 2.2], [null, 0]]) {
+        ctx.beginPath(); ctx.arc(cx, cy, Math.max(2, raioPx), 0, 7);
+        if (tracejado) ctx.setLineDash(
+          [Math.max(4, W * 0.011), Math.max(3, W * 0.008)]);
+        ctx.strokeStyle = cor || (fr.construido ? '#ffd27f' : '#f3e6c4');
+        ctx.lineWidth = largura + extra;
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+    };
     for (const c of o.cidades) {
-      const campo = campoEntravel(c);
+      const fr = fronteiraCidade(c);
       const [cx, cy] = px(c.wx, c.wz);
-      ctx.beginPath(); ctx.arc(cx, cy, campo.zeroKm * u, 0, 7);
-      ctx.fillStyle = campo.construido
-        ? 'rgba(255,210,127,.14)' : 'rgba(255,255,255,.07)';
+      ctx.beginPath(); ctx.arc(cx, cy, fr.zeroKm * u, 0, 7);
+      ctx.fillStyle = fr.construido
+        ? 'rgba(255,210,127,.15)' : 'rgba(255,255,255,.08)';
       ctx.fill();
-      ctx.setLineDash([Math.max(3, W * 0.008), Math.max(2, W * 0.006)]);
-      ctx.strokeStyle = campo.construido
-        ? 'rgba(255,210,127,.85)' : 'rgba(243,230,196,.65)';
+      ctx.beginPath(); ctx.arc(cx, cy, Math.max(2, fr.cheioKm * u), 0, 7);
+      ctx.fillStyle = fr.construido
+        ? 'rgba(255,210,127,.40)' : 'rgba(255,255,255,.18)';
+      ctx.fill();
+      anelFronteira(cx, cy, fr.zeroKm * u, fr, Math.max(2.5, W * 0.006));
+      anelFronteira(cx, cy, fr.cheioKm * u, fr, Math.max(2.5, W * 0.006));
+      // Marcos da fronteira: tracos radiais cruzando o anel externo.
+      ctx.strokeStyle = fr.construido ? '#ffd27f' : '#f3e6c4';
       ctx.lineWidth = Math.max(2, W * 0.005);
-      ctx.stroke(); ctx.setLineDash([]);
-      ctx.beginPath(); ctx.arc(cx, cy, Math.max(2, campo.cheioKm * u), 0, 7);
-      ctx.fillStyle = campo.construido
-        ? 'rgba(255,210,127,.38)' : 'rgba(255,255,255,.16)';
-      ctx.fill();
-      if (!campo.construido)
-        ctx.setLineDash([Math.max(2, W * 0.005), Math.max(2, W * 0.005)]);
-      ctx.strokeStyle = campo.construido ? '#ffd27f' : 'rgba(243,230,196,.9)';
-      ctx.lineWidth = Math.max(2.5, W * 0.006);
-      ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath();
+      for (let k = 0; k < fr.marcos; k++) {
+        const a = k / fr.marcos * Math.PI * 2;
+        const r0 = (fr.zeroKm - 2.2) * u, r1 = (fr.zeroKm + 2.2) * u;
+        ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+        ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      }
+      ctx.stroke();
+      if (ehGrande) // rotulo sobre o anel externo, lado norte da cidade
+        rotulo(ctx, fr.rotulo, cx, cy - fr.zeroKm * u - W * 0.02,
+          W, true, 'center');
     }
-    if (ehGrande) // legenda do campo entravel, canto inferior direito
-      rotulo(ctx, 'campo entrável 1:1 · cheio 10 km · gate até 34 km',
+    if (ehGrande) { // legenda das fronteiras, canto inferior direito
+      rotulo(ctx, 'fronteira sólida dourada = cidade construída (Kuralis)',
+        W * 0.96, W * 0.918, W, true, 'right');
+      rotulo(ctx, 'tracejada creme = reservada · anel 10 km cheio · 34 km limite andável',
         W * 0.96, W * 0.955, W, true, 'right');
+    }
     const [jx, jy] = px(est.wx, est.wz);
     const destino = est.destino || null;
     if (destino) { // linha + km ate o destino (carga ou cidade tocada)
@@ -581,8 +618,27 @@ const TalaroaMinimapa = (function () {
       ctx.lineTo(cx2, cy2 + sy * canto);
     }
     ctx.stroke();
+    // Fronteira dupla + marcos nos lados (mesma leitura da ilha):
+    // linha interna fina e tracos cruzando a moldura de 128 em 128 m.
+    ctx.strokeStyle = 'rgba(20,12,4,.85)';
+    ctx.lineWidth = Math.max(1.5, W * 0.004);
+    const recuo = Math.max(4, W * 0.012);
+    ctx.strokeRect(bx0 + recuo, by0 + recuo,
+      bx1 - bx0 - 2 * recuo, by1 - by0 - 2 * recuo);
+    ctx.strokeStyle = '#ffd27f';
+    ctx.lineWidth = Math.max(2, W * 0.005);
+    ctx.beginPath();
+    for (let v = Math.ceil(limite.x0 / 128) * 128; v <= limite.x1; v += 128) {
+      const [mx] = px(v, 0), t = Math.max(5, W * 0.016);
+      ctx.moveTo(mx, by0 - t); ctx.lineTo(mx, by0 + t);
+      ctx.moveTo(mx, by1 - t); ctx.lineTo(mx, by1 + t);
+      const [, my] = px(0, v);
+      ctx.moveTo(bx0 - t, my); ctx.lineTo(bx0 + t, my);
+      ctx.moveTo(bx1 - t, my); ctx.lineTo(bx1 + t, my);
+    }
+    ctx.stroke();
     if (rotulos)
-      rotulo(ctx, 'limite do 1:1 carregado · 3×3 · 1.536 m',
+      rotulo(ctx, 'FRONTEIRA do 1:1 carregado · 3×3 · 1.536 m',
         W / 2, Math.max(W * 0.028, by0 - W * 0.022), W, ehGrande, 'center');
     // Jogador: halo + seta com rumo.
     const [jx, jy] = px(loc.x, loc.z);
@@ -667,8 +723,8 @@ const TalaroaMinimapa = (function () {
     botaoModo.textContent = modoGrande === 'local'
       ? 'Ver ilha · destino' : 'Ver Kuralis 1:1';
     if (dicaEl) dicaEl.textContent = temLocal && modoGrande === 'local'
-      ? 'Moldura dourada = área 1:1 carregada (3×3 · 1.536 m), ela acompanha você · 1:1 cheio até 10 km da praça'
-      : 'Toque numa cidade: vira destino e a bússola aponta · toque de novo limpa';
+      ? 'FRONTEIRA dourada = área 1:1 carregada (3×3 · 1.536 m), ela acompanha você · 1:1 cheio até 10 km da praça'
+      : 'Fronteiras: sólida dourada = construída · tracejada = reservada · toque numa cidade p/ destino';
   }
 
   function abrir(v) {
@@ -843,5 +899,6 @@ const TalaroaMinimapa = (function () {
     _puro: { EXT, mundoParaFracao, fracaoParaMundo, cidadePerto,
       sombraRelevo, corPixel, corAltitudeMapa, areaCruzada, posicaoMini,
       LOCAL, limiteLocal, localParaFracao, distanciaBordaLocal,
-      leituraLocal, modoMapa, campoEntravel, proximoZoom, vistaZoom, POI_CIDADE } };
+      leituraLocal, modoMapa, campoEntravel, fronteiraCidade,
+      proximoZoom, vistaZoom, POI_CIDADE } };
 })();
