@@ -2625,14 +2625,14 @@ function initGL(note) {
   const Q = QUAL[S.qualidade];
   const G = Q.G, verts = [], cols = [], mats = [], rios = [], idx = [];
   const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
-    return [tMapData[i], tMapData[i + 1], tMapData[i + 2]]; };
+    return [tMapData[i], tMapData[i + 1], tMapData[i + 2], tMapData[i + 3]]; };
   for (let z = 0; z <= G; z++) for (let x = 0; x <= G; x++) {
     const wx = (x / G - 0.5) * 1000, wz = (z / G - 0.5) * 1000;
-    const [alt, moist, river] = at(x, z);
+    const [alt, moist, river, rota] = at(x, z);
     verts.push(wx, Math.max(alt, -40) * ALT_TO_Y, wz);
     // Cor base unica (biomas/talhoes/mata assada em world.js); aqui so o
     // shade assado por vertice diferencia o mesh global do patch.
-    let c = corTerrenoBase(alt, moist, river, wx, wz), altCor = null;
+    let c = corTerrenoBase(alt, moist, river, wx, wz, rota), altCor = null;
     // Neve/rocha de altitude: mistura suave (world.js), sem corte binário.
     if (alt > 0) { altCor = corAltitude(c, alt, wx, wz); c = altCor.slice(0, 3); }
     const hx = at(Math.min(G, x + 1), z)[0] - at(Math.max(0, x - 1), z)[0];
@@ -2709,7 +2709,7 @@ function initGL(note) {
       patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.01 + 0.05 * borda; patchVerts[n + 2] = wz;
       // MESMA cor base do mesh global (s2.alt, sem micro-relevo): sem
       // shade assado, mas bioma/rio/agua/mata/talhao identicos.
-      let c = corTerrenoBase(s2.alt, s2.moist, s2.river, wx, wz), altCor = null;
+      let c = corTerrenoBase(s2.alt, s2.moist, s2.river, wx, wz, s2.rota), altCor = null;
       // Mesma mistura suave do mesh global (s2.alt, sem o micro-relevo):
       // sem ela o patch redesenhava o corte binário por cima do Kura.
       if (s2.alt > 0) { altCor = corAltitude(c, s2.alt, wx, wz); c = altCor.slice(0, 3); }
@@ -3364,7 +3364,7 @@ function initGL(note) {
     const wc = localParaMundo(cel.origemX + RECORTE.celulaM / 2,
       cel.origemZ + RECORTE.celulaM / 2);
     const sc = sampleTMap(wc.wx, wc.wz);
-    const c = corTerrenoBase(sc.alt, sc.moist, sc.river, wc.wx, wc.wz);
+    const c = corTerrenoBase(sc.alt, sc.moist, sc.river, wc.wx, wc.wz, sc.rota);
     let n = 0;
     for (let iz = 0; iz < lado; iz++) for (let ix = 0; ix < lado; ix++) {
       const x = cel.origemX + ix * passo, z = cel.origemZ + iz * passo;

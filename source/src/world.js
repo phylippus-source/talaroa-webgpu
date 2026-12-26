@@ -1,8 +1,7 @@
 const GEO = { seed: 4700 };
 const INV_SQRT2 = 0.70710678;
-// tMapData: 512x512 texels x [alt (m), umidade, rio, livre]. O canal 3 era
-// o antigo "heat" (ninguém lia): removido o cálculo, o slot fica zerado e
-// livre para uso futuro sem mudar o stride que main/testes assumem.
+// tMapData: 512x512 texels x [alt (m), umidade, rio, rota]. Canal 3:
+// mascara das rotas jogaveis D4-9 (0 fora, 1 no eixo). Stride fixo.
 let tMapData = new Float32Array(512 * 512 * 4);
 let _hmImg = null;
 
@@ -68,6 +67,26 @@ function suavizarBilateral(altMap, TMAP) {
 // Terracos: bandas de 50 m com piso plano e talude curto onde a
 // encosta e media (60-1100 m); serra alta e planicie ficam fora.
 // Oceano (alt<=1) nunca e levantado: plato nao cria terra nova.
+// Centro cru das cidades costeiras cai no mar no HM real (portos ja
+// deslizam ate 70 km p/ terra em ajustarPortosTerra): plato e rota
+// usam o mesmo deslize, senao terraplenam oceano. Sem terra no raio
+// (Vantapo, 138 km da costa no HM), mantem o centro canonico.
+function centroTerra(altMap, TMAP, cx, cz, altMax) {
+    const km = 1000 / TMAP;
+    const altEm = (wx, wz) => {
+        const x = clamp(Math.round((wx / 1000 + 0.5) * TMAP - 0.5), 0, TMAP - 1);
+        const z = clamp(Math.round((wz / 1000 + 0.5) * TMAP - 0.5), 0, TMAP - 1);
+        return altMap[z * TMAP + x];
+    };
+    if (altEm(cx, cz) > 1) return [cx, cz];
+    for (let r = 2; r <= 70; r += 2) for (let k = 0; k < 24; k++) {
+        const t = k / 24 * Math.PI * 2;
+        const x = cx + Math.cos(t) * r, z = cz + Math.sin(t) * r;
+        const a = altEm(x, z);
+        if (a >= 10 && a <= altMax) return [x, z];
+    }
+    return [cx, cz];
+}
 function terraplenar(altMap, TMAP) {
     const centros = [
         [REF_SITES[3].wx + 8, REF_SITES[3].wz + 4],   // Mandlav
@@ -76,7 +95,7 @@ function terraplenar(altMap, TMAP) {
         [-304, -112],                                 // Vespera
         [REF_SITES[4].wx + 10, REF_SITES[4].wz + 14], // Kuralis
         [REF_SITES[2].wx, REF_SITES[2].wz]            // Centralis
-    ];
+    ].map(([cx, cz], i) => centroTerra(altMap, TMAP, cx, cz, i === 5 ? 2600 : 600));
     const kmTexel = 1000 / TMAP;
     const wxDe = x => ((x + 0.5) / TMAP - 0.5) * 1000;
     const wzDe = z => ((z + 0.5) / TMAP - 0.5) * 1000;
@@ -121,6 +140,147 @@ function terraplenar(altMap, TMAP) {
         altMap[i] = Math.max(3, alt);
     }
     return altMap;
+}
+
+// D4-9 (Claude): rotas jogaveis entre as 6 cidades, so no caminho da
+// imagem real. Dijkstra na grade 512 com custo de declive (agua e
+// serra alta quase proibidas, rio paga pedagio de ponte), depois o
+// perfil do caminho e cortado p/ rampa maxima de 80 m/km (decisao
+// do autor: rota jogavel, nao so desenho) e o corredor e escavado
+// no altMap/tMapData com mascara no canal 3. Fallback procedural
+// nao traca rota: hash 0x1b57ccde intacto.
+const ROTAS_CIDADES = () => [
+    [REF_SITES[3].wx + 8, REF_SITES[3].wz + 4],   // 0 Mandlav
+    [REF_SITES[5].wx + 57, REF_SITES[5].wz - 14], // 1 Suralis
+    [298, -436],                                  // 2 Vantapo
+    [-304, -112],                                 // 3 Vespera
+    [REF_SITES[4].wx + 10, REF_SITES[4].wz + 14], // 4 Kuralis
+    [REF_SITES[2].wx, REF_SITES[2].wz]            // 5 Centralis
+];
+const ROTAS_ARESTAS = [[0, 4], [4, 5], [5, 1], [5, 3], [5, 2], [1, 2]];
+function dijkstraRota(altMap, TMAP, de, para) {
+    const N = TMAP * TMAP, km = 1000 / TMAP;
+    const dist = new Float64Array(N).fill(Infinity);
+    const prev = new Int32Array(N).fill(-1);
+    const heap = [], heapD = [];
+    const push = (i, d) => { heap.push(i); heapD.push(d);
+        let c = heap.length - 1;
+        while (c > 0) { const pai = (c - 1) >> 1;
+            if (heapD[pai] <= heapD[c]) break;
+            [heap[pai], heap[c]] = [heap[c], heap[pai]];
+            [heapD[pai], heapD[c]] = [heapD[c], heapD[pai]]; c = pai; } };
+    const pop = () => { const topo = heap[0], ult = heap.pop(), ultD = heapD.pop();
+        if (heap.length) { heap[0] = ult; heapD[0] = ultD; let c = 0;
+            for (;;) { let m = c; const e = 2 * c + 1, d = e + 1;
+                if (e < heap.length && heapD[e] < heapD[m]) m = e;
+                if (d < heap.length && heapD[d] < heapD[m]) m = d;
+                if (m === c) break;
+                [heap[m], heap[c]] = [heap[c], heap[m]];
+                [heapD[m], heapD[c]] = [heapD[c], heapD[m]]; c = m; } }
+        return topo; };
+    dist[de] = 0; push(de, 0);
+    while (heap.length) {
+        const cur = pop();
+        if (cur === para) break;
+        const cx = cur % TMAP, cz = (cur - cx) / TMAP, a0 = altMap[cur];
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dz) continue;
+            const nx = cx + dx, nz = cz + dz;
+            if (nx < 0 || nx >= TMAP || nz < 0 || nz >= TMAP) continue;
+            const ni = nz * TMAP + nx, a1 = altMap[ni];
+            const passoKm = km * Math.hypot(dx, dz);
+            const decl = Math.abs(a1 - a0) / passoKm; // m/km
+            let custo = passoKm * (1 + 4 * (decl / 80) ** 2);
+            if (a1 <= 1) custo += passoKm * 400;             // agua: so se nao houver terra
+            if (a1 > 1800) custo += passoKm * (a1 - 1800) / 25; // serra alta
+            if (tMapData[ni * 4 + 2] > 0.35) custo += passoKm * 6; // ponte no rio
+            const nd = dist[cur] + custo;
+            if (nd < dist[ni]) { dist[ni] = nd; prev[ni] = cur; push(ni, nd); }
+        }
+    }
+    if (!isFinite(dist[para])) return null;
+    const caminho = [];
+    for (let i = para; i !== -1; i = prev[i]) caminho.push(i);
+    return caminho.reverse();
+}
+// Perfil cortado: suaviza e impoe |dAlt| <= 80 m/km passo a passo.
+function perfilRota(alts, passosKm) {
+    const n = alts.length, suave = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+        let soma = 0, q = 0;
+        for (let k = -4; k <= 4; k++) {
+            const j = Math.min(n - 1, Math.max(0, i + k));
+            soma += alts[j]; q++;
+        }
+        suave[i] = soma / q;
+    }
+    for (let rep = 0; rep < 3; rep++) {
+        for (let i = 1; i < n; i++) {
+            const teto = 80 * passosKm[i];
+            suave[i] = clamp(suave[i], suave[i - 1] - teto, suave[i - 1] + teto);
+        }
+        for (let i = n - 2; i >= 0; i--) {
+            const teto = 80 * passosKm[i + 1];
+            suave[i] = clamp(suave[i], suave[i + 1] - teto, suave[i + 1] + teto);
+        }
+    }
+    return suave;
+}
+function tracarRotas(altMap, TMAP) {
+    const cidades = ROTAS_CIDADES().map(([cx, cz], i) =>
+        centroTerra(altMap, TMAP, cx, cz, i === 5 ? 2600 : 600)), km = 1000 / TMAP;
+    const celula = ([wx, wz]) => {
+        const x = clamp(Math.round((wx / 1000 + 0.5) * TMAP - 0.5), 0, TMAP - 1);
+        const z = clamp(Math.round((wz / 1000 + 0.5) * TMAP - 0.5), 0, TMAP - 1);
+        return z * TMAP + x;
+    };
+    let tracadas = 0;
+    for (const [ia, ib] of ROTAS_ARESTAS) {
+        const caminho = dijkstraRota(altMap, TMAP, celula(cidades[ia]), celula(cidades[ib]));
+        if (!caminho || caminho.length < 2) continue;
+        tracadas++;
+        const passos = caminho.map((c, i) => {
+            if (!i) return km;
+            const p = caminho[i - 1];
+            return km * Math.hypot((c % TMAP) - (p % TMAP),
+                Math.floor(c / TMAP) - Math.floor(p / TMAP));
+        });
+        const perfil = perfilRota(caminho.map(c => Math.max(altMap[c], 4)), passos);
+        caminho.forEach((c, i) => {
+            const cx = c % TMAP, cz = Math.floor(c / TMAP);
+            for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+                const nx = cx + dx, nz = cz + dz;
+                if (nx < 0 || nx >= TMAP || nz < 0 || nz >= TMAP) continue;
+                const ni = nz * TMAP + nx, d = Math.hypot(dx, dz);
+                if (d > 2.2 || altMap[ni] <= 1) continue; // nao escava oceano
+                // Ponte: texel de rio nao e escavado nem levantado
+                // (levantar margem criava pico com rio, test_river).
+                if (tMapData[ni * 4 + 2] <= 0.18) {
+                    const peso = d <= 1.01 ? 1 : 0.50;
+                    const nova = altMap[ni] + (perfil[i] - altMap[ni]) * peso;
+                    altMap[ni] = Math.max(3, nova);
+                    tMapData[ni * 4] = altMap[ni];
+                }
+                tMapData[ni * 4 + 3] = Math.max(tMapData[ni * 4 + 3],
+                    d <= 1.01 ? 1 : 0.5);
+            }
+        });
+    }
+    // Cruzamentos de rotas com perfis diferentes deixam degrau no
+    // eixo: relaxa texels do eixo contra vizinhos do eixo.
+    for (let rep = 0; rep < 6; rep++) {
+        const antes = new Float32Array(altMap);
+        for (let z = 1; z < TMAP - 1; z++) for (let x = 1; x < TMAP - 1; x++) {
+            const i = z * TMAP + x;
+            if (tMapData[i * 4 + 3] < 1 || tMapData[i * 4 + 2] > 0.18) continue;
+            let soma = antes[i], q = 1;
+            for (const j of [i - 1, i + 1, i - TMAP, i + TMAP])
+                if (tMapData[j * 4 + 3] >= 1) { soma += antes[j]; q++; }
+            altMap[i] = Math.max(3, antes[i] + (soma / q - antes[i]) * 0.6);
+            tMapData[i * 4] = altMap[i];
+        }
+    }
+    return tracadas;
 }
 
 function generateWorld(cfg = GEO) {
@@ -362,6 +522,7 @@ function generateWorld(cfg = GEO) {
             }
             if (cLen <= 20) for (let k = 0; k < cLen; k++) tMapData[comp[k] * 4 + 2] = 0;
         }
+        tracarRotas(altMap, TMAP); // D4-9: por ultimo, perfil manda no corredor
     }
 
     return { maxAlt, minAlt };
@@ -382,7 +543,8 @@ function sampleTMap(wx, wz) {
     let alt = t00 * tMapData[i00] + t10 * tMapData[i10] + t01 * tMapData[i01] + t11 * tMapData[i11];
     let moist = t00 * tMapData[i00 + 1] + t10 * tMapData[i10 + 1] + t01 * tMapData[i01 + 1] + t11 * tMapData[i11 + 1];
     let river = t00 * tMapData[i00 + 2] + t10 * tMapData[i10 + 2] + t01 * tMapData[i01 + 2] + t11 * tMapData[i11 + 2];
-    return { alt, moist, river };
+    let rota = t00 * tMapData[i00 + 3] + t10 * tMapData[i10 + 3] + t01 * tMapData[i01 + 3] + t11 * tMapData[i11 + 3];
+    return { alt, moist, river, rota };
 }
 
 // --- Direção de arte: cor base única do terreno (biomas contínuos) ---
@@ -422,7 +584,7 @@ function pesoFoz(wx, wz) {
     return smoothstep(335, 445, u) * smoothstep(115, 25, Math.abs(v + 5));
 }
 
-function corTerrenoBase(alt, moist, river, wx, wz) {
+function corTerrenoBase(alt, moist, river, wx, wz, rota) {
     const u = (wx - wz) * INV_SQRT2, v = (wx + wz) * INV_SQRT2;
     // Pesos de bioma (contínuos, sem fronteira dura): posição em u/v
     // (u = eixo NE-SW da ilha, v = eixo SE-NW) + altitude + umidade.
@@ -492,6 +654,9 @@ function corTerrenoBase(alt, moist, river, wx, wz) {
     // ler clara contra a mata escura e o talhão médio (regra tons de cinza).
     const vilaDist = Math.hypot(wx - (REF_SITES[4].wx + 10), wz - (REF_SITES[4].wz + 14));
     c = misturaCor(c, [0.52, 0.50, 0.32], smoothstep(20, 8, vilaDist) * 0.55);
+    // D4-9: rota jogavel le como estrada de terra batida clara.
+    if (rota > 0.05 && river <= 0.18)
+        c = misturaCor(c, [0.62, 0.50, 0.32], Math.min(1, rota) * 0.78);
     const mf = mascaraFibra(alt, moist, wx, wz);
     if (mf > 0.02 && river <= 0.18) {
         const PU = 15, PV = 10, iu = Math.floor(u / PU), iv = Math.floor(v / PV);

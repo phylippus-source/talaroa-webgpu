@@ -13,10 +13,10 @@ const codigo = fs.readFileSync(path.join(__dirname, 'src/math.js'), 'utf8')
 const W = eval(codigo + `;({ noise2, fbm2, generateWorld, sampleTMap, groundHeight,
     cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES, misturaNeve, misturaRocha,
     corAltitude, ruidoAltitude, decliveAltitude, corTerrenoBase, mascaraFibra,
-    suavizarBilateral, terraplenar, get tMapData() { return tMapData; } })`);
+    suavizarBilateral, terraplenar, perfilRota, get tMapData() { return tMapData; } })`);
 const { noise2, fbm2, generateWorld, sampleTMap, groundHeight, cameraFloorY,
   ALT_TO_Y, CAM_MARGIN_Y, REF_SITES, misturaNeve, misturaRocha, corAltitude,
-  ruidoAltitude, decliveAltitude, corTerrenoBase, mascaraFibra, suavizarBilateral, terraplenar } = W;
+  ruidoAltitude, decliveAltitude, corTerrenoBase, mascaraFibra, suavizarBilateral, terraplenar, perfilRota } = W;
 
 let pass = 0, fail = 0;
 function test(name, fn) {
@@ -265,6 +265,15 @@ test('D4-6 terraplenagem: plato achata o nucleo, oceano intacto', () => {
     return Math.sqrt(v.reduce((s, x) => s + (x - med) ** 2, 0) / v.length); };
   assert(stats(m) < stats(antes) * 0.35, `desvio plato ${stats(antes)} -> ${stats(m)}`);
   for (let z = 0; z < N; z++) assert(m[z * N + 10] === -100, 'oceano levantado');
+});
+
+test('D4-9 perfil de rota: rampa maxima de 80 m/km', () => {
+  const alts = [0, 500, 520, 1200, 300, 305, 900];
+  const passos = alts.map(() => 1000 / 512);
+  const p = perfilRota(alts, passos);
+  for (let i = 1; i < p.length; i++)
+    assert(Math.abs(p[i] - p[i - 1]) <= 80 * passos[i] + 1e-9,
+      `rampa ${Math.abs(p[i] - p[i - 1]) / passos[i]} m/km no passo ${i}`);
 });
 
 console.log(`\n${pass} verdes, ${fail} vermelhos (maxAlt mundo=${world.maxAlt.toFixed(0)})`);
