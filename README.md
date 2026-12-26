@@ -1,4 +1,4 @@
-# Talaroa — jogo de exploração 3D
+# Talaroa-explorer — jogo de exploração 3D
 
 > **Auditor externo (Claude Sonnet 5.6), este README é pra você.**
 > Leia este arquivo e o [`PROMPT-AUDITORIA-CLAUDE.md`](PROMPT-AUDITORIA-CLAUDE.md),
@@ -18,8 +18,9 @@ só recurso grátis/sucata.
 
 A mecânica-assinatura em construção é a **Escala do Tempo**: parar num
 lugar e arrastar a barra do tempo vendo a bacia selvagem virar
-assentamento, entreposto e porto. Nome final em aberto (proposto,
-aguardando aval do autor: _Talaroa — Escala do Tempo_).
+assentamento, entreposto e porto. Nome oficial do jogo definido pelo
+autor: **_Talaroa-explorer_** *(slug do repositório/Pages mantido como
+`talaroa-webgpu` para preservar links existentes)*.
 
 - **Jogar:** https://phylippus-source.github.io/talaroa-webgpu/
 - **Atlas de Talaroa:** https://phylippus-source.github.io/talaroa-webgpu/atlas/
@@ -220,10 +221,8 @@ Em ordem aproximada de dor — repriorizar com números é parte da auditoria:
    hexagonais**, radiais/anéis e indústria/porto em grade — terra por
    função. Hoje isso não está resolvido em geometria jogável nem em
    símbolo legível.
-8. **Nome final em aberto.** Jogo e repo (`talaroa-webgpu` descreve a
-   tecnologia abandonada, não o produto). Renomear quebra links do
-   Pages — só com decisão explícita do autor. Sugestões são bem-vindas;
-   decisão, não.
+8. **Nome final definido: `Talaroa-explorer`** *(repositório/URL do Pages
+   mantido em `talaroa-webgpu` para não quebrar links).*
 
 ---
 

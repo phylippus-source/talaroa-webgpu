@@ -2277,7 +2277,7 @@ function initGL(note) {
       float margem=smoothstep(0.68,0.96,raso)*smoothstep(0.35,0.85,banda);
       float quebra=smoothstep(0.78,1.05,crista)*(0.25+0.75*raso);
       float espuma=clamp(margem*0.95+quebra*0.75,0.0,1.0)
-                  *smoothstep(0.38,0.72,renda)*mar*smoothstep(520.0,120.0,dCam);
+                  *smoothstep(0.38,0.72,renda)*mar*(1.0-smoothstep(120.0,520.0,dCam));
       col=mix(col,vec3(0.94,0.98,1.0),espuma*0.82);
     } else if(vmat.y>0.0){
       // Material de paisagem por pixel (espelho de mascarasTerreno):
@@ -2341,7 +2341,7 @@ function initGL(note) {
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
     float aOut=alpha;
-    if(modo<0.5 && uLodTipo>1.5 && uLodTipo<2.5) aOut*=smoothstep(1.0,0.25,vr); // nuvem: borda macia sem disco rigido
+    if(modo<0.5 && uLodTipo>1.5 && uLodTipo<2.5) aOut*=(1.0-smoothstep(0.25,1.0,vr)); // nuvem: borda macia sem disco rigido
     if(aOut<0.01) discard;
     o=vec4(col,aOut);
   }`;
@@ -3287,7 +3287,7 @@ function initGL(note) {
   `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vpos;
   uniform float uGrade; uniform float uAlfa; uniform float uVeu;
-  uniform float uEpoca; uniform sampler2D detail; uniform float uTerreno;
+  uniform float uEpoca; uniform float uTempo; uniform sampler2D detail; uniform float uTerreno;
   uniform vec3 uCamLocal; uniform vec2 uNevoaLocal; uniform vec2 uCentroLocal;
   out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_SOMBRA_LOCAL}${GLSL_GRADE}
@@ -3327,6 +3327,7 @@ function initGL(note) {
     dRua+=(tMic.b-0.5)*1.6;
     float bordaTalhao=smoothstep(164.0,176.0,max(abs(p.x),abs(p.y)));
     float mataFator=0.0; // p/ dapple de penumbra (C1-5) fora do if
+    float aguaLocal=0.0; // item 7 (D4): canal/tanque com fresnel, glint e margem molhada
     float forcaTalhao=mix(bordaTalhao,
       1.0-smoothstep(950.0,1650.0,raioAncora),foraAutoral)
       *(0.22+0.78*smoothstep(0.18,0.55,uEpoca))*(1.0-agua);
@@ -3351,8 +3352,9 @@ function initGL(note) {
       vec2 dCanal=abs(mod(p+16.0,32.0)-16.0);
       float canal=1.0-smoothstep(1.0,1.7,min(dCanal.x,dCanal.y));
       float margem=(1.0-smoothstep(1.7,2.6,min(dCanal.x,dCanal.y)))-canal;
-      col=mix(col,vec3(0.55,0.48,0.34),margem*forcaTalhao*0.8);
-      col=mix(col,vec3(0.10,0.30,0.32),canal*forcaTalhao*0.95);
+      col=mix(col,col*vec3(0.62,0.68,0.70),margem*forcaTalhao*0.82); // margem molhada
+      col=mix(col,vec3(0.08,0.26,0.30),canal*forcaTalhao*0.95);
+      aguaLocal=max(aguaLocal,canal*forcaTalhao);
     }
     // Centro autoral Kuralis (frente 3): patios agroindustriais e horta
     // nos quarteiroes, por cima do talhao. Rua/praca desenham depois.
@@ -3421,7 +3423,11 @@ function initGL(note) {
     col*=1.0-0.15*(1.0-smoothstep(0.3,0.9,abs(rPraca-18.0)));
     float bordaTanque=smoothstep(5.0,5.5,rPraca)*(1.0-smoothstep(6.0,6.6,rPraca));
     col=mix(col,vec3(0.62,0.58,0.50),bordaTanque*0.92);
-    col=mix(col,vec3(0.14,0.28,0.32),(1.0-smoothstep(5.0,5.4,rPraca))*0.86);
+    float mTanque=(1.0-smoothstep(5.0,5.4,rPraca));
+    col=mix(col,vec3(0.09,0.26,0.31),mTanque*0.88);
+    float mTanqueBorda=(1.0-smoothstep(4.5,5.2,rPraca))-mTanque*0.5;
+    col*=mix(1.0,0.78,clamp(mTanqueBorda,0.0,1.0)); // anel interno umido
+    aguaLocal=max(aguaLocal,mTanque*0.92);
     // Borda da celula (512 m): linha teal discreta = streaming legivel
     // (frente 4: conteudo entrou nas vizinhas, debug enfraquecido).
     vec2 dCel=abs(mod(p+256.0,512.0)-256.0);
@@ -3462,6 +3468,21 @@ function initGL(note) {
     float nSol=1.0+0.38*uSolForca*(max(dot(nChao,uSolDir),0.0)-max(uSolDir.y,0.0));
     col*=nSol*uAmbiente*mix(mix(0.66,0.84,uNoite),1.08,smoothstep(0.0,0.85,uSolDir.y))
       *mix(vec3(0.82,0.90,1.0),vec3(1.02,0.99,0.92)*uSolTinta,uSolForca);
+    // Item 7 (D4): agua viva local (canal/tanque) — ondulacao barata,
+    // fresnel de ceu e glint de sol, zero FBO novo.
+    if(aguaLocal>0.01){
+      vec3 Vw=normalize(uCamLocal-vpos);
+      float o1=sin(p.x*1.7+uTempo*1.1)*0.5+sin(p.y*2.3-uTempo*0.9)*0.5;
+      float o2=(tMic.r-0.5)*0.6+o1*0.25;
+      vec3 Nw=normalize(vec3(o2*0.22,1.0,cos(p.x*1.4-p.y*1.9+uTempo*1.3)*0.16));
+      float fvW=1.0-max(dot(Nw,Vw),0.0);
+      float fresW=0.04+0.96*fvW*fvW*fvW*fvW;
+      vec3 reflexoCeu=mix(uCeuBaixo,uCeuAlto,0.35);
+      col=mix(col,reflexoCeu*mix(0.35,1.0,uSolForca+uNoite*0.35),fresW*0.58*aguaLocal);
+      float ndhW=max(dot(Nw,normalize(Vw+uSolDir)),0.0);
+      float g2=ndhW*ndhW; float g4=g2*g2; float g16=g4*g4; g16=g16*g16;
+      col+=vec3(1.0,0.90,0.72)*uSolTinta*uSolForca*g16*g16*1.15*aguaLocal;
+    }
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.82;
@@ -3481,6 +3502,7 @@ function initGL(note) {
     alfa: gl.getUniformLocation(recProg, 'uAlfa'),
     veu: gl.getUniformLocation(recProg, 'uVeu'),
     epoca: gl.getUniformLocation(recProg, 'uEpoca'),
+    tempo: gl.getUniformLocation(recProg, 'uTempo'),
     camLocal: gl.getUniformLocation(recProg, 'uCamLocal'),
     nevoaLocal: gl.getUniformLocation(recProg, 'uNevoaLocal'),
     centroLocal: gl.getUniformLocation(recProg, 'uCentroLocal'),
@@ -4925,6 +4947,7 @@ function initGL(note) {
     gl.uniform1f(recU.alfa, alfa);
     gl.uniform1f(recU.veu, S.recorte.veu);
     gl.uniform1f(recU.epoca, S.epoca); // talhao/canal nascem com a epoca
+    gl.uniform1f(recU.tempo, tempo);
     gl.activeTexture(gl.TEXTURE1); // C2-2: detailTex ja residente
     gl.bindTexture(gl.TEXTURE_2D, detailTex);
     gl.uniform1i(recU.detail, 1);
@@ -5752,7 +5775,7 @@ function initGL(note) {
   void main(){
     vec3 c = texture(tex, uv).rgb;
     float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    o = vec4(c * smoothstep(0.82, 1.40, lum), 1.0);
+    o = vec4(c * smoothstep(0.95, 1.65, lum), 1.0);
   }`);
   const blurProg = prog(QUAD_VS, `#version 300 es
   precision highp float; in vec2 uv;
@@ -5773,7 +5796,7 @@ function initGL(note) {
     vec3 c = texture(tex, p).rgb;
     if (uBright > 0.5) {
       float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c *= smoothstep(0.82, 1.40, lum);
+      c *= smoothstep(0.95, 1.65, lum);
     }
     return c;
   }
@@ -5900,7 +5923,7 @@ function initGL(note) {
         quad();
       }
       gl.disable(gl.BLEND);
-      bloomTexFinal = bloomAlvos[0].tex; forca = 0.6;
+      bloomTexFinal = bloomAlvos[0].tex; forca = 0.22;
     } else if (ok) { // Medio: bright + blur separavel a 1/4
       const [a, b] = bloomAlvos;
       gl.bindFramebuffer(gl.FRAMEBUFFER, a.fbo);
@@ -5912,7 +5935,7 @@ function initGL(note) {
       fonte(a.tex); gl.uniform2f(blurU.dir, 1 / a.w, 0); quad();
       gl.bindFramebuffer(gl.FRAMEBUFFER, a.fbo);
       fonte(b.tex); gl.uniform2f(blurU.dir, 0, 1 / a.h); quad();
-      bloomTexFinal = a.tex; forca = 0.6;
+      bloomTexFinal = a.tex; forca = 0.20;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -6186,7 +6209,18 @@ async function init() {
   if (typeof loadHeightmap === 'function') await loadHeightmap();
   generateWorld();
   ajustarPortosTerra(); // plataforma em terra antes de desenhar/pousar
-  initGL('Talaroa 3D');
+  initGL('Talaroa-explorer');
+  if (typeof TalaroaEra !== 'undefined') {
+    const mapEraEpoca = [0.15, 0.40, 0.65, 0.85, 1.0];
+    TalaroaEra.onChange((_, idx) => {
+      S.epocaAnim = false;
+      S.epoca = mapEraEpoca[idx] !== undefined ? mapEraEpoca[idx] : 0.85;
+      if (hudMsg) {
+        const cur = TalaroaEra.getCurrent();
+        if (cur) hudMsg.textContent = cur.label + ' (' + cur.year + ') — ' + cur.desc;
+      }
+    });
+  }
   if (typeof TalaroaGameHUD !== 'undefined') TalaroaGameHUD.mount();
 }
 

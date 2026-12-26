@@ -52,6 +52,9 @@ const TalaroaGameHUD = (function () {
       .jogo-mark { color: var(--latao); width: 12px; flex: 0 0 12px; }
       .jogo-hint { opacity: 0.72; font-size: 11px; }
       .jogo-btn { margin-top: 10px; padding: 5px 10px; background: #4a2323; color: var(--pergaminho); border: 1px solid var(--latao2); border-radius: 6px; cursor: pointer; font: 11px Georgia, serif; }
+      .jogo-era { margin-top: 6px; padding: 6px 8px; border: 1px solid rgba(217,179,106,.35); border-radius: 6px; background: rgba(0,0,0,.18); }
+      .jogo-era input[type="range"] { width: 100%; accent-color: var(--latao); cursor: pointer; margin: 4px 0 2px; }
+      .jogo-era-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--latao); }
       .jogo-close { background: none; border: 1px solid var(--latao2); color: var(--latao); border-radius: 5px; padding: 2px 8px; cursor: pointer; font: 12px Georgia, serif; }
       body.sem-hud #jogoHud, body.sem-hud #jogoToast, body.sem-hud #jogoDrawer { display: none !important; }
     `;
@@ -125,6 +128,36 @@ const TalaroaGameHUD = (function () {
       row.appendChild(txt);
       content.appendChild(row);
     }
+
+    if (typeof TalaroaEra !== 'undefined') {
+      content.appendChild(el('div', 'Escala do Tempo', 'jogo-sec'));
+      const box = el('div', undefined, 'jogo-era');
+      const cur = TalaroaEra.getCurrent();
+      const idx = TalaroaEra.getIndex();
+      const eHead = el('div', undefined, 'jogo-era-head');
+      const eLabel = el('strong', cur ? cur.label : 'Era do Atlas');
+      const eYear = el('span', cur ? String(cur.year) : '1972');
+      eHead.append(eLabel, eYear);
+      const slider = el('input');
+      slider.type = 'range';
+      slider.min = '0';
+      slider.max = String(TalaroaEra.list().length - 1);
+      slider.step = '1';
+      slider.value = String(idx);
+      slider.setAttribute('aria-label', 'Selecionar era de Talaroa');
+      const eDesc = el('div', cur ? cur.desc : '', 'jogo-hint');
+      slider.addEventListener('input', (ev) => {
+        ev.stopPropagation();
+        const next = TalaroaEra.setIndex(Number(slider.value));
+        if (next) {
+          eLabel.textContent = next.label;
+          eYear.textContent = String(next.year);
+          eDesc.textContent = next.desc;
+        }
+      });
+      box.append(eHead, slider, eDesc);
+      content.appendChild(box);
+    }
   }
 
   function mount() {
@@ -169,6 +202,7 @@ const TalaroaGameHUD = (function () {
       if (typeof confirm !== 'function' || confirm('Reiniciar sítios e missões?')) {
         TalaroaPOI.reset();
         TalaroaMissions.reset();
+        if (typeof TalaroaEra !== 'undefined') TalaroaEra.reset();
         lastSiteText = ''; lastObjText = ''; lastNearestText = '';
         render(lastWx, lastWz);
         updateDrawer();

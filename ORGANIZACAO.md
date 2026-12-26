@@ -7,7 +7,8 @@ código por si só: mudanças estruturais só com aprovação dele, parte a part
 
 ## O produto
 
-**Nome proposto (aguardando aval de Phylippus): _Talaroa — Escala do Tempo_.**
+**Nome oficial definido por Phylippus (26/12/2026): _Talaroa-explorer_.**
+*(Slug do repositório/GitHub Pages mantido como `talaroa-webgpu` para não quebrar links existentes.)*
 Jogo de exploração 3D da Grande Ilha de Talaroa, rodando no navegador, motor
 próprio WebGL2, só recurso grátis/sucata. O nome junta o país fictício à
 mecânica assinatura: parar num lugar e arrastar a barra do tempo vendo a bacia
