@@ -2342,11 +2342,8 @@ function initGL(note) {
   precision highp float; in vec2 uv; uniform float uGrade;
   uniform vec3 uFwd; uniform vec3 uRight; uniform vec3 uUp;
   uniform float uAspect; uniform float uTanFov; out vec4 o;
+  uniform sampler2D uDetail; uniform float uTempo; // N2 (D3)
   ${GLSL_HORIZONTE}${GLSL_GRADE}
-  float skyHash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-  float skyNoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
-    return mix(mix(skyHash(i),skyHash(i+vec2(1,0)),f.x),mix(skyHash(i+vec2(0,1)),skyHash(i+vec2(1,1)),f.x),f.y); }
-  float skyFbm(vec2 p){ float v=0.0,a=0.5; for(int i=0;i<3;i++){ v+=a*skyNoise(p); p*=2.05; a*=0.5; } return v; }
   void main(){
     vec3 dir=normalize(uFwd+uRight*(uv.x*uAspect*uTanFov)+uUp*(uv.y*uTanFov));
     float cosSol=dot(dir,uSolDir);
@@ -2355,12 +2352,17 @@ function initGL(note) {
     vec3 zeniteDia=mix(uZenite,vec3(0.16,0.44,0.84),clamp(uSolForca*0.72,0.0,0.72));
     vec3 col=mix(horizonte,zeniteDia,pow(elev,0.52));
     if(dir.y>0.01){ // nuvens procedurais macias (dia: branco-dourado / noite: azul-escuro)
-      vec2 cp=dir.xz/max(dir.y,0.14)*1.35;
-      float n=skyFbm(cp)+0.35*skyNoise(cp*2.4+vec2(3.1,1.7));
-      float nuv=smoothstep(0.56,0.88,n)*smoothstep(0.02,0.22,dir.y);
+      // N2 (D3 Claude): nuvem da detailTex residente (4 taps no lugar
+      // de 16 hashes sin), andando com uTempo e com barriga de sombra.
+      vec2 cp=dir.xz/max(dir.y,0.14)*1.35-uTempo*vec2(0.004);
+      float a1=texture(uDetail,cp*0.083).a, a2=texture(uDetail,cp*0.31).a;
+      float n=a1*0.45+a2*0.45+texture(uDetail,cp*0.8).b*0.25;
+      float nuv=smoothstep(0.54,0.72,n)*smoothstep(0.02,0.22,dir.y);
+      float aSol=texture(uDetail,(cp+uSolDir.xz*0.18)*0.31).a;
       vec3 corNuvDia=mix(vec3(0.86,0.90,0.96),vec3(1.0,0.96,0.88)*uSolTinta,0.42+0.35*clamp(cosSol,0.0,1.0));
       vec3 corNuvNoite=vec3(0.10,0.14,0.24);
       vec3 corNuv=mix(corNuvDia,corNuvNoite,uNoite);
+      corNuv*=1.0-0.30*clamp((aSol-a2)*4.0,0.0,1.0)*(1.0-uNoite);
       col=mix(col,corNuv,nuv*mix(0.76,0.42,uNoite));
     }
     col=mix(col,horizonte*0.94,1.0-smoothstep(-0.08,0.0,dir.y)); // sob o horizonte casa com o mar enevoado
@@ -2395,6 +2397,7 @@ function initGL(note) {
   const skyU = { grade: gl.getUniformLocation(skyProg, 'uGrade'),
     fwd: gl.getUniformLocation(skyProg, 'uFwd'), right: gl.getUniformLocation(skyProg, 'uRight'), up: gl.getUniformLocation(skyProg, 'uUp'),
     aspect: gl.getUniformLocation(skyProg, 'uAspect'), tanFov: gl.getUniformLocation(skyProg, 'uTanFov'),
+    detail: gl.getUniformLocation(skyProg, 'uDetail'), tempo: gl.getUniformLocation(skyProg, 'uTempo'),
     solDir: gl.getUniformLocation(skyProg, 'uSolDir'), tom: gl.getUniformLocation(skyProg, 'uTom'),
     ...locsTinta(skyProg) };
   const Q = QUAL[S.qualidade];
@@ -5780,6 +5783,8 @@ function initGL(note) {
       gl.uniform3fv(skyU.fwd, baseCam.fwd); gl.uniform3fv(skyU.right, baseCam.right); gl.uniform3fv(skyU.up, baseCam.up);
       gl.uniform1f(skyU.aspect, canvas.width / canvas.height);
       gl.uniform1f(skyU.tanFov, Math.tan(meiaFov(S.dist, canvas.width / canvas.height)));
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, detailTex);
+      gl.uniform1i(skyU.detail, 1); gl.uniform1f(skyU.tempo, tempoSeg);
       setTinta(skyU, tinta);
       gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.vertexAttribDivisor(0, 0);
