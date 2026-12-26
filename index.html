@@ -633,8 +633,14 @@
     // C3: faixa de sombra sob o beiral na parede (base ja tem contatoAO).
     col*=1.0-0.35*smoothstep(1.9,2.7,vBeiral)*(1.0-smoothstep(2.7,3.3,vBeiral));
     col*=uAmbiente;
-    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*(1.0-smoothstep(0.43,0.45,vjanela.x))
-      *smoothstep(0.795,0.815,vjanela.y)*(1.0-smoothstep(0.935,0.955,vjanela.y));
+    // Anti-flicker: borda da janela suavizada pela derivada de tela
+    // (fwidth) \u2014 mascara dura de poucos px cintilava ao girar a
+    // camera (aliasing sub-pixel), pior no Baixo sem MSAA.
+    float aaJan=clamp(fwidth(vjanela.x)+fwidth(vjanela.y),0.004,0.05);
+    float jan=vjanela.z*smoothstep(0.34-aaJan,0.34+aaJan,vjanela.x)
+      *(1.0-smoothstep(0.44-aaJan,0.44+aaJan,vjanela.x))
+      *smoothstep(0.805-aaJan,0.805+aaJan,vjanela.y)
+      *(1.0-smoothstep(0.945-aaJan,0.945+aaJan,vjanela.y));
     // Halo quente: mascara larga e suave ao redor da janela, vaza p/
     // parede/moldura e alimenta o bloom (Medio/Alto); no Baixo o halo
     // desenhado segura a leitura sem pos. Cidade le a noite (26/12).
@@ -1011,8 +1017,14 @@
       *(1.0-0.42*smoothstep(1.9,2.7,vBeiral)*(1.0-smoothstep(2.7,3.3,vBeiral)))
       *(1.0-0.45*sombraLocal(vpos,n)*uSolForca);
     col*=1.0+0.16*smoothstep(2.55,2.7,vBeiral)*(1.0-smoothstep(2.7,2.9,vBeiral));
-    float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*(1.0-smoothstep(0.43,0.45,vjanela.x))
-      *smoothstep(0.795,0.815,vjanela.y)*(1.0-smoothstep(0.935,0.955,vjanela.y));
+    // Anti-flicker: borda da janela suavizada pela derivada de tela
+    // (fwidth) \u2014 mascara dura de poucos px cintilava ao girar a
+    // camera (aliasing sub-pixel), pior no Baixo sem MSAA.
+    float aaJan=clamp(fwidth(vjanela.x)+fwidth(vjanela.y),0.004,0.05);
+    float jan=vjanela.z*smoothstep(0.34-aaJan,0.34+aaJan,vjanela.x)
+      *(1.0-smoothstep(0.44-aaJan,0.44+aaJan,vjanela.x))
+      *smoothstep(0.805-aaJan,0.805+aaJan,vjanela.y)
+      *(1.0-smoothstep(0.945-aaJan,0.945+aaJan,vjanela.y));
     float moldura=vjanela.z*smoothstep(0.30,0.33,vjanela.x)*(1.0-smoothstep(0.45,0.48,vjanela.x))
       *smoothstep(0.77,0.795,vjanela.y)*(1.0-smoothstep(0.955,0.98,vjanela.y));
     col=mix(col,vec3(0.88,0.84,0.74)*uAmbiente,moldura*0.85); // moldura clara
