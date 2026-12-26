@@ -2,14 +2,53 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Talaroa-explorer — Kuralis</title>
 <style>
- html,body{margin:0;height:100%;overflow:hidden;background:#87b5c9;font-family:Georgia,serif}
- #c{width:100%;height:100%;display:block}
- #hud{position:fixed;left:14px;top:14px;color:#fff8e6;background:rgba(8,30,36,.72);border:1px solid #c9a45c;border-radius:10px;padding:10px 14px;max-width:340px;pointer-events:none}
- #hud b{letter-spacing:.18em} #hud a{pointer-events:auto} #minimapa{position:fixed;left:14px;bottom:14px;border:1px solid #c9a45c;border-radius:10px;background:#1d6f7a} #hud small{display:block;margin-top:4px;line-height:1.45}
+ body,html{margin:0;padding:0;overflow:hidden;overscroll-behavior:none}
+ :root{--mar:rgba(9,32,44,.82);--latao:#d9b36a;--latao2:#8a6a32;--pergaminho:#f3e6c4}
+ body{font-family:Georgia,'Times New Roman',serif;color:var(--pergaminho);-webkit-user-select:none;user-select:none}
+ #c{display:block;touch-action:none;width:100dvw;height:100dvh}
+ .placa{background:var(--mar);border:1px solid var(--latao);box-shadow:0 0 0 3px var(--mar),0 0 0 4px var(--latao2),0 6px 18px rgba(0,0,0,.35)}
+ #hud{pointer-events:none;box-sizing:border-box;position:absolute;z-index:10;top:calc(14px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));max-width:min(360px,calc(100dvw - 236px));padding:8px 12px;border-radius:10px;font-size:13px;line-height:1.4}
+ #hud b{display:block;font-size:17px;letter-spacing:3px;color:var(--latao)}
+ #fps{font:11px monospace;opacity:.75} #qAviso{font-size:12px;color:#ffd27f}
+ #objetivo{display:block;margin-top:5px;padding-top:5px;border-top:1px solid rgba(217,179,106,.45);font-size:12px;color:var(--latao)}
+ #teclas{display:none;margin-top:6px;font-size:11px}
+ kbd{display:inline-block;border:1px solid var(--latao2);border-bottom-width:2px;border-radius:4px;padding:0 4px;font:10px monospace;color:var(--latao)}
+ #qualidade{position:absolute;z-index:11;display:flex;top:calc(14px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right));border-radius:24px;padding:2px}
+ #qualidade button{min-width:58px;height:44px;padding:0 8px;border:none;border-radius:20px;background:transparent;color:var(--pergaminho);font:13px Georgia,serif;cursor:pointer}
+ #qualidade button[aria-pressed="true"]{background:var(--latao);color:#1b2a33;font-weight:bold}
+ #sites{position:absolute;z-index:10;right:calc(14px + env(safe-area-inset-right));top:calc(72px + env(safe-area-inset-top));max-height:calc(100dvh - 190px);display:grid;gap:8px;overflow-y:auto;padding:5px;scrollbar-width:none}
+ #sites button{width:44px;height:44px;padding:10px;box-sizing:border-box;border-radius:50%;color:var(--latao);cursor:pointer;position:relative}
+ #sites .num{position:absolute;right:1px;bottom:0;font:bold 10px monospace;color:var(--latao)}
+ #sites button[aria-pressed="true"]{background:var(--latao);color:#1b2a33}
+ svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+ #bussola{position:absolute;z-index:9;right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));width:76px;height:76px;border-radius:50%;pointer-events:none}
+ #bussola text{font:bold 13px Georgia,serif;fill:var(--pergaminho);stroke:none}
+ #medidor{position:absolute;z-index:9;right:calc(45px + env(safe-area-inset-right));bottom:calc(108px + env(safe-area-inset-bottom));width:8px;height:90px;border-radius:6px;pointer-events:none}
+ #medidorPino{position:absolute;left:-5px;width:18px;height:6px;margin-bottom:-3px;border-radius:3px;background:var(--latao);bottom:50%}
+ .lateral{z-index:10;position:absolute;left:calc(14px + env(safe-area-inset-left));width:44px;height:44px;padding:10px;box-sizing:border-box;border-radius:50%;color:var(--latao);cursor:pointer}
+ .lateral[aria-pressed="true"]{background:var(--latao);color:#1b2a33}
+ #som{bottom:calc(14px + env(safe-area-inset-bottom))} #horaBtn{bottom:calc(70px + env(safe-area-inset-bottom))}
+ #avatarBtn{bottom:calc(126px + env(safe-area-inset-bottom))} #flashBtn{bottom:calc(182px + env(safe-area-inset-bottom))}
+ #acao{z-index:10;position:absolute;left:calc(70px + env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom));width:44px;height:44px;padding:10px;box-sizing:border-box;border-radius:50%;color:var(--latao);cursor:pointer}
+ #minimapaWrap{position:absolute;z-index:9;left:calc(14px + env(safe-area-inset-left));top:calc(190px + env(safe-area-inset-top));display:flex;gap:6px;align-items:flex-start}
+ #minimapa{border-radius:10px;cursor:pointer;background:#14405c}
+ .mapaZoom{display:flex;flex-direction:column;gap:6px}
+ .mapaZoom button{width:30px;height:30px;border-radius:50%;color:var(--latao);cursor:pointer;font:bold 16px Georgia,serif;padding:0}
+ #mapaFundo{display:none;position:fixed;inset:0;z-index:30;background:rgba(3,8,14,.85);align-items:center;justify-content:center}
+ #mapaFundo.aberto{display:flex}
+ #mapaGrande{border-radius:10px;background:#14405c;max-width:96vw;max-height:82dvh}
+ #mapaX{position:absolute;top:14px;right:14px;width:56px;height:56px;border-radius:50%;color:var(--latao);font-size:22px;cursor:pointer}
+ #jogoHud{position:absolute;z-index:10;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));border-radius:18px;padding:6px 16px;font-size:12px;white-space:nowrap}
+ #jogoHud b{color:var(--latao)}
+ button.placa{appearance:none;-webkit-appearance:none;font:inherit}
+ button:focus-visible{outline:2px solid var(--latao);outline-offset:3px}
+ body.sem-hud #hud,body.sem-hud #sites,body.sem-hud #bussola,body.sem-hud #medidor,body.sem-hud #qualidade,body.sem-hud #minimapaWrap,body.sem-hud .lateral,body.sem-hud #acao,body.sem-hud #jogoHud{display:none}
  a{color:#ffd98a}
+ @media (pointer:fine){#teclas{display:block}}
+ @media (max-width:560px){#hud{top:calc(72px + env(safe-area-inset-top));max-width:calc(100dvw - 96px)}#minimapaWrap{top:calc(250px + env(safe-area-inset-top))}}
 </style>
 <script type="importmap">
 {"imports":{
@@ -22,11 +61,22 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud"><b>TALAROA · KURALIS</b><small id="estado">carregando three.js WebGPU…</small>
-<small>Arrastar olha/orbita · WASD/setas anda · Shift rápido · roda zoom<br>
-1–8 vistas · 0 folha · P primeira/terceira · O órbita · Q/E zoom órbita · N noite/dia · Shift+N +1h · H HUD<br>
-Legado: <a href="../?ilha=grande">país ?ilha=grande</a> · <a href="../?legado=1">motor antigo</a> · <a href="../atlas/">atlas</a></small></div>
-<canvas id="minimapa" width="168" height="122"></canvas>
+<div id="hud" class="placa"><b>TALAROA</b><span id="hudText">Kuralis — favo hexagonal, rio central, mar cercando</span> <span id="fps">· — FPS</span><span id="qAviso" aria-live="polite"></span><span id="objetivo">◆ Ilha pequena temporária · Kuralis única cidade</span>
+<div id="teclas">Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> andar · <kbd>Q</kbd> sobe · <kbd>E</kbd> desce · <kbd>Shift</kbd> rápido · <kbd>F</kbd> Flash · <kbd>1</kbd>–<kbd>8</kbd> vistas · <kbd>0</kbd> geral · <kbd>T</kbd> construir · <kbd>,</kbd><kbd>.</kbd> época · <kbd>M</kbd> som · <kbd>N</kbd> dia/noite · <kbd>V</kbd> mapa · <kbd>G</kbd> avatar · <kbd>Enter</kbd> pegar/entregar · <kbd>H</kbd> ocultar<br>
+Legado: <a href="../?ilha=grande">país ?ilha=grande</a> · <a href="../?legado=1">motor antigo</a> · <a href="../atlas/">atlas</a></div></div>
+<div id="qualidade" class="placa" role="group" aria-label="Qualidade gráfica"></div>
+<div id="sites"></div>
+<div id="minimapaWrap"><canvas id="minimapa" class="placa" width="180" height="180" title="Mapa (V)"></canvas>
+<div class="mapaZoom"><button type="button" id="zoomMais" class="placa" aria-label="Aproximar mapa">+</button><button type="button" id="zoomMenos" class="placa" aria-label="Afastar mapa">−</button></div></div>
+<div id="mapaFundo"><canvas id="mapaGrande" class="placa" width="720" height="720"></canvas><button type="button" id="mapaX" class="placa" aria-label="Fechar mapa">✕</button></div>
+<div id="bussola" class="placa" aria-hidden="true"><svg viewBox="-40 -40 80 80"><circle r="31" stroke="#8a6a32"/><g id="objSeta"><path d="M0-31 4-22H-4Z" fill="#d9b36a" stroke="none"/></g><g id="rosa"><path d="M0-22 6 0H-6Z" fill="#c8503c" stroke="none"/><path d="M0 22 6 0H-6Z" fill="#f3e6c4" stroke="none"/><text y="-25" text-anchor="middle">N</text></g><circle r="3" fill="#d9b36a"/></svg></div>
+<div id="medidor" class="placa" aria-hidden="true"><div id="medidorPino"></div></div>
+<button type="button" id="flashBtn" class="placa lateral" aria-label="Flash (F)" aria-pressed="false" title="Flash (F)"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></button>
+<button type="button" id="avatarBtn" class="placa lateral" aria-label="Avatar (G)" aria-pressed="false" title="Avatar (G)"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v5M8 21l4-8 4 8M7 11h10"/></svg></button>
+<button type="button" id="horaBtn" class="placa lateral" aria-label="Dia/noite (N)" aria-pressed="false" title="Dia/noite (N)"><svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="4"/><path d="M9 3v2M9 19v2M2 12H0M16 12h-2M20 4a7 7 0 1 0 0 16 8.5 8.5 0 0 1 0-16z"/></svg></button>
+<button type="button" id="som" class="placa lateral" aria-label="Som (M)" aria-pressed="false" title="Som (M)"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9c1.2 1.8 1.2 4.2 0 6M18.5 6.5c2.4 3.4 2.4 7.6 0 11"/></svg></button>
+<button type="button" id="acao" class="placa" aria-label="Pegar ou entregar carga do Estado" title="Pegar/entregar (Enter)"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/></svg></button>
+<div id="jogoHud" class="placa"><b id="jogoObjetivo">Kuralis</b> · <span id="jogoDist">praça a — m</span></div>
 <script type="module" src="./main.js"></script>
 </body>
 </html>

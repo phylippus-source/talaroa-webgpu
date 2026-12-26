@@ -5,7 +5,8 @@ import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
-const estado = document.getElementById('estado');
+const $ = (id) => document.getElementById(id);
+const hudText=$('hudText'), fpsEl=$('fps'), objetivoEl=$('objetivo');
 const ASSETS = {
   ceu: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloofendal_48d_partly_cloudy_puresky_2k.hdr',
   grama: 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_grass_rock/aerial_grass_rock_diff_2k.jpg',
@@ -71,7 +72,7 @@ function distSegmento(x, z, [x1, z1, x2, z2]) {
   return Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t));
 }
 const distRota = (x, z) => Math.min(...ROTA_Y.map((s) => distSegmento(x, z, s)));
-const casasPos = [];
+const casasPos = [[150,-90]]; const casasReg=[]; const GALPAO=[150,-90]; const PRACA_PONTO=[0,16];
 const livreCasa = (x, z) => naFolha(x, z) && distRio(x, z) > 26 && distRota(x, z) > 13
   && Math.hypot(x, z) > 52 && casasPos.every(([cx, cz]) => Math.hypot(x - cx, z - cz) > 14);
 const livreVegetacao = (x, z, raioCasa) => naFolha(x, z) && altura(x, z) > -1.4
@@ -152,6 +153,15 @@ const aguaTanque = new THREE.Mesh(new THREE.CircleGeometry(8.2, 24),
   new THREE.MeshStandardMaterial({ color: 0x2b8a8f, roughness: 0.1 }));
 aguaTanque.rotation.x = -Math.PI / 2; aguaTanque.position.y = yPraca + 2.25; scene.add(aguaTanque);
 
+{
+  const gy=altura(GALPAO[0],GALPAO[1])+0.45;
+  const galpao=new THREE.Mesh(new THREE.BoxGeometry(18,7,12),new THREE.MeshStandardMaterial({color:0x8a6a42,roughness:.9}));
+  galpao.position.set(GALPAO[0],gy+3.5,GALPAO[1]); galpao.castShadow=galpao.receiveShadow=true; scene.add(galpao);
+  const gt=new THREE.Mesh(new THREE.ConeGeometry(11,3.5,4),new THREE.MeshStandardMaterial({color:0xa8542f,roughness:.9}));
+  gt.position.set(GALPAO[0],gy+8.7,GALPAO[1]); gt.rotation.y=Math.PI/4; gt.scale.z=.72; gt.castShadow=true; scene.add(gt);
+  for(const dx of [-13,13]){const silo=new THREE.Mesh(new THREE.CylinderGeometry(3,3,11,16),new THREE.MeshStandardMaterial({color:0xb8c4c4,roughness:.5,metalness:.35}));
+  silo.position.set(GALPAO[0]+dx,gy+5.5,GALPAO[1]-4); silo.castShadow=true; scene.add(silo);}
+}
 // ---- Casas só em posição livre registrada ----
 const paleta = [0xf2e8d5, 0xd9a066, 0x7fb3a3, 0xe0c084, 0xc96f4a];
 const telhaMat = new THREE.MeshStandardMaterial({ color: 0xa8542f, roughness: 0.9 });
@@ -170,6 +180,7 @@ function casa(x, z, rot) {
   janela.position.set(0, 1.8, d / 2 + 0.06); g.add(janela);
   g.position.set(x, altura(x, z) + 0.45, z); g.rotation.y = rot;
   scene.add(g); casasPos.push([x, z]);
+  casasReg.push({g,corpo,telhado,h,hash:((Math.sin(x*12.9898+z*78.233)*43758.5453)%1+1)%1});
 }
 for (const [cx, cz] of centros) {
   if (Math.hypot(cx, cz) < 45) continue;
@@ -236,19 +247,33 @@ const avatar = new THREE.Group();
   cabeca.position.y = 1.78; cabeca.castShadow = true; avatar.add(cabeca);
   const fardo = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.8, 0.4),
     new THREE.MeshStandardMaterial({ color: 0xd9c98a, roughness: 1 }));
-  fardo.position.set(0, 1.15, -0.48); fardo.castShadow = true; avatar.add(fardo);
+  fardo.position.set(0, 1.15, -0.48); fardo.castShadow = true; fardo.visible=false; avatar.add(fardo); avatar.userData.fardo=fardo;
 }
 scene.add(avatar);
 
 // ---- Hora, câmera (a pé/terceira/órbita), vistas 1-8 ----
 let hora = Math.min(24, Math.max(0, parseFloat(params.get('hora')) || 14));
 const jogador = new THREE.Vector3(0, 0, 190);
-let yaw = Math.PI, pitch = -0.04, modo = 'pe', vistaNome = 'entrada de Kuralis';
+let yaw = Math.PI, pitch = -0.04, modo = 'pe', vistaNome = 'entrada de Kuralis', vistaAtiva = 0;
+let flash=false, flashCarga=0, somLigado=false, audio=null, epoca=1, construindo=false;
+let cicloHora=false, carregando=false, entregas=+(localStorage.getItem('talaroa:entrega:v1')||0);
+let qualidade='alto', distTerceira=7.5, zoomMapa=1; const NIVEIS_ZOOM=[1,1.7,2.8,4.5];
 const orbita = { alvo: new THREE.Vector3(0, 4, 0), raio: 320 };
+const horaTxt=()=>String(Math.floor(hora)).padStart(2,'0')+':'+String(Math.round((hora%1)*60)%60).padStart(2,'0');
+function alvoAtual(){return carregando?GALPAO:PRACA_PONTO;}
 function atualizarHud() {
-  const hh = String(Math.floor(hora)).padStart(2, '0');
-  const mm = String(Math.round((hora % 1) * 60)).padStart(2, '0');
-  estado.textContent = `${renderer.backend.isWebGPUBackend ? 'WebGPU' : 'fallback WebGL2'} · ${vistaNome} · ${hh}:${mm} · ${modo === 'pe' ? 'primeira pessoa' : modo === 'terceira' ? 'terceira pessoa' : 'órbita'}`;
+  hudText.textContent = vistaNome + ' — ' + (modo==='pe'?'a pé em Kuralis':modo==='terceira'?'avatar com fardo':'câmera livre');
+  const [ax,az]=alvoAtual(), d=Math.round(Math.hypot(jogador.x-ax,jogador.z-az));
+  objetivoEl.textContent = carregando
+    ? `◆ Fardo do Estado (36 kg nas costas) · galpão da fibra a ${d} m · entregas ${entregas}`
+    : `◆ A pé em Kuralis · ponto do Estado na praça a ${d} m`;
+  $('jogoObjetivo').textContent = carregando?'Galpão da fibra':'Praça de Kuralis';
+  $('jogoDist').textContent = (carregando?'galpão':'praça')+' a '+d+' m · '+horaTxt();
+  $('flashBtn').setAttribute('aria-pressed',flash); $('som').setAttribute('aria-pressed',somLigado);
+  $('horaBtn').setAttribute('aria-pressed',cicloHora||hora>20||hora<6);
+  $('avatarBtn').setAttribute('aria-pressed',modo!=='pe');
+  document.querySelectorAll('#sites button').forEach((b,i)=>b.setAttribute('aria-pressed',i+1===vistaAtiva));
+  document.querySelectorAll('#qualidade button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.q===qualidade));
 }
 function aplicarHora() {
   const ang = (hora - 6) / 12 * Math.PI, alt = Math.sin(ang);
@@ -269,25 +294,74 @@ const VISTAS = {
   4: ['rio e ponte', () => { modo = 'pe'; jogador.set(-46, 0, 152); yaw = Math.PI * 0.78; pitch = -0.08; }],
   5: ['agro hexagonal', () => { modo = 'orbita'; orbita.alvo.set(150, 4, -60); orbita.raio = 220; yaw = -0.8; pitch = 0.6; }],
   6: ['ponta da folha', () => { modo = 'orbita'; orbita.alvo.set(430, 6, 40); orbita.raio = 300; yaw = 1.8; pitch = 0.5; }],
-  7: ['noite no favo', () => { modo = 'terceira'; jogador.set(0, 0, 52); yaw = Math.PI; pitch = -0.06; hora = 21.5; aplicarHora(); }],
+  7: ['noite no favo', () => { modo = 'terceira'; jogador.set(0, 0, 52); yaw = Math.PI; pitch = -0.06; hora = 21.5; cicloHora=false; aplicarHora(); }],
   8: ['folha inteira', () => { modo = 'orbita'; orbita.alvo.set(0, 0, 0); orbita.raio = 880; yaw = 0.35; pitch = 0.72; }],
 };
-function irVista(n) { const v = VISTAS[n]; if (v) { vistaNome = v[0]; v[1](); atualizarHud(); } }
+function irVista(n) { const v = VISTAS[n]; if (v) { vistaNome = v[0]; vistaAtiva=n; v[1](); atualizarHud(); } }
 
 const teclas = new Set();
+function aplicarEpoca(){
+  for(const c of casasReg){
+    const t=Math.min(1,Math.max(0,(epoca-c.hash*0.55)/0.45));
+    c.corpo.scale.y=Math.max(0.02,t); c.corpo.position.y=c.h*t/2;
+    c.telhado.visible=t>0.55; c.telhado.position.y=c.h*t+1.1;
+    c.g.visible=t>0.01;
+  }
+}
+const eraNome=()=>epoca<0.3?'palafita':epoca<0.6?'madeira':epoca<0.85?'alvenaria hexagonal':'era Tupã';
+function alternarSom(){
+  somLigado=!somLigado;
+  if(somLigado&&!audio){
+    audio=new (window.AudioContext||window.webkitAudioContext)();
+    const len=audio.sampleRate*2, buf=audio.createBuffer(1,len,audio.sampleRate), d=buf.getChannelData(0);
+    let last=0; for(let i=0;i<len;i++){const w=Math.random()*2-1; last=(last+0.02*w)/1.02; d[i]=last*3.2;}
+    const src=audio.createBufferSource(); src.buffer=buf; src.loop=true;
+    const filtro=audio.createBiquadFilter(); filtro.type='lowpass'; filtro.frequency.value=520;
+    const ganho=audio.createGain(); ganho.gain.value=0.12;
+    src.connect(filtro).connect(ganho).connect(audio.destination); src.start();
+    audio._ganho=ganho;
+  }
+  if(audio){ if(somLigado) audio.resume(); else audio.suspend(); }
+  atualizarHud();
+}
+function pegarEntregar(){
+  if(modo==='orbita'){ modo='terceira'; atualizarHud(); return; }
+  const [ax,az]=alvoAtual();
+  if(Math.hypot(jogador.x-ax,jogador.z-az)>(carregando?14:9)){ atualizarHud(); return; }
+  carregando=!carregando;
+  if(!carregando){ entregas++; localStorage.setItem('talaroa:entrega:v1',entregas); }
+  avatar.userData.fardo.visible=carregando;
+  atualizarHud();
+}
+function alternarMapa(abrir){
+  const f=$('mapaFundo'), quer=abrir??!f.classList.contains('aberto');
+  f.classList.toggle('aberto',quer);
+  if(quer) desenharMinimapa($('mapaGrande'));
+}
 addEventListener('keydown', (e) => {
+  if(e.ctrlKey||e.metaKey||e.altKey) return;
   const k = e.key.toLowerCase(); teclas.add(k);
+  if(k===','||k==='.'){ epoca=Math.min(1,Math.max(0,epoca+(k==='.'?0.05:-0.05))); construindo=false;
+    aplicarEpoca(); hudText.textContent='época '+Math.round(epoca*100)+'% · '+eraNome(); return; }
+  if(e.repeat) return;
   if (k >= '1' && k <= '8') irVista(+k);
-  if (k === '0') irVista(8);
-  if (k === 'p') { modo = modo === 'pe' ? 'terceira' : 'pe'; atualizarHud(); }
-  if (k === 'o') { modo = modo === 'orbita' ? 'pe' : 'orbita'; atualizarHud(); }
-  if (k === 'n') { hora = e.shiftKey ? (hora + 1) % 24 : hora < 20 ? 21.5 : 14; aplicarHora(); }
-  if (k === 'h') { const el = document.getElementById('hud'); el.style.display = el.style.display === 'none' ? '' : 'none'; }
+  else if (k === '0') irVista(8);
+  else if (k === 'p') { modo = modo === 'pe' ? 'terceira' : 'pe'; atualizarHud(); }
+  else if (k === 'o') { modo = modo === 'orbita' ? 'pe' : 'orbita'; atualizarHud(); }
+  else if (k === 'g') { modo = modo === 'orbita' ? 'terceira' : 'orbita'; atualizarHud(); }
+  else if (k === 'f') { flash=!flash; atualizarHud(); }
+  else if (k === 'm') alternarSom();
+  else if (k === 't') { epoca=0; construindo=true; aplicarEpoca(); hudText.textContent='construindo Kuralis…'; }
+  else if (k === 'v') alternarMapa();
+  else if (k === 'escape') alternarMapa(false);
+  else if (k === 'enter') pegarEntregar();
+  else if (k === 'n') { if(e.shiftKey){ hora=(hora+1)%24; cicloHora=false; } else cicloHora=!cicloHora; aplicarHora(); }
+  else if (k === 'h') document.body.classList.toggle('sem-hud');
 });
 addEventListener('keyup', (e) => teclas.delete(e.key.toLowerCase()));
 addEventListener('blur', () => { teclas.clear(); arrastando = false; });
 let arrastando = false, px = 0, py = 0;
-addEventListener('pointerdown', (e) => { arrastando = true; px = e.clientX; py = e.clientY; });
+addEventListener('pointerdown', (e) => { if(e.target!==renderer.domElement) return; arrastando = true; px = e.clientX; py = e.clientY; });
 addEventListener('pointerup', () => arrastando = false);
 addEventListener('pointermove', (e) => {
   if (!arrastando) return;
@@ -304,44 +378,98 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// ---- Minimapa: folha, rio, favo, praça, jogador ----
-const mapa = document.getElementById('minimapa').getContext('2d');
-function desenharMinimapa() {
-  const W = 168, H = 122, sx = (x) => W / 2 + x * 0.115, sz = (z) => H / 2 + z * 0.115;
-  mapa.clearRect(0, 0, W, H);
-  mapa.fillStyle = '#1d6f7a'; mapa.fillRect(0, 0, W, H);
-  mapa.fillStyle = '#4a7d3a';
-  mapa.beginPath(); mapa.ellipse(W / 2, H / 2, 620 * 0.115, 430 * 0.115, 0, 0, 7); mapa.fill();
-  mapa.strokeStyle = '#7fd4d9'; mapa.lineWidth = 3; mapa.beginPath();
-  for (let x = -620; x <= 620; x += 40) { const X = sx(x), Y = sz(rioZ(x)); x === -620 ? mapa.moveTo(X, Y) : mapa.lineTo(X, Y); }
-  mapa.stroke();
-  mapa.strokeStyle = 'rgba(255,232,180,.65)'; mapa.lineWidth = 1;
-  for (const [x, z] of centros) {
-    mapa.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = i * Math.PI / 3 + Math.PI / 6;
-      const X = sx(x + Math.cos(a) * R_HEX), Y = sz(z + Math.sin(a) * R_HEX);
-      i ? mapa.lineTo(X, Y) : mapa.moveTo(X, Y);
-    }
-    mapa.closePath(); mapa.stroke();
-  }
-  mapa.fillStyle = '#ffd98a'; mapa.font = '11px Georgia';
-  mapa.fillText('★', sx(0) - 4, sz(0) + 4); mapa.fillText('N', W - 14, 14);
-  const jx = modo === 'orbita' ? orbita.alvo.x : jogador.x;
-  const jz = modo === 'orbita' ? orbita.alvo.z : jogador.z;
-  mapa.save(); mapa.translate(sx(jx), sz(jz)); mapa.rotate(Math.atan2(Math.sin(yaw), -Math.cos(yaw)));
-  mapa.fillStyle = '#fff'; mapa.beginPath();
-  mapa.moveTo(0, -6); mapa.lineTo(4, 5); mapa.lineTo(-4, 5); mapa.closePath(); mapa.fill();
-  mapa.restore();
+// ---- Minimapa legado: moldura, zoom +/-, escala, norte, planta favo ----
+function desenharMinimapa(canvas=$('minimapa')) {
+  const ctx=canvas.getContext('2d'), W=canvas.width, H=canvas.height;
+  const escalaBase=Math.min(W,H)/1420, u=escalaBase*zoomMapa;
+  const jx=modo==='orbita'?orbita.alvo.x:jogador.x, jz=modo==='orbita'?orbita.alvo.z:jogador.z;
+  const cx=zoomMapa>1?Math.max(-620+W/2/u,Math.min(620-W/2/u,jx)):0;
+  const cz=zoomMapa>1?Math.max(-500+H/2/u,Math.min(500-H/2/u,jz)):0;
+  const sx=(x)=>W/2+(x-cx)*u, sz=(z)=>H/2+(z-cz)*u;
+  ctx.clearRect(0,0,W,H); ctx.fillStyle='#14405c'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#4a7d3a'; ctx.strokeStyle='#f3e6c4'; ctx.lineWidth=Math.max(1,W/180);
+  ctx.beginPath(); ctx.ellipse(sx(0),sz(0),620*u,430*u,0,0,7); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle='#7fd4d9'; ctx.lineWidth=Math.max(2,9*u); ctx.beginPath();
+  for(let x=-620;x<=620;x+=30){const X=sx(x),Y=sz(rioZ(x)); x===-620?ctx.moveTo(X,Y):ctx.lineTo(X,Y);}
+  ctx.stroke();
+  ctx.strokeStyle='rgba(255,232,180,.65)'; ctx.lineWidth=1;
+  for(const [x,z] of centros){ ctx.beginPath();
+    for(let i=0;i<6;i++){const a=i*Math.PI/3+Math.PI/6,X=sx(x+Math.cos(a)*R_HEX),Y=sz(z+Math.sin(a)*R_HEX); i?ctx.lineTo(X,Y):ctx.moveTo(X,Y);}
+    ctx.closePath(); ctx.stroke(); }
+  ctx.strokeStyle='rgba(217,179,106,.9)'; ctx.lineWidth=Math.max(1.5,W/120);
+  for(const [x1,z1,x2,z2] of ROTA_Y){ctx.beginPath();ctx.moveTo(sx(x1),sz(z1));ctx.lineTo(sx(x2),sz(z2));ctx.stroke();}
+  ctx.fillStyle='#ffd98a'; ctx.font=`bold ${Math.max(10,W/16)}px Georgia`;
+  ctx.fillText('★ Praça',sx(0)+4,sz(0)-4);
+  ctx.fillText('▦ Galpão',sx(GALPAO[0])+4,sz(GALPAO[1])-4);
+  ctx.fillText('N',W-16,16);
+  const metros=[256,128,64,32].find(m=>m*u<W*0.38)||32;
+  ctx.strokeStyle='#f3e6c4'; ctx.lineWidth=2; ctx.beginPath();
+  ctx.moveTo(10,H-12); ctx.lineTo(10+metros*u,H-12); ctx.stroke();
+  ctx.fillStyle='#f3e6c4'; ctx.font=`${Math.max(9,W/20)}px Georgia`;
+  ctx.fillText(metros+' m',10,H-16);
+  ctx.fillText('praça a '+Math.round(Math.hypot(jogador.x,jogador.z))+' m',10,16);
+  ctx.save(); ctx.translate(sx(jx),sz(jz)); ctx.rotate(Math.atan2(Math.sin(yaw),-Math.cos(yaw)));
+  ctx.fillStyle='#fff'; ctx.beginPath(); ctx.moveTo(0,-7); ctx.lineTo(4.5,5); ctx.lineTo(-4.5,5); ctx.closePath(); ctx.fill(); ctx.restore();
 }
+function passoZoom(dir){
+  const i=NIVEIS_ZOOM.indexOf(zoomMapa);
+  zoomMapa=NIVEIS_ZOOM[Math.min(NIVEIS_ZOOM.length-1,Math.max(0,i+dir))];
+  desenharMinimapa(); if($('mapaFundo').classList.contains('aberto')) desenharMinimapa($('mapaGrande'));
+}
+// ---- Botoes legados: qualidade, vistas, laterais ----
+const ICONES=['M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6','M12 21v-7M12 14L5 5M12 14l7-9',
+ 'M12 3l8 5v8l-8 5-8-5V8zM12 8l4 2.5v5L12 18l-4-2.5v-5z','M2 16c3-3 5 3 8 0s5 3 8 0l4 0M2 21c3-3 5 3 8 0s5 3 8 0l4 0M12 3v10M7 8h10',
+ 'M12 3l8 5v8l-8 5-8-5V8zM12 21v-8M12 13c-3 0-5-2-5-5 3 0 5 2 5 5zm0 0c3 0 5-2 5-5-3 0-5 2-5 5z',
+ 'M2 20l7-12 4 6 3-4 6 10z','M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z',
+ 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18'];
+for(let i=1;i<=8;i++){
+  const b=document.createElement('button'); b.type='button'; b.className='placa';
+  b.title=i+' · '+VISTAS[i][0]+(i===8?' (0)':''); b.setAttribute('aria-label',b.title); b.setAttribute('aria-pressed','false');
+  b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${ICONES[i-1]}"/></svg><span class="num">${i}</span>`;
+  b.addEventListener('pointerdown',e=>e.stopPropagation());
+  b.addEventListener('click',()=>{irVista(i); b.blur();});
+  $('sites').append(b);
+}
+const QUAL={baixo:{dpr:1,sombra:1024},medio:{dpr:1.5,sombra:2048},alto:{dpr:2,sombra:4096}};
+function aplicarQualidade(q){
+  qualidade=q; const cfg=QUAL[q];
+  renderer.setPixelRatio(Math.min(devicePixelRatio,cfg.dpr)); renderer.setSize(innerWidth,innerHeight);
+  if(sun.shadow.mapSize.x!==cfg.sombra){ sun.shadow.mapSize.set(cfg.sombra,cfg.sombra);
+    if(sun.shadow.map){sun.shadow.map.dispose(); sun.shadow.map=null;} }
+  $('qAviso').textContent=' · '+q; atualizarHud();
+}
+for(const [q,rotulo] of [['baixo','Baixo'],['medio','Médio'],['alto','Alto']]){
+  const b=document.createElement('button'); b.type='button'; b.dataset.q=q; b.textContent=rotulo;
+  b.setAttribute('aria-pressed',q===qualidade);
+  b.addEventListener('pointerdown',e=>e.stopPropagation());
+  b.addEventListener('click',()=>{aplicarQualidade(q); b.blur();});
+  $('qualidade').append(b);
+}
+const ligar=(id,fn)=>{const el=$(id); el.addEventListener('pointerdown',e=>e.stopPropagation());
+  el.addEventListener('click',()=>{fn(); el.blur();});};
+ligar('flashBtn',()=>{flash=!flash; atualizarHud();});
+ligar('som',alternarSom);
+ligar('horaBtn',()=>{cicloHora=!cicloHora; aplicarHora();});
+ligar('avatarBtn',()=>{modo=modo==='orbita'?'terceira':'orbita'; atualizarHud();});
+ligar('acao',pegarEntregar);
+ligar('zoomMais',()=>passoZoom(1)); ligar('zoomMenos',()=>passoZoom(-1));
+ligar('mapaX',()=>alternarMapa(false));
+$('minimapa').addEventListener('pointerdown',e=>e.stopPropagation());
+$('minimapa').addEventListener('click',()=>alternarMapa(true));
 
 aplicarHora();
-let antes = performance.now(), mapaTimer = 0;
+let antes = performance.now(), mapaTimer = 0, frames=0, fpsTimer=performance.now();
 renderer.setAnimationLoop(() => {
   const agora = performance.now(), dt = Math.min(0.05, (agora - antes) / 1000); antes = agora;
   const frente = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
   const lado = new THREE.Vector3(frente.z, 0, -frente.x);
-  const v = (teclas.has('shift') ? 30 : 9) * dt * (modo === 'orbita' ? 4 : 1);
+  const andando=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].some(k=>teclas.has(k));
+  flashCarga=Math.min(1,Math.max(0,flashCarga+((flash&&andando)?dt/2:-dt/0.45)));
+  if(construindo){ epoca=Math.min(1,epoca+dt/10); aplicarEpoca();
+    if(epoca>=1){construindo=false; hudText.textContent='Kuralis construída · '+eraNome();} }
+  if(cicloHora){ hora=(hora+dt/10)%24; aplicarHora(); }
+  const multFlash=1+flashCarga*4, multCarga=carregando?0.75:1;
+  const v = (teclas.has('shift') ? 30 : 9) * dt * (modo === 'orbita' ? 4 : 1) * multFlash * multCarga;
   const alvo = modo === 'orbita' ? orbita.alvo : jogador;
   const diag = (teclas.has('w') || teclas.has('s')) && (teclas.has('a') || teclas.has('d')) ? Math.SQRT1_2 : 1;
   if (teclas.has('w') || teclas.has('arrowup')) alvo.addScaledVector(frente, v * diag);
@@ -349,8 +477,8 @@ renderer.setAnimationLoop(() => {
   if (teclas.has('a') || teclas.has('arrowleft')) alvo.addScaledVector(lado, -v * diag);
   if (teclas.has('d') || teclas.has('arrowright')) alvo.addScaledVector(lado, v * diag);
   if (modo === 'orbita') {
-    if (teclas.has('q')) orbita.raio = Math.min(1200, orbita.raio + 220 * dt);
-    if (teclas.has('e')) orbita.raio = Math.max(18, orbita.raio - 220 * dt);
+    if (teclas.has('q')) orbita.raio = Math.min(1200, orbita.raio + 220 * dt * (teclas.has('shift')?2:1));
+    if (teclas.has('e')) orbita.raio = Math.max(18, orbita.raio - 220 * dt * (teclas.has('shift')?2:1));
     camera.position.set(
       orbita.alvo.x + Math.sin(yaw) * Math.cos(pitch) * orbita.raio,
       orbita.alvo.y + Math.sin(Math.max(0.06, pitch)) * orbita.raio,
@@ -359,7 +487,7 @@ renderer.setAnimationLoop(() => {
     avatar.visible = true;
     avatar.position.set(jogador.x, chaoY(jogador.x, jogador.z) + 0.45, jogador.z);
   } else {
-    for (const [cx, cz] of casasPos) { // colisao circular barata com casas
+    for (const [cx, cz] of (flashCarga>0.25?[]:casasPos)) { // colisao circular; Flash ignora
       const dx = jogador.x - cx, dz = jogador.z - cz, d2 = dx * dx + dz * dz;
       if (d2 < 36 && d2 > 0.01) { const d = Math.sqrt(d2); jogador.x = cx + dx / d * 6; jogador.z = cz + dz / d * 6; }
     }
@@ -370,11 +498,28 @@ renderer.setAnimationLoop(() => {
     avatar.rotation.y = Math.atan2(frente.x, frente.z);
     avatar.visible = modo === 'terceira';
     if (modo === 'pe') camera.position.set(jogador.x, gy + 2.15, jogador.z);
-    else camera.position.set(jogador.x - frente.x * 7.5, gy + 3.6, jogador.z - frente.z * 7.5);
+    if(modo==='terceira'){
+      if(teclas.has('q')) distTerceira=Math.min(15,distTerceira+8*dt);
+      if(teclas.has('e')) distTerceira=Math.max(4,distTerceira-8*dt);
+      camera.position.set(jogador.x-frente.x*distTerceira, gy+1.2+distTerceira*0.32, jogador.z-frente.z*distTerceira);
+    }
     camera.lookAt(camera.position.clone().add(new THREE.Vector3(
       Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))));
   }
   scene.fog.density = modo === 'orbita' ? Math.min(0.0016, Math.max(0.00035, 0.9 / (orbita.raio + 450))) : 0.0016;
-  if (agora - mapaTimer > 200) { mapaTimer = agora; desenharMinimapa(); }
+  frames++;
+  if (agora - mapaTimer > 200) { mapaTimer = agora; desenharMinimapa();
+    if($('mapaFundo').classList.contains('aberto')) desenharMinimapa($('mapaGrande'));
+    const fps=Math.round(frames*1000/Math.max(1,agora-fpsTimer)); frames=0; fpsTimer=agora;
+    fpsEl.textContent='· '+fps+' FPS · '+(renderer.backend.isWebGPUBackend?'WebGPU':'WebGL2')+' · '+qualidade
+      +(flash?' · FLASH '+Math.round(flashCarga*100)+'%':'')+' · '+horaTxt()+(cicloHora?' ▸':'');
+    atualizarHud();
+    $('rosa').setAttribute('transform','rotate('+(-yaw*180/Math.PI+180)+')');
+    const [ax,az]=alvoAtual();
+    const rumoAlvo=Math.atan2(ax-jogador.x,-(az-jogador.z));
+    $('objSeta').setAttribute('transform','rotate('+((rumoAlvo-yaw-Math.PI)*180/Math.PI)+')');
+    const frac=modo==='orbita'?Math.log(orbita.raio/18)/Math.log(1200/18):0.15;
+    $('medidorPino').style.bottom=(Math.min(1,Math.max(0,frac))*100)+'%';
+  }
   renderer.render(scene, camera);
 });

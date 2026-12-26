@@ -15,6 +15,13 @@ assert.match(js, /naPonte/);
 assert.match(js, /VISTAS/);
 assert.match(js, /desenharMinimapa/);
 assert.match(html, /id="minimapa"/);
+for (const id of ['hud','objetivo','teclas','qualidade','sites','bussola','medidor','jogoHud','mapaFundo','zoomMais','flashBtn','avatarBtn','horaBtn','som','acao'])
+  assert.match(html, new RegExp('id="'+id+'"'), 'HUD legado: '+id);
+assert.match(html, /--latao:#d9b36a/);
+assert.match(html, /pegar\/entregar/);
+for (const fn of ['alternarSom','pegarEntregar','alternarMapa','aplicarEpoca','aplicarQualidade','passoZoom','NIVEIS_ZOOM'])
+  assert.match(js, new RegExp(fn), 'comando legado: '+fn);
+assert.doesNotMatch(js, /zepelim|dirigivel/i);
 assert.match(html, /\.\.\/\?ilha=grande/);
 const template = readFileSync(new URL('./template.html', import.meta.url), 'utf8');
 const raiz = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
