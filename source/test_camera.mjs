@@ -111,14 +111,15 @@ t('oclusão refinada: borda suave da casa, copa grande colide, longe sem parede'
   // planta retangular: canto do telhado (3,4x2,85) dentro, lateral fora
   assert.equal(C.distForaRetangulo(3.4, 2.85, 3.4, 2.85), 0);
   assert(C.distForaRetangulo(0, 4, 3.4, 2.85) > 1);
-  // árvore grande (espécie 1, tam 3): topo ~8,3 colide no centro e na borda
-  const copa = C.pisoCopaArvore(5, 3, 1, 0);
-  assert(copa > 13 && copa < 13.6, 'topo da copa: ' + copa);
-  const raio = 0.62 * 3 * 0.45;
-  assert(Math.abs(C.pisoCopaArvore(5, 3, 1, raio) - (5 + 0.75 * 3 * 1.9)) < 1e-9,
+  // árvore real grande (espécie 1, 30 m): topo 0,03 km colide no centro/borda
+  const tam30 = 30 / (1.45 * 1.9) * 0.001;
+  const copa = C.pisoCopaArvore(5, tam30, 1, 0);
+  assert(Math.abs(copa - 5.03) < 1e-9, 'topo da copa: ' + copa);
+  const raio = 0.62 * tam30 * 0.45;
+  assert(Math.abs(C.pisoCopaArvore(5, tam30, 1, raio) - (5 + 0.75 * tam30 * 1.9)) < 1e-9,
     'borda da copa contínua');
-  assert.equal(C.pisoCopaArvore(5, 3, 1, raio + 2), -Infinity);
-  assert.equal(C.pisoCopaArvore(5, 1, 0, 0), -Infinity); // pequena/arbusto não colide
+  assert.equal(C.pisoCopaArvore(5, tam30, 1, raio + 0.01), -Infinity);
+  assert.equal(C.pisoCopaArvore(5, 8 / 1.45 * 0.001, 0, 0), -Infinity); // 8 m não colide
 });
 
 t('toque refinado: pinça sem salto e inércia que para', () => {

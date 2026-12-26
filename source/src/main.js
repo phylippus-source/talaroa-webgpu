@@ -71,13 +71,9 @@ function indiceVistaAtiva(cx, cz, preferida) {
 }
 // VISTAS_FOCO_FIM
 
-// Câmera exploradora (22/12/2026): descer até a rua da vila sem entrar
-// dentro do símbolo. Os props de diorama mandam no piso da descida: casa
-// tem planta ~6,6x5,6 km, altura ~4,9 Y (x1,25 = 6,1), espaçamento 8 km,
-// vila raio 44 km; árvore chega a ~8,8 Y de topo. DIST_MIN=12 fica fora
-// da casa/copa e, com o FOV alargado em retrato (meiaFov), uma casa cabe
-// na largura da tela do Moto G52 (visível ~7,7 km a 12 de distância).
-// Abaixo disso só reescalando props — não é câmera, é outra arte.
+// Câmera exploradora (22/12/2026): DIST_MIN=12 km no mapa-mundo; casa
+// e arvore do mapa sao metros reais (26/12/2026) e somem nessa
+// distancia — rua de verdade e o recorte 1:1, nao o mapa geral.
 // Alvo na altura do terreno (targetY em S, suavizado no moveCamera):
 // pitch negativo = câmera abaixo do alvo olhando pro horizonte/céu, e a
 // colisão (pisoCamera) impede enterrar. Funções puras entre sentinelas
@@ -270,20 +266,41 @@ function pisoComBorda(baseY, topoY, dFora, folga) {
 // telhado (meia-diagonal ~4,3) fora da colisão e inflava as laterais.
 const distForaRetangulo = (lx, lz, hx, hz) =>
   Math.hypot(Math.max(Math.abs(lx) - hx, 0), Math.max(Math.abs(lz) - hz, 0));
+// Escala real do mapa (26/12/2026, pedido do Phylippus): objeto do
+// mapa-mundo em METROS reais sobre wx/wz em km — casa 7-9 m, arvore
+// 6-38 m, sem inflar p/ leitura; de longe some/vira ponto de cidade
+// (quem marca cidade e terreno/minimapa). Relevo segue exagero 12x
+// (decisao D4 dele) e dirigivel/deck seguem simbolo pilotavel 0,16 —
+// excecao declarada, nao escala de casa/arvore. ESCALA_REAL_INICIO
+const M_PARA_KM = 0.001;
+const LARGURA_CASA_M = [[7.4,1.4],[7.0,1.2],[7.8,1.2],[7.2,1.4],[7.0,1.0]]; // [base,var] por tipo
+const MORPH_X_CASA = [1.0, 0.86, 1.25, 0.92, 0.95]; // morph.x do shader
+// Malha da casa tem telhado 6,6 m de largura: escala inst p/ largura alvo.
+const escalaCasaReal = (tipo, larguraM) =>
+  larguraM / (6.6 * (MORPH_X_CASA[tipo | 0] || 1)) * M_PARA_KM;
+const larguraCasaM = (tipo, escala) =>
+  6.6 * (MORPH_X_CASA[tipo | 0] || 1) * escala / M_PARA_KM;
+const ALTURA_ARVORE_M = [[12,10],[25,13],[15,9],[6,5]]; // [base,var] por especie
+const ESCALA_COPA = [[1, 1], [0.45, 1.9], [0.7, 1.35], [1.5, 0.55]]; // [xz, y] por espécie
+// Cone tem topo 1,45: tamanho inst p/ altura alvo em metros reais.
+const tamanhoArvoreReal = (especie, alturaM) =>
+  alturaM / (1.45 * (ESCALA_COPA[especie] || ESCALA_COPA[0])[1]) * M_PARA_KM;
+const alturaArvoreM = (especie, tamanho) =>
+  1.45 * tamanho * (ESCALA_COPA[especie] || ESCALA_COPA[0])[1] / M_PARA_KM;
+// ESCALA_REAL_FIM
 // Piso da copa de árvore grande: cone real da geometria (raio 0,62 e topo
 // 1,45 no espaço do cone, escalas por espécie iguais às do vertex shader).
 // Dentro do raio o piso é a superfície do cone; fora, desce na folga até a
-// base. Árvore pequena/arbusto da fibra (topo < 3,4 Y) não colide: câmera
-// de rua passa por cima dela pelo piso do terreno, sem virar parede.
-const ESCALA_COPA = [[1, 1], [0.45, 1.9], [0.7, 1.35], [1.5, 0.55]]; // [xz, y] por espécie
+// base. Árvore com topo < 12 m não colide: câmera passa por cima dela
+// pelo piso do terreno, sem virar parede invisivel.
 function pisoCopaArvore(baseY, tamanho, especie, r) {
   const esc = ESCALA_COPA[especie] || ESCALA_COPA[0];
   const topo = 1.45 * tamanho * esc[1];
-  if (!(topo >= 3.4) || !isFinite(r)) return -Infinity;
+  if (!(topo >= 0.012) || !isFinite(r)) return -Infinity;
   const raio = 0.62 * tamanho * esc[0];
   if (r <= raio) return baseY + tamanho * esc[1] * (1.45 - 0.70 * (r / raio));
   return pisoComBorda(baseY, baseY + 0.75 * tamanho * esc[1],
-    r - raio, Math.max(0.5, raio * 0.6));
+    r - raio, Math.max(0.002, raio * 0.6));
 }
 // Toque refinado (item 5/5), lógica pura: pinça com limiar (dedos colados
 // não viram zoom hipersensível — reancora quando a abertura passa de
@@ -2532,10 +2549,9 @@ function initGL(note) {
     if(species>0.5 && species<1.5){ p.xz*=0.45; p.y*=1.9; }
     else if(species>1.5 && species<2.5){ p.xz*=0.7; p.y*=1.35; }
     else if(species>2.5){ p.xz*=1.5; p.y*=0.55; }
-    // Impostor continuo: longe, o cone achata e alarga ate disco de copa
-    // (leitura aerea de mata); nuvem/passaro/pluma encolhem um pouco.
-    if (modo > 0.5) { p.y *= mix(1.0, 0.38, imp); p.xz *= mix(1.0, 1.45, imp); }
-    else p *= mix(1.0, 0.75, imp);
+    // Sem impostor na arvore do mapa (26/12/2026): tamanho real nao
+    // achata/alarga p/ leitura; nuvem/passaro/pluma encolhem um pouco.
+    if (modo < 0.5) p *= mix(1.0, 0.75, imp);
     vec3 col=icol; vtronco=0.0; vuv=vec2(0.0);
     if(modo>0.5){
       float h1=fract(float(gl_InstanceID)*0.6180339887);
@@ -2828,10 +2844,16 @@ function initGL(note) {
     if (alt < 20 || alt > 1900 || moist < 0.32 || tMapData[i + 2] > 0.16 || rnd() > moist) continue;
     const wx = (gx / 512 - 0.5) * 1000, wz = (gz / 512 - 0.5) * 1000;
     let size, col, species;
-    if (alt < 120 && moist > 0.55) { species = 1; size = 2.2 + rnd(); col = [0.07, 0.40, 0.22]; }
-    else if (alt > 1300) { species = 2; size = 1.6 + rnd() * 0.8; col = [0.06, 0.28, 0.18]; }
-    else if (moist < 0.48) { species = 3; size = 0.7 + rnd() * 0.5; col = [0.42, 0.48, 0.15]; }
-    else { species = 0; size = 1.3 + rnd() * 1.2; col = [0.10 + rnd() * 0.05, 0.40 + rnd() * 0.10, 0.12]; }
+    if (alt < 120 && moist > 0.55) species = 1;
+    else if (alt > 1300) species = 2;
+    else if (moist < 0.48) species = 3;
+    else species = 0;
+    size = tamanhoArvoreReal(species,
+      ALTURA_ARVORE_M[species][0] + rnd() * ALTURA_ARVORE_M[species][1]);
+    col = species === 1 ? [0.07, 0.40, 0.22]
+      : species === 2 ? [0.06, 0.28, 0.18]
+      : species === 3 ? [0.42, 0.48, 0.15]
+      : [0.10 + rnd() * 0.05, 0.40 + rnd() * 0.10, 0.12];
     if (species > 0) size = -(species * 10 + size);
     inst.set([wx, alt * ALT_TO_Y, wz, size], placed * 4);
     icol.set(col, placed * 3);
@@ -2870,7 +2892,7 @@ function initGL(note) {
   });
   const instBuf = buffer(instOrd);
   const icolBuf = buffer(icolOrd);
-  // Hash espacial só das árvores grandes (topo >= 3,4 Y) p/ a colisão da
+  // Hash espacial só das árvores grandes (topo >= 12 m) p/ a colisão da
   // câmera: célula de 4 km, consulta 3x3 em pisoArvores. Construído uma
   // vez sobre instOrd (a ordem desenhada); perto da câmera a fração LOD
   // da célula é 1, então toda árvore colidível está desenhada. Sem RNG,
@@ -2881,7 +2903,7 @@ function initGL(note) {
   for (let i = 0; i < placed; i++) {
     const w = instOrd[i * 4 + 3], sp = w < 0 ? Math.floor(-w / 10) : 0;
     const tam = Math.abs(w) - sp * 10;
-    if (1.45 * tam * (ESCALA_COPA[sp] || ESCALA_COPA[0])[1] < 3.4) continue;
+    if (1.45 * tam * (ESCALA_COPA[sp] || ESCALA_COPA[0])[1] < 0.012) continue; // topo < 12 m nao colide
     const chave = celulaColisao(instOrd[i * 4], instOrd[i * 4 + 2]);
     if (!arvoresGrandes.has(chave)) arvoresGrandes.set(chave, []);
     arvoresGrandes.get(chave).push(i);
@@ -2905,7 +2927,7 @@ function initGL(note) {
   const CLOUDS = 270;
   const cloudInst = new Float32Array(CLOUDS * 4), cloudCol = new Float32Array(CLOUDS * 3);
   for (let i = 0; i < CLOUDS; i += 3) {
-    const cx = (rnd() - 0.5) * 1500, cy = 95 + rnd() * 30, cz = (rnd() - 0.5) * 1500, cs = 10 + rnd() * 14;
+    const cx = (rnd() - 0.5) * 1500, cy = 95 + rnd() * 30, cz = (rnd() - 0.5) * 1500, cs = 0.5 + rnd() * 1.0; // cumulo 1-3 km de largura
     for (let j = 0; j < 3; j++) {
       cloudInst.set([cx + (rnd() - 0.5) * cs * 1.6, cy + (rnd() - 0.5) * 5, cz + (rnd() - 0.5) * cs, cs * (0.55 + rnd() * 0.6)], (i + j) * 4);
       cloudCol.set([0.96, 0.98, 1.0], (i + j) * 3);
@@ -2915,7 +2937,7 @@ function initGL(note) {
   const BIRDS = 240;
   const birdInst = new Float32Array(BIRDS * 4), birdCol = new Float32Array(BIRDS * 3);
   for (let i = 0; i < BIRDS; i++) {
-    birdInst.set([(rnd() - 0.5) * 900, 34 + rnd() * 26, (rnd() - 0.5) * 900, 0.55 + rnd() * 0.45], i * 4);
+    birdInst.set([(rnd() - 0.5) * 900, 34 + rnd() * 26, (rnd() - 0.5) * 900, 0.0002 + rnd() * 0.0002], i * 4); // envergadura ~1 m
     birdCol.set([0.12, 0.12, 0.16], i * 3);
   }
   const birdInstBuf = buffer(birdInst), birdColBuf = buffer(birdCol);
@@ -2928,9 +2950,9 @@ function initGL(note) {
   const plumeInstBuf = buffer(plumeInst), plumeColBuf = buffer(plumeCol);
   const plumaCentro = [kura.wx + 15, 78, kura.wz]; // esfera r=55 p/ frustum culling
 
-  // Casa modular de diorama (item 4/5): kit fundação/estrutura/cobertura/
-  // anexo no mesmo mesh instanciado, atlas procedural de sempre. Vila em
-  // Kuralis, Mandlav só no Alto. Escala é símbolo de diorama, como a árvore.
+  // Casa modular (item 4/5): kit fundação/estrutura/cobertura/anexo no
+  // mesmo mesh instanciado, atlas procedural de sempre. Escala em metros
+  // reais (26/12/2026): 7-9 m de largura, silo/galpao/lote idem.
   // aMod diz o módulo de cada vértice; inst2.w é o hash da posição. O
   // estágio sai de hash + uEpoca (mesma conta de progressoCasa) e cada
   // módulo cresce do seu âncora na janela dele — montagem em estágios sem
@@ -2996,9 +3018,7 @@ function initGL(note) {
     q.y = q.y<0.7 ? q.y*morph.z : q.y<2.7 ? yF+(q.y-0.7)*alturas.x
           : yP+(q.y-2.7)*alturas.y;
     q.x*=morph.x; q.z*=morph.y*(modulo>1.5&&modulo<2.5?alturas.z:1.0);
-    vec3 p=q*inst2.x;
-    float impCasa = smoothstep(uLod.x, uLod.y, distCasa);
-    p.y *= mix(1.0, 0.45, impCasa); p.xz *= mix(1.0, 1.25, impCasa);
+    vec3 p=q*inst2.x; // metros reais (inst2.x ~0,001): sem impostor
     p=vec3(p.x*c+p.z*sn, p.y, -p.x*sn+p.z*c)+inst.xyz;
     vec3 nLoc=normalize(vec3(nor.x/morph.x, nor.y/max(faixaY,0.2), nor.z/morph.y));
     vnor=vec3(nLoc.x*c+nLoc.z*sn, nLoc.y, -nLoc.x*sn+nLoc.z*c);
@@ -3182,10 +3202,8 @@ function initGL(note) {
   casaFace([[6.2,0,2.2],[6.2,0,-2.2],[6.2,2.2,-2.2],[6.2,2.2,2.2]],'madeira',E,5);
   casaFace([[2.85,2.2,2.45],[6.35,2.2,2.45],[6.35,3.15,0],[2.85,3.15,0]],'palha',E,5);
   casaFace([[6.35,2.2,-2.45],[2.85,2.2,-2.45],[2.85,3.15,0],[6.35,3.15,0]],'palha',E,5);
-  // Escala e rua (frente 3): o que a camera a distancia 12 ve — lote
-  // hexagonal (urbanismo canonico), caminho da porta e cerca. Tudo plano
-  // no mesmo mesh, sem colisao e sem quebrar a escala sagrada: e o
-  // quarteirao-simbolo ao redor da casa-simbolo. Cerca e detalhe.
+  // Lote hexagonal (urbanismo canonico), caminho da porta e cerca, em
+  // metros reais no mesmo mesh. Cerca e detalhe.
   for (let k=0;k<6;k++) {
     const a0=k*Math.PI/3, a1=(k+1)*Math.PI/3; // segmento k=1 centrado em +z: frente da porta
     const P=(r,a)=>[Math.cos(a)*r,0.12,Math.sin(a)*r];
@@ -3229,16 +3247,17 @@ function initGL(note) {
   // altMin, altMax, rioMax]. Kuralis/Mandlav primeiro, nas posicoes de
   // sempre; Centralis nasce alto (alt mediana ~1400), Suralis desce a
   // costa SE seca, Vale no eixo do Talavai, Marciano na borda da foz.
+  // Raio em km de bairro/vila real (26/12/2026): casa de 7-9 m nao
+  // espalha por 44 km; cidade vira ponto no mapa geral.
   const VILAS_CASA = [
-    [REF_SITES[4].wx+10, REF_SITES[4].wz+14, 48, 44, 0.70, 0, 8, 650, 0.25],
-    [REF_SITES[3].wx+8,  REF_SITES[3].wz+4,  32, 34, 0.55, 0, 8, 650, 0.25],
-    [REF_SITES[2].wx,    REF_SITES[2].wz,    20, 30, 1.20, 1, 900, 1900, 0.25],
-    [REF_SITES[5].wx+57, REF_SITES[5].wz-14, 16, 36, 0.70, 2, 8, 650, 0.25],
-    [-145, 124, 16, 30, 0.90, 3, 300, 900, 0.25],
-    [REF_SITES[7].wx-25, REF_SITES[7].wz+25, 16, 28, 0.70, 4, -30, 120, 0.60]
+    [REF_SITES[4].wx+10, REF_SITES[4].wz+14, 48, 1.5, 0.70, 0, 8, 650, 0.25],
+    [REF_SITES[3].wx+8,  REF_SITES[3].wz+4,  32, 1.2, 0.55, 0, 8, 650, 0.25],
+    [REF_SITES[2].wx,    REF_SITES[2].wz,    20, 1.0, 1.20, 1, 900, 1900, 0.25],
+    [REF_SITES[5].wx+57, REF_SITES[5].wz-14, 16, 1.2, 0.70, 2, 8, 650, 0.25],
+    [-148, 124, 16, 1.0, 0.90, 3, 300, 900, 0.25], // margem: centro antigo caia no rio
+    [REF_SITES[7].wx-25, REF_SITES[7].wz+25, 16, 0.9, 0.70, 4, -30, 120, 0.60]
   ];
   const TELHA_CASA = [0.45, 0.90, 0.00, 0.70, 0.20]; // prob. telha por tipo
-  const ESCALA_CASA = [[0.85,0.40],[0.95,0.35],[0.80,0.25],[0.85,0.40],[0.85,0.40]];
   VILAS_CASA.forEach(([cx,cz,meta,raio,declMax,tipo,altMin,altMax,rioMax], vila) => {
     centrosVila.push([cx, cz]); let feitas=0, tent=0;
     while (feitas<meta && tent++<meta*300) {
@@ -3246,24 +3265,25 @@ function initGL(note) {
       const wx=cx+Math.cos(ang)*r, wz=cz+Math.sin(ang)*r, t=sampleTMap(wx,wz);
       if (t.alt<altMin || t.alt>altMax || t.river>rioMax) continue;
       if (mascaraFibra(t.alt, t.moist, wx, wz) > 0.5) continue; // casa nao nasce em talhao (ultimo uso do RNG: nada desloca depois)
-      const declive=Math.max(Math.abs(groundHeight(wx+3,wz)-groundHeight(wx-3,wz)),
-                             Math.abs(groundHeight(wx,wz+3)-groundHeight(wx,wz-3)));
+      const declive=Math.max(Math.abs(groundHeight(wx+0.01,wz)-groundHeight(wx-0.01,wz)),
+                             Math.abs(groundHeight(wx,wz+0.01)-groundHeight(wx,wz-0.01)));
       if (declive>declMax) continue;
       let perto=false;
       for (let i=0;i<casaInst.length;i+=4)
-        if (Math.hypot(casaInst[i]-wx,casaInst[i+2]-wz)<8){ perto=true; break; }
+        if (Math.hypot(casaInst[i]-wx,casaInst[i+2]-wz)<0.03){ perto=true; break; } // lote 30 m
       if (perto) continue;
       const rot=Math.atan2(cx-wx,cz-wz)+(rnd()-0.5)*0.6;
-      casaInst.push(wx,groundHeight(wx,wz)-0.35,wz,rot);
-      // inst2: escala, tipo+(telha?0,5:0), tom, hash da posicao.
-      const esc=ESCALA_CASA[tipo];
-      casaInst2.push(esc[0]+rnd()*esc[1], tipo+(rnd()<TELHA_CASA[tipo]?0.5:0),
+      casaInst.push(wx,groundHeight(wx,wz)-0.00035,wz,rot); // fundacao 0,35 m enterrada
+      // inst2: escala real (largura 7-9 m), tipo+(telha?0,5:0), tom, hash.
+      const larg=LARGURA_CASA_M[tipo];
+      casaInst2.push(escalaCasaReal(tipo, larg[0]+rnd()*larg[1]),
+        tipo+(rnd()<TELHA_CASA[tipo]?0.5:0),
         0.90+rnd()*0.18, hashCasa(wx, wz));
       casaTipo.push(tipo); casaVila.push(vila);
       feitas++;
     }
   });
-  // Anexo nao invade o vizinho: espacamento minimo e 8 km e a ponta do
+  // Anexo nao invade o vizinho: espacamento minimo e 30 m e a ponta do
   // anexo chega a ~5x escala do centro. Se aponta p/ outra casa, troca o
   // hash pelo vizinho de grade sem anexo (estagio quase nao muda, sem RNG).
   for (let i = 0; i < casaInst.length / 4; i++) {
@@ -3304,15 +3324,15 @@ function initGL(note) {
   // entrar na parede. Sem gate de regime (item 5/5): longe/alto o teto
   // fica abaixo da câmera e não faz nada; o gate antigo deixava entrar
   // na casa a dist>80 com pitch baixo ou pitch alto colado. Quem limita
-  // o custo é a distância aos centros de vila (casa nasce a <=44 do
-  // centro; além de 58 não há planta nem folga p/ colidir). Planta é o
-  // retângulo girado do telhado (3,4x2,85) com borda suave de 1,4 local:
+  // o custo é a distância aos centros de vila (casa nasce a <=1,5 km do
+  // centro; além de 3 km não há planta nem folga p/ colidir). Planta é o
+  // retângulo girado do telhado (3,4x2,85 m) com borda suave de 1,4 m:
   // aproximando, o piso sobe gradual — deslize, não salto. A altura
   // acompanha o estágio da obra (alturaCasa); anexo idem na zona dele.
   function pisoCasas(wx, wz) {
     let pertoVila = false;
     for (const [cx, cz] of centrosVila)
-      if (Math.hypot(wx - cx, wz - cz) < 58) { pertoVila = true; break; }
+      if (Math.hypot(wx - cx, wz - cz) < 3) { pertoVila = true; break; }
     if (!pertoVila) return -Infinity;
     let teto = -Infinity;
     const total = Math.min(QUAL[S.qualidade].casas, casaTotal);
@@ -3322,7 +3342,7 @@ function initGL(note) {
       const obra = progressoCasa(hash, S.epoca);
       if (obra <= 0) continue; // so terreno: nada p/ colidir
       const dx = wx - casaInst[i * 4], dz = wz - casaInst[i * 4 + 2];
-      if (dx * dx + dz * dz > 64) continue; // >8 km: nem planta nem folga
+      if (dx * dx + dz * dz > 0.01) continue; // >100 m: nem planta nem folga
       const base = casaInst[i * 4 + 1];
       const c = Math.cos(casaInst[i * 4 + 3]), sn = Math.sin(casaInst[i * 4 + 3]);
       const lx = (c * dx - sn * dz) / escala, lz = (sn * dx + c * dz) / escala;
@@ -6547,7 +6567,10 @@ function initGL(note) {
     gl.uniform4f(treeU.lod, qLod.lodPerto, qLod.lodLonge, qLod.lodPiso, qLod.lodSome);
     gl.uniform1f(treeU.lodTipo, 0); // arvore: fracao por celula na CPU
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, treeIbo);
-    for (const cel of celulasArvores) {
+    // Arvore real (6-38 m) e subpixel alem de ~6 km da camera, e a
+    // camera do mapa nunca chega a menos de 12 km do centro: nao paga
+    // vertice a toa no G52. Mata de longe e cor do terreno.
+    for (const cel of S.dist < 6 ? celulasArvores : []) {
       // Esfera da celula (125x125 km, copas ate ~23 Y): fora do frustum
       // nem draw call — era o maior custo de vertice da cena do avatar.
       if (!esferaVisivel(planos, cel.cx, 11, cel.cz, 98)) continue;
@@ -6587,9 +6610,9 @@ function initGL(note) {
     // Culling de CPU por centro de vila: unico que zera o custo das casas
     // (early-out no shader so poupa raster). Raro de disparar — casa e
     // barata — mas vista do outro lado da ilha nao paga vertice a toa.
-    const vilaPerto = centrosVila.some(([cx,cz]) =>
+    const vilaPerto = S.dist < 6 && centrosVila.some(([cx,cz]) =>
       Math.hypot(cx-S.camPos[0],cz-S.camPos[2]) < 2400 &&
-      esferaVisivel(planos, cx, 4, cz, 58));
+      esferaVisivel(planos, cx, 4, cz, 58)); // casa 7-9 m: subpixel longe
     if (vilaPerto) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, casaIbo);
       gl.drawElementsInstanced(gl.TRIANGLES,casaIdx.length,gl.UNSIGNED_SHORT,0,Math.min(qual.casas,casaTotal));
