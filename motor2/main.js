@@ -58,10 +58,11 @@ const naFolha = (x, z, margem = 0.96) => (x / 620) ** 2 + (z / 430) ** 2 < marge
 function altura(x, z) {
   const folha = Math.max(0, 1 - ((x / 620) ** 2 + (z / 430) ** 2));
   let h = folha * 16 + Math.sin(x * 0.011) * Math.cos(z * 0.013) * 4 * folha;
-  h -= Math.exp(-((z - rioZ(x)) ** 2) / 180) * 5;
   const d = Math.hypot(x, z), t = Math.min(1, Math.max(0, (d - 190) / 140));
   h *= 0.25 + 0.75 * t * t * (3 - 2 * t); // platô urbano sem penhasco
-  return h - 2;
+  h -= 2;
+  const k = Math.exp(-((z - rioZ(x)) ** 2) / 162); // canal escavado por ultimo
+  return h * (1 - k) - 2.9 * k;
 }
 const ROTA_Y = [[0, 215, 0, 40], [0, 40, -58, -30], [0, 40, 58, -30]];
 function distSegmento(x, z, [x1, z1, x2, z2]) {
@@ -128,7 +129,7 @@ for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) {
 const ruaMat = new THREE.MeshStandardMaterial({ color: 0x9a7d55, roughness: 1 });
 for (const [x, z] of centros) {
   const quadra = new THREE.Mesh(new THREE.CylinderGeometry(R_HEX - 3.5, R_HEX - 3.5, 0.35, 6), ruaMat);
-  quadra.position.set(x, altura(x, z) + 0.3, z); quadra.rotation.y = Math.PI / 6;
+  quadra.position.set(x, altura(x, z) + 0.3, z); quadra.rotation.y = 0; // vertices nos cruzamentos, divisa uniforme
   quadra.receiveShadow = true; scene.add(quadra);
 }
 const rotaMat = new THREE.MeshStandardMaterial({ color: 0xb08d5f, roughness: 1 });
@@ -257,6 +258,7 @@ function aplicarHora() {
   hemi.intensity = 0.12 + Math.max(0, alt) * 0.45;
   scene.fog.color.setHSL(0.54, 0.32, 0.12 + Math.max(0, alt) * 0.62);
   scene.environmentIntensity = 0.08 + Math.max(0, alt) * 0.5;
+  scene.backgroundIntensity = 0.06 + Math.max(0, alt) * 0.94;
   janelaMat.emissiveIntensity = alt < 0.12 ? 1.6 : 0;
   atualizarHud();
 }
@@ -283,6 +285,7 @@ addEventListener('keydown', (e) => {
   if (k === 'h') { const el = document.getElementById('hud'); el.style.display = el.style.display === 'none' ? '' : 'none'; }
 });
 addEventListener('keyup', (e) => teclas.delete(e.key.toLowerCase()));
+addEventListener('blur', () => { teclas.clear(); arrastando = false; });
 let arrastando = false, px = 0, py = 0;
 addEventListener('pointerdown', (e) => { arrastando = true; px = e.clientX; py = e.clientY; });
 addEventListener('pointerup', () => arrastando = false);
@@ -340,10 +343,11 @@ renderer.setAnimationLoop(() => {
   const lado = new THREE.Vector3(frente.z, 0, -frente.x);
   const v = (teclas.has('shift') ? 30 : 9) * dt * (modo === 'orbita' ? 4 : 1);
   const alvo = modo === 'orbita' ? orbita.alvo : jogador;
-  if (teclas.has('w') || teclas.has('arrowup')) alvo.addScaledVector(frente, v);
-  if (teclas.has('s') || teclas.has('arrowdown')) alvo.addScaledVector(frente, -v);
-  if (teclas.has('a') || teclas.has('arrowleft')) alvo.addScaledVector(lado, -v);
-  if (teclas.has('d') || teclas.has('arrowright')) alvo.addScaledVector(lado, v);
+  const diag = (teclas.has('w') || teclas.has('s')) && (teclas.has('a') || teclas.has('d')) ? Math.SQRT1_2 : 1;
+  if (teclas.has('w') || teclas.has('arrowup')) alvo.addScaledVector(frente, v * diag);
+  if (teclas.has('s') || teclas.has('arrowdown')) alvo.addScaledVector(frente, -v * diag);
+  if (teclas.has('a') || teclas.has('arrowleft')) alvo.addScaledVector(lado, -v * diag);
+  if (teclas.has('d') || teclas.has('arrowright')) alvo.addScaledVector(lado, v * diag);
   if (modo === 'orbita') {
     if (teclas.has('q')) orbita.raio = Math.min(1200, orbita.raio + 220 * dt);
     if (teclas.has('e')) orbita.raio = Math.max(18, orbita.raio - 220 * dt);
@@ -355,6 +359,10 @@ renderer.setAnimationLoop(() => {
     avatar.visible = true;
     avatar.position.set(jogador.x, chaoY(jogador.x, jogador.z) + 0.45, jogador.z);
   } else {
+    for (const [cx, cz] of casasPos) { // colisao circular barata com casas
+      const dx = jogador.x - cx, dz = jogador.z - cz, d2 = dx * dx + dz * dz;
+      if (d2 < 36 && d2 > 0.01) { const d = Math.sqrt(d2); jogador.x = cx + dx / d * 6; jogador.z = cz + dz / d * 6; }
+    }
     jogador.x = Math.max(-700, Math.min(700, jogador.x));
     jogador.z = Math.max(-500, Math.min(500, jogador.z));
     const gy = chaoY(jogador.x, jogador.z);
@@ -366,6 +374,7 @@ renderer.setAnimationLoop(() => {
     camera.lookAt(camera.position.clone().add(new THREE.Vector3(
       Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))));
   }
+  scene.fog.density = modo === 'orbita' ? Math.min(0.0016, Math.max(0.00035, 0.9 / (orbita.raio + 450))) : 0.0016;
   if (agora - mapaTimer > 200) { mapaTimer = agora; desenharMinimapa(); }
   renderer.render(scene, camera);
 });
