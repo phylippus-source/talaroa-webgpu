@@ -240,8 +240,10 @@ function meiaFov(dist, aspect) {
 // Faixa da névoa como função da distância: de longe é a de sempre
 // (120-420, idêntica a partir de dist 150); colado na vila começa a 9,6
 // e fecha a 60 — a vila não apaga e o horizonte continua enevoado.
-const faixaNevoa = dist => [clamp(clampDist(dist) * 0.8, 6, 120),
-                            clamp(clampDist(dist) * 4, 60, 420)];
+const faixaNevoa = dist => { const d = clampDist(dist),
+  k = smoothstep(600, 900, d); // vista geral: faixa escala c/ dist
+  return [mix(clamp(d * 0.8, 6, 120), d * 0.55, k),
+          mix(clamp(d * 4, 60, 420), d * 2.2, k)]; }; // ilha nao lava a 950
 // Patch de detalhe com tamanho mínimo: a 12 de distância, dist*1,1=13,2
 // cobriria só o miolo e a borda cairia no meio da rua; 30 km cobre a
 // vizinhança visível sem custo novo (mesma grade PATCH do nível).
@@ -2382,7 +2384,8 @@ function initGL(note) {
   }
   void main(){
     vec2 sp=gl_FragCoord.xy;
-    float det=texture(detail,vpos.xz*0.004).a*0.45+texture(detail,vpos.xz*0.03).b*0.35+texture(detail,vpos.xz*0.22).b*0.2; // G1: .r/.g=normal, ruido=.a/.b
+    float longeDet=smoothstep(280.0,750.0,length(uCamPos-vpos));
+    float det=texture(detail,vpos.xz*0.004).a*0.45+(texture(detail,vpos.xz*0.03).b*0.35+texture(detail,vpos.xz*0.22).b*0.2)*(1.0-0.85*longeDet); // tiling some de longe (mar pontilhado)
     vec3 col=vcol*(0.92+0.16*det);
     vec3 luar=vec3(0.0);
     // D4-2 (Claude): corte de declive 0,42-0,68 apagava o rio na parede
@@ -2401,7 +2404,7 @@ function initGL(note) {
       // escalam pela luminancia do canto: shade assado do global e cor
       // crua do patch mantem a relacao com o entorno (sem costura nova).
       float detT=det;
-      if(uTerreno>0.75) detT=detT*0.75+noise(vpos.xz*0.55)*0.25; // 1 oitava so Medio/Alto (Baixo=0,7 nao passa: limiar era 0,65 e ligava no G52)
+      if(uTerreno>0.75) detT=detT*0.75+noise(vpos.xz*0.55)*0.25*(1.0-0.85*longeDet); // 1 oitava so Medio/Alto (Baixo=0,7 nao passa: limiar era 0,65 e ligava no G52)
       float d=vmat.x+(detT-0.5)*0.16;
       float a=vmat.y+(detT-0.5)*7.0;
       float mRocha=smoothstep(0.26,0.55,d)*0.78*smoothstep(8.0,60.0,vmat.y)*(1.0-vmat.z*0.85);
@@ -3968,7 +3971,7 @@ function initGL(note) {
     float cantoJanela=step(abs(uv.x-0.31),0.005)+step(abs(uv.x-0.47),0.005);
     cantoJanela*=step(abs(uv.y-0.775),0.005)+step(abs(uv.y-0.975),0.005);
     vjanela=vec3(uv, step(0.5,modulo)*step(modulo,1.5)*min(cantoJanela,1.0)
-      *step(fract(hash*7.13+0.31),0.72)); // idem casa-simbolo
+      *step(fract(hash*7.13+0.31),0.88)); // mais janela acesa (print noite)
     // Conserto C1/C3 (D3 Claude): no D2 o bloco foi pro casaProg
     // (casa-simbolo do mapa) e a casa 1:1 seguiu maquete. Copiado
     // daqui; cor C3 compoe com o tint local (epoca/zinco), nao troca.
@@ -4024,7 +4027,7 @@ function initGL(note) {
       *smoothstep(0.77,0.795,vjanela.y)*(1.0-smoothstep(0.955,0.98,vjanela.y));
     col=mix(col,vec3(0.88,0.84,0.74)*uAmbiente,moldura*0.85); // moldura clara
     col=mix(col,vec3(0.16,0.28,0.36)*uAmbiente,jan*0.85); // vidro de dia
-    col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92);
+    col=mix(col,vec3(1.0,0.72,0.38)*1.7,jan*uJanela*0.95); // emissivo c/ bloom
     o=saidaLocal(col,vpos);
     if(o.a<0.004) discard;
     if(uGrade>0.5) o.rgb=grade(o.rgb);
@@ -6796,7 +6799,7 @@ function initGL(note) {
     // nuvem e pluma reusam o treeProg; uniforms persistem no programa,
     // so modo/lod/alpha e os atributos instanciados sao remontados.
     gl.useProgram(treeProg);
-    gl.uniform1f(treeU.modo, 0); gl.uniform1f(treeU.alpha, 0.38);
+    gl.uniform1f(treeU.modo, 0); gl.uniform1f(treeU.alpha, 0.38 * (1 - 0.75 * smoothstep(600, 950, S.dist))); // nuvem vira veu na vista geral, nao pontinho
     gl.uniform4f(treeU.lod, qLod.lodPerto, qLod.lodLonge, qLod.lodPiso, qLod.lodSome);
     gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2);
     gl.vertexAttribDivisor(1, 1); gl.vertexAttribDivisor(2, 1);

@@ -378,9 +378,7 @@ const TalaroaMinimapa = (function () {
           W, true, 'center');
     }
     if (ehGrande) { // legenda das fronteiras, canto inferior direito
-      rotulo(ctx, 'fronteira sólida dourada = cidade construída (Kuralis)',
-        W * 0.96, W * 0.918, W, true, 'right');
-      rotulo(ctx, 'tracejada creme = reservada · anel 10 km cheio · 34 km limite andável',
+      rotulo(ctx, '— construída · - - reservada · 10/34 km',
         W * 0.96, W * 0.955, W, true, 'right');
     }
     const [jx, jy] = px(est.wx, est.wz);
@@ -479,8 +477,8 @@ const TalaroaMinimapa = (function () {
     ctx.font = 'bold ' + Math.max(10, W * 0.04) + 'px Georgia,serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,16,24,.85)';
-    ctx.strokeText('N', W / 2, W * 0.012);
-    ctx.fillStyle = '#f3e6c4'; ctx.fillText('N', W / 2, W * 0.012);
+    ctx.strokeText('N', W * 0.965, W * 0.012);
+    ctx.fillStyle = '#f3e6c4'; ctx.fillText('N', W * 0.965, W * 0.012);
   }
 
   // Planta local de Kuralis: limite 3x3 em destaque, fora esmaecido.
@@ -583,7 +581,7 @@ const TalaroaMinimapa = (function () {
       rotulo(ctx, '★ Praça', pcx + 36 * u, pcy - 10 * u, W, ehGrande);
       if (ehGrande) {
         rotulo(ctx, '◎ tanque', pcx + 36 * u, pcy + 14 * u, W, ehGrande);
-        rotulo(ctx, '▦ Armazém · galpão da fibra', ggx + 16 * u, ggy, W, ehGrande);
+        rotulo(ctx, '▦ Armazém', ggx + 16 * u, ggy, W, ehGrande);
       }
       if (ehGrande) {
         const [pomx, pomy] = px(-96, 96);
@@ -655,8 +653,8 @@ const TalaroaMinimapa = (function () {
     ctx.font = 'bold ' + Math.max(10, W * 0.04) + 'px Georgia,serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,16,24,.85)';
-    ctx.strokeText('N', W / 2, W * 0.012);
-    ctx.fillStyle = '#f3e6c4'; ctx.fillText('N', W / 2, W * 0.012);
+    ctx.strokeText('N', W * 0.965, W * 0.012);
+    ctx.fillStyle = '#f3e6c4'; ctx.fillText('N', W * 0.965, W * 0.012);
     if (rotulos) {
       const escM = [256, 128, 64, 32].find(k => k * u < W * 0.38) || 32;
       const esc = escM * u, ex = W * 0.04, ey = W * 0.955;
