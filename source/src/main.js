@@ -2608,7 +2608,9 @@ function initGL(note) {
       // Micro-relevo e offset afinam a ~0 na borda: sem degrau contra o
       // mesh global (o resto 0,01 e anti z-fighting, nao degrau visivel).
       const borda = smoothstep(1, 0.55, Math.max(Math.abs(x / PATCH - 0.5), Math.abs(z / PATCH - 0.5)) * 2);
-      const alt = s2.alt + (Math.sin(wx * 1.7) * Math.cos(wz * 1.3)) * 18 * Math.min(1, Math.max(0, s2.alt) / 800) * borda;
+      // D4-1 (Claude): sem o seno +-18 m do patch — periodo 3,7 km em
+      // celula de ate 3,8 km (Baixo, dist 110) = ~1 amostra/onda = dente.
+      const alt = s2.alt;
       patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.01 + 0.05 * borda; patchVerts[n + 2] = wz;
       // MESMA cor base do mesh global (s2.alt, sem micro-relevo): sem
       // shade assado, mas bioma/rio/agua/mata/talhao identicos.

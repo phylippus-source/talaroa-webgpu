@@ -52,7 +52,10 @@ function generateWorld(cfg = GEO) {
                 } else {
                     // Direct linear height mapping — preserves full relief from the Nano Banana heightmap
                     alt = ((hv - 0.035) / 0.965) * 4700;
-                    alt += (fbm2(u * 0.07, v * 0.07, 4, cfg.seed + 17) - 0.5) * 90 * smoothstep(60, 600, alt);
+                    // D4-1 (Claude): ruido +-45 m so acima de 700 m — nas cotas
+                    // baixas/medias ele serrilhava planicie/vale/costa (degrau
+                    // do PNG 8 bits ja da detalhe); serra/Kura mantem textura.
+                    alt += (fbm2(u * 0.07, v * 0.07, 4, cfg.seed + 17) - 0.5) * 90 * smoothstep(700, 1500, alt);
                 }
             } else {
                 du = 40 * (fbm2(u * 0.01, v * 0.01, 4, cfg.seed) - 0.5);
@@ -243,6 +246,25 @@ function generateWorld(cfg = GEO) {
                     tMapData[idx * 4] = carved;
                 }
             }
+        }
+        // D4-1: a suavizacao das margens pode destacar texels >0,18 do
+        // sistema (altClamp varia) virando poca isolada; poda final <=20.
+        vis.fill(0);
+        for (let i = 0; i < TMAP * TMAP; i++) {
+            if (vis[i] || tMapData[i * 4 + 2] <= 0.18) continue;
+            let qHead = 0, qTail = 0, cLen = 0;
+            queue[qTail++] = i; vis[i] = 1;
+            while (qHead < qTail) {
+                const cur = queue[qHead++]; comp[cLen++] = cur;
+                const cx = cur % TMAP, cz = (cur - cx) / TMAP;
+                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                    const nx = cx + dx, nz = cz + dy;
+                    if (nx < 0 || nx >= TMAP || nz < 0 || nz >= TMAP) continue;
+                    const ni = nz * TMAP + nx;
+                    if (!vis[ni] && tMapData[ni * 4 + 2] > 0.18) { vis[ni] = 1; queue[qTail++] = ni; }
+                }
+            }
+            if (cLen <= 20) for (let k = 0; k < cLen; k++) tMapData[comp[k] * 4 + 2] = 0;
         }
     }
 
