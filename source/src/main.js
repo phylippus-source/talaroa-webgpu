@@ -117,7 +117,7 @@ function pisoCamera(wx, wz, dist) {
 // subindo: altM vira Y e o alvo nao). Centro visual = mesma conta do
 // desenharDirigivel sem o balanco (balanco no alvo tremeria a camera).
 function yCentroDirigivel(a) {
-  return groundHeight(a.wx, a.wz) + (a.altM || 0) * ALT_TO_Y + 0.16 * 10.46 + 0.18;
+  return (isFinite(a.chaoYF) ? a.chaoYF : groundHeight(a.wx, a.wz)) + (a.altM || 0) * ALT_TO_Y + 0.16 * 10.46 + 0.18;
 }
 // Diferenca angular pelo caminho curto (transicao de embarque sem girar
 // 350 graus p/ alinhar 10).
@@ -126,6 +126,39 @@ function diferencaAngular(alvo, atual) {
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   return d;
+}
+// D4-3 (Claude): camera do dirigivel sem enjoo. Transicao de embarque
+// com teto de giro 120 graus/s (k=dt*3,2 comecava meia-volta a 576/s).
+const GIRO_CAM_MAX = 120 * Math.PI / 180;
+function passoTransicaoCam(yaw, pitch, alvoYaw, alvoPitch, dt) {
+  const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
+  const k = Math.min(1, d * 3.2), teto = GIRO_CAM_MAX * d;
+  const dy = clamp((alvoYaw - yaw) * k, -teto, teto);
+  const dp = clamp((alvoPitch - pitch) * k, -teto, teto);
+  const y2 = yaw + dy, p2 = clampPitch(pitch + dp);
+  return [y2, p2, Math.abs(alvoYaw - y2) < 0.01 && Math.abs(alvoPitch - p2) < 0.01];
+}
+// Seguir atras do nariz so sem comando lateral e sem toque ha 2 s:
+// sem a trava, comando relativo a camera gira em circulo sem fim.
+function deveSeguirDirigivel(o) {
+  return !!(o.ativo && o.modo === 'dirigivel' && !o.flash && !o.camTrans
+    && Math.abs(o.joyX || 0) < 0.35 && (o.segDesdeToque || 0) >= 2);
+}
+function passoSeguirCam(yaw, rumo, dt) {
+  const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
+  return yaw + diferencaAngular(rumo + Math.PI, yaw) * Math.min(1, d * 0.8);
+}
+// Subindo, camera abaixa o pitch p/ manter o dirigivel enquadrado.
+const pitchExtraSubida = vAlt => clamp(-(vAlt || 0) * 0.002, -0.08, 0.08);
+// Chao filtrado tau 1,5 s p/ malha e camera (mesmo valor): desce suave,
+// sobe na hora (max) p/ nunca furar o relevo em rampa a 9 km/s.
+function chaoFiltradoDirigivel(a, dt) {
+  const chao = groundHeight(a.wx, a.wz);
+  const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
+  if (!isFinite(a.chaoYF)) a.chaoYF = chao;
+  else a.chaoYF += (chao - a.chaoYF) * (1 - Math.exp(-d / 1.5));
+  if (a.chaoYF < chao) a.chaoYF = chao;
+  return a.chaoYF;
 }
 function alvoTerrenoY(wx, wz, dist) {
   const r = clamp(clampDist(dist) * 0.08, 0.6, 6);
@@ -5550,7 +5583,7 @@ function initGL(note) {
     // Centro sobe escala*10,46 (patins locais -10,46 m) + 0,18 p/
     // pousar no deck da plataforma (topo gy+0,9, altMin 60 m x
     // ALT_TO_Y = 0,72). Fisica/altitude intocadas.
-    const y = groundHeight(a.wx, a.wz) + a.altM * ALT_TO_Y +
+    const y = (isFinite(a.chaoYF) ? a.chaoYF : groundHeight(a.wx, a.wz)) + a.altM * ALT_TO_Y +
       escala * 10.46 + 0.18 +
       Math.sin(tempo * 0.7) * 0.06 * (a.pousado ? 0.3 : 1);
     if (planos && !esferaVisivel(planos, a.wx, y, a.wz, escala * 40)) return;
@@ -5576,7 +5609,9 @@ function initGL(note) {
         ? yCentroDirigivel(S.avatar)
         : alvoTerrenoY(S.centerX, S.centerZ, S.dist);
     const f = 1 / Math.tan(meiaFov(S.dist, aspect)), near = nearCamera(S.dist), far = 4000;
-    const cp = Math.cos(S.pitch), sp = Math.sin(S.pitch), cy = Math.cos(S.yaw), sy = Math.sin(S.yaw);
+    const pitchEf = S.pitch + ((S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash)
+      ? (S.pitchExtra || 0) : 0);
+    const cp = Math.cos(pitchEf), sp = Math.sin(pitchEf), cy = Math.cos(S.yaw), sy = Math.sin(S.yaw);
     const cam = [S.centerX + S.dist * cp * sy, alvoY + S.dist * sp, S.centerZ + S.dist * cp * cy];
     // Colisao com o terreno/agua: piso amostrado ao redor com margem
     // proporcional a distancia; sobe na hora, desce suavizado (sem tremer).
@@ -5657,11 +5692,10 @@ function initGL(note) {
     if (S.camTrans) {
       if (S.dragging || S.pointers.size > 0) S.camTrans = null;
       else {
-        const k = Math.min(1, dt * 3.2);
-        S.yaw += (S.camTrans.yaw - S.yaw) * k;
-        S.pitch = clampPitch(S.pitch + (S.camTrans.pitch - S.pitch) * k);
-        if (Math.abs(S.camTrans.yaw - S.yaw) < 0.01 &&
-            Math.abs(S.camTrans.pitch - S.pitch) < 0.01) S.camTrans = null;
+        const [y2, p2, pronto] = passoTransicaoCam(S.yaw, S.pitch,
+          S.camTrans.yaw, S.camTrans.pitch, dt);
+        S.yaw = y2; S.pitch = p2;
+        if (pronto) S.camTrans = null;
       }
     }
     // Tecla T: a vila se constrói do terreno à pronta em ~10 s.
@@ -5769,7 +5803,17 @@ function initGL(note) {
       else if (!S.avatar.pousado && estavaPousado)
         hudMsg.textContent = 'Decolou — joystick/WASD voa, ↑ sobe, ' +
           '↓ desce e pousa devagar perto do porto';
-      S.centerX = S.avatar.wx; S.centerZ = S.avatar.wz;
+      // D4-3: antecipacao alvo+velocidade*0,25 s, chao filtrado e
+      // pitch de subida; seguir atras do nariz com trava anti-circulo.
+      chaoFiltradoDirigivel(S.avatar, dt);
+      S.pitchExtra = pitchExtraSubida(S.avatar.vAlt);
+      if (deveSeguirDirigivel({ ativo: true, modo: 'dirigivel', flash: S.flash,
+          camTrans: S.camTrans,
+          joyX: S.joy ? S.joy.x : ((S.keys['a'] || S.keys['d']) ? 1 : 0),
+          segDesdeToque: (now - S.ultimoArrasto) / 1000 }))
+        S.yaw = passoSeguirCam(S.yaw, S.avatar.rumo, dt);
+      S.centerX = S.avatar.wx + S.avatar.vx * 0.25;
+      S.centerZ = S.avatar.wz + S.avatar.vz * 0.25;
       dx = 0; dz = 0; // centro ja seguiu o avatar; substeps nao andam
     }
     // Deslocamento em substeps (varredura): velocidade proporcional não
