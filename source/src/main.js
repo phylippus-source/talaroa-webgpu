@@ -421,7 +421,7 @@ function equilibrioPe(cargaKg, inclinacaoFrente, inclinacaoLateral, andando, tem
 // mais lento, balanco maior em equilibrioPe). Velocidade emerge da
 // fisica; velocidadePeMS vira teto de leitura p/ HUD/equilibrio.
 function passoPe(a, entrada, dt) {
-  const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
+  const d = dtSeguro(dt);
   const massa = 78 + cargaCostasKg(a.cargaKg);
   a.peMassaKg = massa;
   const ix = clamp(isFinite(entrada.x) ? entrada.x : 0, -1, 1);
@@ -5348,7 +5348,6 @@ function initGL(note) {
   uniform mat4 mvp; uniform vec3 uPos; uniform vec2 uRumo;
   uniform float uEscala; uniform float uInclinacao; uniform float uArfagem;
   uniform float uCarga; uniform float uContato;
-  uniform float uTempo; uniform float uGiro;
   out vec3 vcol; out vec3 vnor; out vec3 vlocal;
   out float vparte; out float vraio;
   vec3 gira(vec3 q){
@@ -5358,32 +5357,16 @@ function initGL(note) {
     q=vec3(q.x, q.y*cr-q.z*sr, q.y*sr+q.z*cr);
     return vec3(q.x*uRumo.x-q.z*uRumo.y, q.y, q.x*uRumo.y+q.z*uRumo.x);
   }
-  vec3 centroHelice(float p){
-    if (p<2.5||(p>4.5&&p<5.5)) return vec3(0.3,-6.2,7.2);
-    if (p<3.5||(p>5.5&&p<6.5)) return vec3(0.3,-6.2,-7.2);
-    return vec3(-25.9,-5.8,0.0);
-  }
   void main(){
     vec3 q=pos*((parte>0.5&&parte<1.5)?uCarga:1.0);
-    vec3 n0=nor; vraio=0.0;
-    if (parte>1.5&&parte<7.5) {
-      vec3 c=centroHelice(parte);
-      vraio=length(pos.yz-c.yz)/1.38;
-      if (parte<4.5) { // pas giram em torno do eixo x do cubo
-        float ang=uTempo*(3.0+27.0*uGiro)+parte*2.1;
-        float ca=cos(ang), sa=sin(ang);
-        vec2 d=q.yz-c.yz;
-        q.yz=c.yz+vec2(d.x*ca-d.y*sa, d.x*sa+d.y*ca);
-        n0.yz=vec2(n0.y*ca-n0.z*sa, n0.y*sa+n0.z*ca);
-      }
-    }
-    vcol=col; vnor=gira(n0); vlocal=pos; vparte=parte;
+    vraio=0.0;
+    vcol=col; vnor=gira(nor); vlocal=pos; vparte=parte;
     gl_Position=mvp*vec4(uPos+gira(q)*uEscala,1.0);
   }`, `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vlocal;
   in float vparte; in float vraio;
   uniform float uGrade; uniform float uEscala; uniform float uContato;
-  uniform float uGiro; out vec4 o;
+  out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}
   void main(){
     vec3 n=normalize(vnor);
@@ -5395,50 +5378,8 @@ function initGL(note) {
       float tabua=0.94+0.06*step(0.5,fract(vw.y*2.2+vw.x*0.6));
       albedo*=veio*tabua;
     }
-    if (vparte>9.5&&vparte<10.5) { // envelope: pintura do Estado
-      float lado=smoothstep(3.0,5.5,abs(vlocal.z));
-      vec3 verde=vec3(0.13,0.40,0.18), latao=vec3(0.85,0.66,0.35);
-      // faixa longitudinal verde + filete de latao, so nos flancos
-      float faixa=(1.0-smoothstep(0.45,0.8,abs(vlocal.y+0.9)))*lado;
-      albedo=mix(albedo,verde,faixa*0.92);
-      float filete=(1.0-smoothstep(0.05,0.16,abs(abs(vlocal.y+0.9)-0.85)))*lado;
-      albedo=mix(albedo,latao,filete*0.85);
-      // cocar lateral: anel verde, centro de latao
-      float d=length(vec2(vlocal.x-1.0,vlocal.y-1.7));
-      float anel=(1.0-smoothstep(2.75,2.95,d))*smoothstep(2.05,2.3,d)*lado;
-      albedo=mix(albedo,verde,anel*0.95);
-      albedo=mix(albedo,latao,(1.0-smoothstep(1.0,1.25,d))*lado*0.95);
-      // nariz e cauda verdes, costuras de painel discretas
-      albedo=mix(albedo,verde,smoothstep(29.0,36.0,vlocal.x)*0.85);
-      albedo=mix(albedo,verde,smoothstep(27.0,34.0,-vlocal.x)*0.85);
-      float ang=atan(vlocal.z,vlocal.y);
-      float costura=smoothstep(0.462,0.5,abs(fract(ang*2.8648)-0.5));
-      float anelCostura=smoothstep(0.462,0.5,
-        abs(fract((vlocal.x+37.5)/7.5)-0.5));
-      albedo*=1.0-0.05*max(costura,anelCostura);
-    }
-    if (vparte>10.5&&vparte<11.5) { // vidro: montantes + reflexo
-      float montante=smoothstep(0.42,0.5,abs(fract(vlocal.x*0.85)-0.5));
-      albedo*=1.0-0.55*montante;
-    }
     vec3 col=iluminarHemisferio(albedo,n)
       *mix(1.0,contatoAO(vlocal.y*uEscala),uContato);
-    if (vparte>9.5) { // brilho especular falso (sem camera no prog)
-      vec3 h=normalize(uSolDir+vec3(0.0,0.65,0.0));
-      float spec=pow(max(dot(n,h),0.0),vparte<11.5?42.0:24.0);
-      col+=vec3(1.0,0.95,0.82)*spec*uSolForca
-        *(vparte<10.5?0.16:vparte<11.5?0.55:0.22);
-    }
-    if (vparte>10.5&&vparte<11.5) // cabine acesa ao entardecer/noite
-      col+=vec3(1.0,0.62,0.25)*uJanela*0.30;
-    if (vparte>1.5&&vparte<4.5) alfa=mix(1.0,0.38,uGiro); // pas
-    if (vparte>4.5&&vparte<7.5) { // disco da helice
-      float anelPonta=smoothstep(0.82,0.97,vraio)
-        *(1.0-smoothstep(0.97,1.0,vraio));
-      alfa=(0.04+0.15*uGiro)*(1.0-smoothstep(0.55,1.0,vraio))
-        +0.10*uGiro*anelPonta;
-      col=mix(col,vec3(0.9,0.92,0.85),0.35);
-    }
     o=vec4(col,alfa);
     if(uGrade>0.5) o.rgb=grade(o.rgb);
   }`);
@@ -5450,8 +5391,6 @@ function initGL(note) {
     arfagem: gl.getUniformLocation(avatarProg, 'uArfagem'),
     carga: gl.getUniformLocation(avatarProg, 'uCarga'),
     contato: gl.getUniformLocation(avatarProg, 'uContato'),
-    tempo: gl.getUniformLocation(avatarProg, 'uTempo'),
-    giro: gl.getUniformLocation(avatarProg, 'uGiro'),
     grade: gl.getUniformLocation(avatarProg, 'uGrade'),
     solDir: gl.getUniformLocation(avatarProg, 'uSolDir'),
     tom: gl.getUniformLocation(avatarProg, 'uTom'),
@@ -5476,48 +5415,13 @@ function initGL(note) {
       face([[x0,y1,z0],[x0,y1,z1],[x1,y1,z1],[x1,y1,z0]],cor,parte);
       face([[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]],cor,parte);
     };
-    // faceN: cor e normal por vertice (envelope suave, pintura
-    // interpolada) — face() continua p/ o resto (normal da face).
-    const faceN = (pts, cores, normais, parte = 0) => {
-      for (const i of (pts.length === 4 ? [0,1,2,0,2,3] : [0,1,2])) {
-        P.push(...pts[i]); C.push(...cores[i]);
-        N.push(...normais[i]); T.push(parte);
-      }
-    };
-    montar(face, caixa, faceN);
+    montar(face, caixa);
     return { bufs: [buffer(new Float32Array(P)), buffer(new Float32Array(C)),
       buffer(new Float32Array(N)), buffer(new Float32Array(T))],
       verts: P.length / 3, tris: P.length / 9 };
   }
-  const VERDE_AV = [0.16,0.42,0.20], CREME_AV = [0.92,0.85,0.66],
-    MADEIRA_AV = [0.42,0.30,0.19], ESCURO_AV = [0.16,0.13,0.10],
-    LATAO_AV = [0.85,0.66,0.35];
-  const VIDRO_AV = [0.10,0.23,0.28], OCRE_AV = [0.78,0.52,0.20];
-  const malhaPortos = mapaLeve ? criarMalha(() => {}) : criarMalha((face, caixa) => {
-    for (const p of PORTOS) {
-      const gy = groundHeight(p.wx, p.wz), topo = gy + 0.9, fundo = gy - 1.6;
-      const R = 8.5, pt = (r, k, y) => {
-        const t = k / 8 * Math.PI * 2 + Math.PI / 8;
-        return [p.wx + Math.cos(t) * r, y, p.wz + Math.sin(t) * r];
-      };
-      for (let k = 0; k < 8; k++) {
-        face([[p.wx, topo, p.wz], pt(R, k + 1, topo), pt(R, k, topo)],
-          [0.55,0.48,0.38]); // deck
-        face([pt(R, k, topo), pt(R, k + 1, topo),
-              pt(R, k + 1, fundo), pt(R, k, fundo)], MADEIRA_AV); // saia
-        face([pt(6.2, k, topo + 0.06), pt(6.2, k + 1, topo + 0.06),
-              pt(7.0, k + 1, topo + 0.06), pt(7.0, k, topo + 0.06)],
-          LATAO_AV); // anel de pouso
-      }
-      for (const sx of [-4.2,4.2]) for (const sz of [-4.2,4.2])
-        caixa(p.wx + sx, gy - 1.2, p.wz + sz, 0.7,4.4,0.7, ESCURO_AV);
-      caixa(p.wx + 6.0, gy + 4.5, p.wz + 6.0, 0.5,9,0.5, ESCURO_AV); // mastro
-      caixa(p.wx + 6.0, gy + 8.2, p.wz + 6.0, 3.4,0.35,0.35, MADEIRA_AV);
-      caixa(p.wx + 7.2, gy + 7.6, p.wz + 6.0, 2.2,1.1,0.12, VERDE_AV); // bandeira
-      caixa(p.wx - 6.0, gy + 1.6, p.wz + 5.0, 2.6,1.8,2.6, OCRE_AV); // caixas
-      caixa(p.wx - 6.0, gy + 3.1, p.wz + 5.0, 1.9,1.2,1.9, MADEIRA_AV);
-    }
-  });
+  const VERDE_AV = [0.16,0.42,0.20],
+    MADEIRA_AV = [0.42,0.30,0.19], ESCURO_AV = [0.16,0.13,0.10];
   // FRONTEIRAS das cidades na vista geral 3D (26/12/2026, "ative
   // fronteiras"): faixa sobre o terreno nos dois raios do campo
   // entravel — anel interno 10 km (1:1 cheio) e externo 34 km
@@ -5600,7 +5504,7 @@ function initGL(note) {
     caixa(-0.36,1.48,0, 0.34,0.07,0.48, MADEIRA_AV, 1);
   });
   function desenharMalha(malha, mvp, pos, rumo, escala, inclinacao,
-      arfagem, carga, gGrade, tinta, contato = 0, tempo = 0, giro = 0) {
+      arfagem, carga, gGrade, tinta, contato = 0) {
     gl.useProgram(avatarProg);
     gl.uniformMatrix4fv(avatarU.mvp, false, mvp);
     gl.uniform3fv(avatarU.pos, pos);
@@ -5610,8 +5514,6 @@ function initGL(note) {
     gl.uniform1f(avatarU.arfagem, arfagem);
     gl.uniform1f(avatarU.carga, carga > 0 ? 1 : 0);
     gl.uniform1f(avatarU.contato, contato);
-    gl.uniform1f(avatarU.tempo, tempo);
-    gl.uniform1f(avatarU.giro, giro);
     gl.uniform1f(avatarU.grade, gGrade);
     setTinta(avatarU, tinta);
     const comps = [3, 3, 3, 1];
@@ -5623,13 +5525,6 @@ function initGL(note) {
     }
     gl.drawArrays(gl.TRIANGLES, 0, malha.verts);
     gl.disableVertexAttribArray(3);
-  }
-  function desenharPortos(mvp, gGrade, tinta) {
-    if (S.recorte && S.recorte.t > 0.85) return; // recorte pleno: a pe
-    if (S.dist > 650) return; // longe demais p/ ler: zero custo
-    // Malha ja em coordenadas de mundo: rumo PI/2 = identidade no gira.
-    desenharMalha(malhaPortos, mvp, [0, 0, 0], Math.PI / 2, 1, 0, 0, 0,
-      gGrade, tinta);
   }
   let baseCam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }; // p/ o raio do ceu procedural
   function mat4(aspect) {
@@ -6336,7 +6231,6 @@ function initGL(note) {
     }
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4); gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
-    desenharPortos(m, gGrade, tinta); // plataformas de pouso em terra
     desenharFronteiras(m, gGrade, tinta); // fronteiras das cidades (vista geral)
     // Ceu por ultimo entre os opacos: z=1 + LEQUAL + sem escrever depth
     // = fragmento so onde nada cobriu (antes era tela cheia sob tudo).

@@ -40,3 +40,5 @@ function ridged2(x, y, oct = 5, seed = 0) {
   const v = (1 - Math.abs(2 * n - 1)) ** 2;
   return (v + 1) / 2;
 }
+
+const dtSeguro = dt => clamp(isFinite(dt) ? dt : 0, 0, 0.05);
