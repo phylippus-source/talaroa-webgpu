@@ -3365,7 +3365,10 @@ function initGL(note) {
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.82;
-    col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f);
+    // N1 (D3 Claude): nevoa azulada por canal — longe azula antes de
+    // fechar, silhueta separa do fundo em vez de virar cor de horizonte.
+    vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.86));
+    col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f3);
     if(uGrade>0.5) col=grade(col);
     // Alfa do crossfade x fade radial na borda do 3x3 (sem parede: o chao
     // dissolve p/ o mapa e materializa a frente ao andar).
@@ -3447,7 +3450,10 @@ function initGL(note) {
     float distCam=length(vpos-uCamLocal);
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.82;
-    col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f);
+    // N1 (D3 Claude): nevoa azulada por canal — longe azula antes de
+    // fechar, silhueta separa do fundo em vez de virar cor de horizonte.
+    vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.86));
+    col=mix(col,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f3);
     float alfa=uAlfa*(1.0-smoothstep(640.0,780.0,length(vpos.xz-uCentroLocal)));
     return vec4(col,alfa);
   }`;
@@ -4642,7 +4648,11 @@ function initGL(note) {
     if (S.recorte.t < 0.5 || !recSlots.some(s => s.pronta)) return;
     const alfa = 1.0;
     const { mvp, camPos, right, up } = mvpRecorte(aspect);
-    const faixaLocal = faixaNevoaLocalM(S.recorte.distLocalM);
+    // N1 (D3 Claude): faixa local esticada (world.js intocado) — a pe
+    // a nevoa fechava a 240 m com chao ate 780 m; agora abre 1,5x e
+    // fecha no minimo a 420 m.
+    const fbNevoa = faixaNevoaLocalM(S.recorte.distLocalM);
+    const faixaLocal = [fbNevoa[0] * 1.5, Math.max(fbNevoa[1], 420)];
     prepararSombraLocal(tinta, alvoFbo); // Medio/Alto; Baixo: forca=0
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D,
