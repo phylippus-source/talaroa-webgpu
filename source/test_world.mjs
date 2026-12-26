@@ -13,10 +13,10 @@ const codigo = fs.readFileSync(path.join(__dirname, 'src/math.js'), 'utf8')
 const W = eval(codigo + `;({ noise2, fbm2, generateWorld, sampleTMap, groundHeight,
     cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES, misturaNeve, misturaRocha,
     corAltitude, ruidoAltitude, decliveAltitude, corTerrenoBase, mascaraFibra,
-    suavizarBilateral, get tMapData() { return tMapData; } })`);
+    suavizarBilateral, terraplenar, get tMapData() { return tMapData; } })`);
 const { noise2, fbm2, generateWorld, sampleTMap, groundHeight, cameraFloorY,
   ALT_TO_Y, CAM_MARGIN_Y, REF_SITES, misturaNeve, misturaRocha, corAltitude,
-  ruidoAltitude, decliveAltitude, corTerrenoBase, mascaraFibra, suavizarBilateral } = W;
+  ruidoAltitude, decliveAltitude, corTerrenoBase, mascaraFibra, suavizarBilateral, terraplenar } = W;
 
 let pass = 0, fail = 0;
 function test(name, fn) {
@@ -247,6 +247,24 @@ test('D4-4 bilateral: pico preservado, rugosidade <600 m cai >=40%', () => {
   suavizarBilateral(m, N);
   assert(m[32 * N + 32] >= 4650, `pico ${m[32 * N + 32]}`);
   assert(rug(m) <= antes * 0.6, `rugosidade ${antes} -> ${rug(m)}`);
+});
+
+test('D4-6 terraplenagem: plato achata o nucleo, oceano intacto', () => {
+  const N = 512, m = new Float32Array(N * N);
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++)
+    m[z * N + x] = x < 40 ? -100 : 200 + ((x * 7 + z * 13) % 90);
+  const antes = new Float32Array(m);
+  terraplenar(m, N);
+  // Centralis (REF_SITES[2]): variancia no nucleo de 6 km cai forte.
+  const c = REF_SITES[2];
+  const stats = a => { const v = [];
+    for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+      const wx = ((x + 0.5) / N - 0.5) * 1000, wz = ((z + 0.5) / N - 0.5) * 1000;
+      if (Math.hypot(wx - c.wx, wz - c.wz) < 6) v.push(a[z * N + x]); }
+    const med = v.reduce((s, x) => s + x, 0) / v.length;
+    return Math.sqrt(v.reduce((s, x) => s + (x - med) ** 2, 0) / v.length); };
+  assert(stats(m) < stats(antes) * 0.35, `desvio plato ${stats(antes)} -> ${stats(m)}`);
+  for (let z = 0; z < N; z++) assert(m[z * N + 10] === -100, 'oceano levantado');
 });
 
 console.log(`\n${pass} verdes, ${fail} vermelhos (maxAlt mundo=${world.maxAlt.toFixed(0)})`);

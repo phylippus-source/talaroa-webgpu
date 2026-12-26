@@ -61,6 +61,68 @@ function suavizarBilateral(altMap, TMAP) {
     return altMap;
 }
 
+// D4-6 (Claude): terraplenagem so no caminho da imagem real.
+// Platos nas 6 cidades (4 portos + Kuralis + Centralis, decisao do
+// autor): nucleo de 10 km puxado 88% p/ a mediana local, margem
+// suave ate 22 km — cidade le assentada sem achatar a ilha.
+// Terracos: bandas de 50 m com piso plano e talude curto onde a
+// encosta e media (60-1100 m); serra alta e planicie ficam fora.
+// Oceano (alt<=1) nunca e levantado: plato nao cria terra nova.
+function terraplenar(altMap, TMAP) {
+    const centros = [
+        [REF_SITES[3].wx + 8, REF_SITES[3].wz + 4],   // Mandlav
+        [REF_SITES[5].wx + 57, REF_SITES[5].wz - 14], // Suralis
+        [298, -436],                                  // Vantapo
+        [-304, -112],                                 // Vespera
+        [REF_SITES[4].wx + 10, REF_SITES[4].wz + 14], // Kuralis
+        [REF_SITES[2].wx, REF_SITES[2].wz]            // Centralis
+    ];
+    const kmTexel = 1000 / TMAP;
+    const wxDe = x => ((x + 0.5) / TMAP - 0.5) * 1000;
+    const wzDe = z => ((z + 0.5) / TMAP - 0.5) * 1000;
+    // Alvo de cada plato: mediana da terra num raio de 14 km.
+    const alvos = centros.map(([cx, cz]) => {
+        const vals = [];
+        const r = Math.ceil(14 / kmTexel);
+        const gx = Math.round((cx / 1000 + 0.5) * TMAP), gz = Math.round((cz / 1000 + 0.5) * TMAP);
+        for (let z = Math.max(0, gz - r); z <= Math.min(TMAP - 1, gz + r); z++)
+            for (let x = Math.max(0, gx - r); x <= Math.min(TMAP - 1, gx + r); x++) {
+                if (Math.hypot(wxDe(x) - cx, wzDe(z) - cz) > 14) continue;
+                const a = altMap[z * TMAP + x];
+                if (a > 1) vals.push(a);
+            }
+        vals.sort((a, b) => a - b);
+        return vals.length ? vals[Math.floor(vals.length / 2)] : 30;
+    });
+    const src = new Float32Array(altMap);
+    for (let z = 1; z < TMAP - 1; z++) for (let x = 1; x < TMAP - 1; x++) {
+        const i = z * TMAP + x, a = src[i];
+        if (a <= 1) continue;
+        let alt = a;
+        // Terracos em encosta media.
+        if (a > 60 && a < 1100) {
+            const decl = Math.max(Math.abs(src[i + 1] - a), Math.abs(src[i + TMAP] - a));
+            const peso = 0.38 * smoothstep(6, 22, decl) * (1 - smoothstep(70, 130, decl))
+                * smoothstep(60, 140, a) * (1 - smoothstep(800, 1100, a));
+            if (peso > 0) {
+                const t = a / 50, piso = Math.floor(t);
+                const degrau = (piso + smoothstep(0.35, 0.65, t - piso)) * 50;
+                alt = a + (degrau - a) * peso;
+            }
+        }
+        // Platos urbanos por cima do terraco.
+        const wx = wxDe(x), wz = wzDe(z);
+        for (let c = 0; c < centros.length; c++) {
+            const d = Math.hypot(wx - centros[c][0], wz - centros[c][1]);
+            if (d >= 22) continue;
+            const peso = 0.88 * (1 - smoothstep(10, 22, d));
+            alt = alt + (alvos[c] - alt) * peso;
+        }
+        altMap[i] = Math.max(3, alt);
+    }
+    return altMap;
+}
+
 function generateWorld(cfg = GEO) {
     const TMAP = 512;
     const WORLD_KM = 1000;
@@ -136,7 +198,7 @@ function generateWorld(cfg = GEO) {
 
     // D4-4: so no caminho da imagem real — fallback procedural e seu
     // hash 0x1b57ccde ficam intocados (test_world trava).
-    if (_hmImg) suavizarBilateral(altMap, TMAP);
+    if (_hmImg) { suavizarBilateral(altMap, TMAP); terraplenar(altMap, TMAP); }
 
     function altAt(wxk, wzk) {
         let ix = Math.floor((wxk / WORLD_KM + 0.5) * TMAP - 0.5);
