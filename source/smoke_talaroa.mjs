@@ -73,7 +73,7 @@ await caso('noite', async () => {
 });
 await caso('jogo', async () => {
   const { page, erros } = await abrir('?qualidade=baixo&hora=14');
-  const fora = await page.evaluate(() => ['hud', 'joystick', 'up', 'down', 'avatar', 'qualidade'].filter(id => {
+  const fora = await page.evaluate(() => ['hud', 'joystick', 'up', 'down', 'avatar', 'qualidade', 'minimapa'].filter(id => {
     const e = document.getElementById(id), r = e?.getBoundingClientRect();
     return !r || r.width === 0 || r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1; }));
   ok('HUD dentro da tela', !fora.length, fora.join(','));
@@ -94,6 +94,54 @@ await caso('jogo', async () => {
   ok('recorte 1:1 abre', t > 0.85 && r.dp > 5, `t=${t.toFixed(2)} brilho=${r.m} desvio=${r.dp}`);
   ok('sem erro em jogo', !erros.length, erros[0]?.slice(0, 200) || '');
   await page.close();
+});
+// Minimapa: celular icone abre tela cheia e PAUSA (hora/avatar parados),
+// tocar Kuralis vira destino, X fecha e retoma. PC abre sem pausar.
+await caso('minimapa celular pausa', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 },
+    hasTouch: true, isMobile: true });
+  const page = await ctx.newPage(); const erros = [];
+  page.on('pageerror', e => erros.push(e.message));
+  await page.goto(alvo + '?qualidade=baixo&hora=14', { timeout: 90000 });
+  await page.waitForFunction(() => typeof S !== 'undefined' && S.ready, null, { timeout: 90000 });
+  await page.waitForTimeout(2500);
+  const icone = await page.evaluate(() => {
+    const r = document.getElementById('minimapa')?.getBoundingClientRect();
+    return r && { w: r.width, dentro: r.left >= 0 && r.top >= 0 &&
+      r.right <= innerWidth && r.bottom <= innerHeight };
+  });
+  ok('icone minimapa ~48px na tela', icone && icone.w <= 56 && icone.dentro,
+    JSON.stringify(icone));
+  await page.evaluate(() => { S.ciclo = true; });
+  await page.tap('#minimapa'); await page.waitForTimeout(600);
+  const aberto = await page.evaluate(() => ({
+    fundo: document.getElementById('mapaFundo').style.display,
+    pausado: S.pausadoMapa, hora: S.hora, wx: S.avatar.wx }));
+  await page.waitForTimeout(2500);
+  const depois = await page.evaluate(() => ({ hora: S.hora, wx: S.avatar.wx }));
+  ok('mapa tela cheia pausa relogio e fisica',
+    aberto.fundo === 'flex' && aberto.pausado &&
+    depois.hora === aberto.hora && depois.wx === aberto.wx,
+    JSON.stringify({ aberto, depois }));
+  await luz(page, 'mapa_celular');
+  // toca Kuralis (233,95 km -> fracao do mapa) e confere o destino
+  const alvoToque = await page.evaluate(() => {
+    const r = document.getElementById('mapao').getBoundingClientRect();
+    return { x: r.left + r.width * (233 + 520) / 1040,
+      y: r.top + r.height * (95 + 520) / 1040 };
+  });
+  await page.touchscreen.tap(alvoToque.x, alvoToque.y);
+  await page.waitForTimeout(400);
+  const destino = await page.evaluate(() => S.mapaDestino?.nome);
+  ok('tocar cidade vira destino', destino === 'Kuralis', 'destino=' + destino);
+  await page.tap('#mapaX'); await page.waitForTimeout(600);
+  const fechado = await page.evaluate(() => ({
+    fundo: document.getElementById('mapaFundo').style.display,
+    pausado: S.pausadoMapa }));
+  ok('X fecha e retoma', fechado.fundo === 'none' && !fechado.pausado,
+    JSON.stringify(fechado));
+  ok('minimapa celular sem erro', !erros.length, erros[0]?.slice(0, 200) || '');
+  await ctx.close();
 });
 // Desktop Alto (auditoria 26/12): sem travar a queda automatica, "Alto OK"
 // pode ter sido Medio. Trava qCooldownAte e exige qualidade no fim.
@@ -119,7 +167,7 @@ await caso('desktop alto', async () => {
   ok('desktop pos+sombra 2048+gl limpo', est.pos && est.sombra === 2048 && est.glErro === 0,
     JSON.stringify(est));
   const sobre = await page.evaluate(() => {
-    const ids = ['hud', 'joystick', 'up', 'down', 'avatar', 'qualidade'];
+    const ids = ['hud', 'joystick', 'up', 'down', 'avatar', 'qualidade', 'minimapa'];
     const rs = ids.map(id => [id, document.getElementById(id)?.getBoundingClientRect()])
       .filter(([, r]) => r && r.width > 0);
     const fora = rs.filter(([, r]) => r.left < -1 || r.top < -1 ||
@@ -134,10 +182,29 @@ await caso('desktop alto', async () => {
   });
   ok('desktop HUD sem sobreposicao', !sobre.fora.length && !sobre.cruzam.length,
     JSON.stringify(sobre));
+  // minimapa PC ~180px no canto; abre grande SEM pausar, Esc fecha
+  const miniW = await page.evaluate(() =>
+    document.getElementById('minimapa')?.getBoundingClientRect().width);
+  await page.click('#minimapa'); await page.waitForTimeout(600);
+  const mapaPc = await page.evaluate(() => ({
+    fundo: document.getElementById('mapaFundo').style.display,
+    pausado: S.pausadoMapa }));
+  await luz(page, 'mapa_pc');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+  const mapaFechado = await page.evaluate(() =>
+    document.getElementById('mapaFundo').style.display);
+  ok('minimapa PC 180px abre sem pausar, Esc fecha',
+    miniW >= 170 && miniW <= 190 && mapaPc.fundo === 'flex' &&
+    !mapaPc.pausado && mapaFechado === 'none',
+    JSON.stringify({ miniW, mapaPc, mapaFechado }));
   await luz(page, 'desktop_alto_14');
   // embarca e voa: lateral (A/D e setas) nao pode fazer a camera seguir
   await page.click('#avatar'); await page.waitForTimeout(4000);
   await page.keyboard.down('w'); await page.waitForTimeout(3000); await page.keyboard.up('w');
+  // GPU simulada: a transicao de embarque (camTrans) ainda pode estar
+  // deslizando o yaw quando a lateral comeca — medir ai acusa a trava
+  // pelo deslize do embarque (falha pre-existente, sem minimapa tambem).
+  await page.waitForFunction(() => !S.camTrans, null, { timeout: 60000 });
   for (const tecla of ['a', 'ArrowLeft']) {
     const yaw0 = await page.evaluate(() => S.yaw);
     await page.keyboard.down(tecla); await page.waitForTimeout(3000);

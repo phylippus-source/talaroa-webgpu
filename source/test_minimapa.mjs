@@ -1,0 +1,66 @@
+// Minimapa (26/12/2026): so a logica que decide — projecao norte
+// fixo, toque em cidade, sombra de relevo, cor do pixel e posicao
+// sem cruzar botoes. Sem DOM/WebGL: o modulo nao toca document no load.
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert';
+const src = readFileSync(new URL('./src/minimapa.js', import.meta.url), 'utf8');
+const ctx = vm.createContext({});
+vm.runInContext(src + ';globalThis.__M = TalaroaMinimapa._puro;', ctx);
+const M = ctx.__M;
+let pass = 0, fail = 0;
+const t = (nome, f) => { try { f(); pass++; console.log('✓ ' + nome); }
+  catch (e) { fail++; console.log('✗ ' + nome + ': ' + e.message); } };
+
+t('projecao: norte pra cima, leste pra direita, inversa exata', () => {
+  const vantapo = M.mundoParaFracao(298, -436); // NE: direita e topo
+  assert(vantapo.fx > 0.5 && vantapo.fy < 0.15, JSON.stringify(vantapo));
+  const mandlav = M.mundoParaFracao(-254, 294); // SO: esquerda e baixo
+  assert(mandlav.fx < 0.3 && mandlav.fy > 0.7, JSON.stringify(mandlav));
+  const volta = M.fracaoParaMundo(vantapo.fx, vantapo.fy);
+  assert(Math.abs(volta.wx - 298) < 1e-9 && Math.abs(volta.wz + 436) < 1e-9);
+});
+
+t('toque escolhe a cidade perto e ignora toque no oceano', () => {
+  const cidades = [{ nome: 'Mandlav', wx: -254, wz: 294 },
+    { nome: 'Kuralis', wx: 233, wz: 95 }, { nome: 'Vantapo', wx: 298, wz: -436 }];
+  const k = M.mundoParaFracao(233, 95);
+  assert.equal(M.cidadePerto(cidades, k.fx + 0.01, k.fy, 0.08).nome, 'Kuralis');
+  assert.equal(M.cidadePerto(cidades, 0.02, 0.02, 0.08), null);
+  assert.equal(M.cidadePerto([], k.fx, k.fy, 0.08), null);
+});
+
+t('sombra de relevo: encosta p/ luz clareia, oposta escurece, com teto', () => {
+  assert(M.sombraRelevo(-50, -50) > 1);
+  assert(M.sombraRelevo(50, 50) < 1);
+  assert.equal(M.sombraRelevo(-1e6, -1e6), 1.35);
+  assert.equal(M.sombraRelevo(1e6, 1e6), 0.55);
+});
+
+t('cor do pixel: rio vira azul, costa escurece, neve no alto', () => {
+  const rio = M.corPixel({ alt: 100, river: 0.9 }, [0.2, 0.5, 0.2], 0, 0, false);
+  assert(rio[2] > rio[0] + 80, 'rio azul ' + rio);
+  const mar = M.corPixel({ alt: -100, river: 0 }, [0.1, 0.5, 0.58], 0, 0, false);
+  const costa = M.corPixel({ alt: -100, river: 0 }, [0.1, 0.5, 0.58], 0, 0, true);
+  assert(costa[1] < mar[1], 'costa mais escura que o mar aberto');
+  const neve = M.corPixel({ alt: 4700, river: 0 }, [0.4, 0.4, 0.4], 0, 0, false);
+  assert(neve[0] > 220 && neve[2] > 220, 'neve ' + neve);
+});
+
+t('posicao: abaixo do HUD; cruzando botao, desvia p/ candidato livre', () => {
+  const hud = { left: 14, top: 72, right: 300, bottom: 200 };
+  const livre = M.posicaoMini(hud, 48, 412, 915, []);
+  assert.equal(livre.left, 14); assert.equal(livre.top, 208);
+  // Avatar bem onde o icone nasceria: candidato 1 cruza, outro vence.
+  const avatar = { left: 14, top: 208, right: 62, bottom: 256 };
+  const desviado = M.posicaoMini(hud, 48, 412, 915, [avatar]);
+  assert.equal(M.areaCruzada(desviado, avatar), 0,
+    'sem cruzar o avatar: ' + JSON.stringify(desviado));
+  // PC: 180px abaixo do HUD, dentro da tela.
+  const pc = M.posicaoMini({ left: 14, top: 14, right: 374, bottom: 170 },
+    180, 1920, 1080, []);
+  assert.equal(pc.top, 178); assert(pc.bottom <= 1080);
+});
+
+console.log(`\n${pass} testes de minimapa verdes, ${fail} falhas`);
+process.exit(fail ? 1 : 0);

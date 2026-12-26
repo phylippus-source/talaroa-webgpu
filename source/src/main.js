@@ -909,6 +909,8 @@ const S = {
   flash: false, flashCarga: 0, // frente 5: godmode/Flash (tecla F/botao) + rampa de aceleracao
   recorteCamY: null, // frente 5: Y suavizado da camera local (desce sem tremer, piso manda)
   camTrans: null, // embarque no dirigivel: yaw/pitch deslizam p/ atras dele (arrasto cancela)
+  mapaDestino: null, // cidade tocada no minimapa {nome,wx,wz,escolhido}; null = destino da carga
+  pausadoMapa: false, // mapa tela cheia no celular: relogio/fisica/render parados
   // Avatar: nasce pousado em Mandlav sem carga; objetivo inicial e
   // pegar carga do Estado ali e levar a Suralis. ativo=false = camera
   // exploradora livre de sempre (dirigivel continua visivel pousado).
@@ -1015,7 +1017,9 @@ const objSetaEl = hudEl('objSeta');
 let hudChave = null, hudBotoesSites = null, hudVistaAtiva = -2;
 function atualizarInstrumentos() {
   const jx = S.joy ? S.joy.x : 0, jy = S.joy ? S.joy.y : 0;
-  const alvoPorto = PORTOS[S.avatar.cargaKg > 0 ? S.avatar.destino : S.avatar.origem];
+  // Cidade tocada no minimapa manda na seta; sem ela, porto da carga.
+  const alvoPorto = S.mapaDestino ||
+    PORTOS[S.avatar.cargaKg > 0 ? S.avatar.destino : S.avatar.origem];
   // Chave numerica comparada campo a campo (sem array/toFixed/join por
   // frame) e botoes das vistas em cache: querySelectorAll + 8
   // setAttribute por frame enquanto a camera anda era trabalho de DOM
@@ -1487,6 +1491,14 @@ function alternarSom() {
     setTimeout(() => { if (!S.audioOn && geracao === somGeracao) AC.suspend(); }, 600);
     hudMsg.textContent = 'Som desligado · M ou botão de som liga';
   }
+}
+// Mapa tela cheia no celular pausa o mundo; o som pausa junto (sem
+// isto o motor seguiria no ultimo ganho enquanto o jogador le o mapa).
+function pausarSomMapa(pausado) {
+  if (!S.audioOn || !somCamadas) return;
+  const { AC, master } = somCamadas;
+  master.gain.setTargetAtTime(pausado ? 0 : 0.9, AC.currentTime, 0.15);
+  if (!pausado) somUltimoUpdate = 0;
 }
 // Mix por contexto (4 Hz): costa pela altitude baixa/rio, mata pela
 // umidade em janela de altitude, vento pela altitude e pela distancia
@@ -6167,6 +6179,13 @@ function initGL(note) {
   let tintaCache = null; // hora pausada + tom estavel = mesma tinta
   function frame(now) {
     requestAnimationFrame(frame);
+    // Mapa tela cheia (celular): pausa de verdade — sem moveCamera
+    // (relogio do dia + fisica do avatar moram la), sem render (o
+    // ultimo quadro fica atras do fundo escuro) e sem julgar FPS.
+    if (S.pausadoMapa) {
+      if (typeof TalaroaMinimapa !== 'undefined') TalaroaMinimapa.tick(now);
+      return;
+    }
     S.recorte = estadoTransicaoRecorte(S.dist, S.centerX, S.centerZ); // frente 1: t/veu do frame
     atualizarStreamingRecorte(); // frente 2: 3x3 amortizado (antes do HUD ler as células)
     updateFps(now);
@@ -6174,6 +6193,7 @@ function initGL(note) {
     atualizarSomAdaptativo(now);
     atualizarInstrumentos();
     if (typeof TalaroaGameHUD !== 'undefined') TalaroaGameHUD.tick(S.centerX, S.centerZ, now);
+    if (typeof TalaroaMinimapa !== 'undefined') TalaroaMinimapa.tick(now);
     const qual = QUAL[S.qualidade]; // 1 lookup/frame, nao ~20
     const dpr = Math.min(devicePixelRatio || 1, qual.dpr);
     const cw = Math.floor(innerWidth * dpr), ch = Math.floor(innerHeight * dpr);
@@ -6391,6 +6411,35 @@ async function init() {
     });
   }
   if (typeof TalaroaGameHUD !== 'undefined') TalaroaGameHUD.mount();
+  // Minimapa: base 1 vez sobre o terreno ja gerado; cidades = portos-
+  // porta + Kuralis (ancora do recorte) + Centralis (planalto).
+  if (typeof TalaroaMinimapa !== 'undefined') TalaroaMinimapa.mount({
+    cidades: [...PORTOS,
+      { nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz },
+      { nome: 'Centralis', wx: REF_SITES[2].wx, wz: REF_SITES[2].wz }],
+    amostrar: sampleTMap, cor: corTerrenoBase,
+    estado: () => ({
+      wx: S.avatar.ativo ? S.avatar.wx : S.centerX,
+      wz: S.avatar.ativo ? S.avatar.wz : S.centerZ,
+      rumo: S.avatar.ativo ? S.avatar.rumo
+        : Math.atan2(-Math.sin(S.yaw), Math.cos(S.yaw)),
+      destino: S.mapaDestino ||
+        PORTOS[S.avatar.cargaKg > 0 ? S.avatar.destino : S.avatar.origem]
+    }),
+    aoEscolher: cidade => {
+      S.mapaDestino = cidade
+        ? { nome: cidade.nome, wx: cidade.wx, wz: cidade.wz, escolhido: true }
+        : null;
+      hudMsg.textContent = cidade
+        ? 'Destino: ' + cidade.nome + ' — a bússola aponta pra lá (toque de novo no mapa limpa)'
+        : 'Destino limpo — a bússola volta ao porto da carga';
+    },
+    pausar: v => {
+      S.pausadoMapa = v;
+      if (v) resetInput(); // tecla/joystick presos nao andam ao voltar
+      pausarSomMapa(v);
+    }
+  });
 }
 
 // --- Controles do canvas: arrastar (1 ponteiro) x pinça (>=2 ponteiros) ---
@@ -6468,6 +6517,10 @@ addEventListener('keydown', e => {
   else if (e.key === '0' && !e.repeat) irParaVista(7); // 0 = alias da vista geral (tecla 8)
   else if (e.key >= '1' && e.key <= '8' && !e.repeat) irParaVista(Number(e.key) - 1);
   else if (e.key.toLowerCase() === 'm' && !e.repeat) alternarSom();
+  else if (e.key.toLowerCase() === 'v' && !e.repeat &&
+      typeof TalaroaMinimapa !== 'undefined') TalaroaMinimapa.alternar();
+  else if (e.key === 'Escape' && typeof TalaroaMinimapa !== 'undefined' &&
+      TalaroaMinimapa.estaAberto()) TalaroaMinimapa.fechar();
   else if (e.key.toLowerCase() === 'h' && !e.repeat) document.body.classList.toggle('sem-hud');
   else if (e.key.toLowerCase() === 'f' && !e.repeat) alternarFlash();
   else if (e.key.toLowerCase() === 'n' && !e.repeat) { if (e.shiftKey) avancarHora(); else alternarCiclo(); }
