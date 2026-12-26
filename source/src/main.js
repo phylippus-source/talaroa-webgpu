@@ -2599,6 +2599,10 @@ function initGL(note) {
       corNuv*=1.0-0.30*clamp((aSol-a2)*4.0,0.0,1.0)*(1.0-uNoite);
       col=mix(col,corNuv,nuv*mix(0.76,0.42,uNoite));
     }
+    // Item 5: faixa quente de horizonte no barlavento umido (uTom) —
+    // gradiente dourado baixo, zenite continua azul; noite nao acende.
+    col+=vec3(0.16,0.09,0.02)*uTom*uSolForca*(1.0-smoothstep(0.0,0.20,dir.y))
+      *(0.45+0.55*clamp(cosSol,0.0,1.0));
     col=mix(col,horizonte*0.94,1.0-smoothstep(-0.08,0.0,dir.y)); // sob o horizonte casa com o mar enevoado
     col+=vec3(1.0,0.82,0.52)*uSolTinta*uSolForca*(pow(max(cosSol,0.0),10.0)*0.14*mix(0.7,1.15,uTom)
                              +pow(max(cosSol,0.0),90.0)*0.35); // halo largo + coroa
@@ -3735,15 +3739,21 @@ function initGL(note) {
       -(right[0] * cam.pos[0] + right[1] * cam.pos[1] + right[2] * cam.pos[2]),
       -(up[0] * cam.pos[0] + up[1] * cam.pos[1] + up[2] * cam.pos[2]),
       fwd[0] * cam.pos[0] + fwd[1] * cam.pos[1] + fwd[2] * cam.pos[2], 1];
-    const proj = [f / aspect, 0, 0, 0, 0, f, 0, 0,
-      0, 0, (far + near) / (near - far), -1,
-      0, 0, 2 * far * near / (near - far), 0];
-    const out = new Float32Array(16);
-    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
-      let s = 0; for (let k = 0; k < 4; k++) s += proj[k * 4 + r] * view[c * 4 + k];
-      out[c * 4 + r] = s;
-    }
-    return { mvp: out, camPos: cam.pos, right, up };
+    const projDe = (n, fa) => [f / aspect, 0, 0, 0, 0, f, 0, 0,
+      0, 0, (fa + n) / (n - fa), -1, 0, 0, 2 * fa * n / (n - fa), 0];
+    const multiplica = proj => {
+      const out = new Float32Array(16);
+      for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+        let s = 0; for (let k = 0; k < 4; k++) s += proj[k * 4 + r] * view[c * 4 + k];
+        out[c * 4 + r] = s;
+      }
+      return out;
+    };
+    // Fundo (item 5): mesma camera, far de 60 km e near folgado — a
+    // precisao de depth do recorte (near 0,08) nao paga o horizonte.
+    return { mvp: multiplica(projDe(near, far)),
+      mvpFundo: multiplica(projDe(40, 60000)),
+      camPos: cam.pos, right, up };
   }
   // Recorte 1:1 (frente 3): centro autoral Kuralis 1:1 na celula (0,0).
   // Layout puro em world.js (layoutAutoralRecorte, prefixo por nivel);
@@ -5140,13 +5150,85 @@ function initGL(note) {
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }
+  // Fundo do recorte (item 5 fatia Kuralis): aneis 360 graus lendo o
+  // heightmap oficial (sampleTMap + corTerrenoBase, mesma fonte do
+  // mapa grandao) em metros locais ao redor da ancora. Perto casa com
+  // a borda do chao 1:1, longe e silhueta sob nevoa por distancia.
+  // Malha estatica 1x (~1,9k tri, igual nos 3 niveis: Baixo manda e
+  // sobra), 1 draw apos o conteudo local e antes do ceu — depth do
+  // recorte recorta o anel onde a vila esta na frente.
+  const fundoProg = prog(`#version 300 es
+  layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
+  uniform mat4 mvp; out vec3 vcol; out vec3 vpos;
+  void main(){ vcol=col; vpos=pos; gl_Position=mvp*vec4(pos,1.0); }`,
+  `#version 300 es
+  precision highp float; in vec3 vcol; in vec3 vpos;
+  uniform float uGrade; uniform vec3 uCamLocal; out vec4 o;
+  ${GLSL_HORIZONTE}${GLSL_GRADE}
+  void main(){
+    vec3 vd=vpos-uCamLocal; float dist=length(vd);
+    vec3 dir=vd/max(dist,0.001);
+    // Espelho de nevoaFundoKuralis (kuralis.js): borda casa com o chao
+    // local enevoado, longe fecha sem apagar a silhueta.
+    float f=0.78+0.15*(1.0-exp(-max(dist-600.0,0.0)/8000.0));
+    vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.93));
+    vec3 col=mix(vcol,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f3);
+    if(uGrade>0.5) col=grade(col);
+    o=vec4(col,1.0);
+  }`);
+  const fundoU = { mvp: gl.getUniformLocation(fundoProg, 'mvp'),
+    grade: gl.getUniformLocation(fundoProg, 'uGrade'),
+    camLocal: gl.getUniformLocation(fundoProg, 'uCamLocal'),
+    solDir: gl.getUniformLocation(fundoProg, 'uSolDir'),
+    tom: gl.getUniformLocation(fundoProg, 'uTom'),
+    ...locsTinta(fundoProg) };
+  const fundoMalha = (() => {
+    const SEG = 96, aneis = ANEIS_FUNDO_KURALIS;
+    const pos = [], col = [], idx = [];
+    for (let a = 0; a < aneis.length; a++) for (let i = 0; i <= SEG; i++) {
+      const ang = i / SEG * Math.PI * 2, r = aneis[a];
+      const x = Math.cos(ang) * r, z = Math.sin(ang) * r;
+      const w = localParaMundo(x, z), sm = sampleTMap(w.wx, w.wz);
+      // Oceano vira plano do mar (alt negativa nao cava buraco no fundo)
+      const alt = Math.max(sm.alt, 0) - datumRecorteM;
+      const y = alt * exageroFundoKuralis(r) - (a === 0 ? 3 : 0);
+      const c = corTerrenoBase(sm.alt, sm.moist, sm.river, w.wx, w.wz, sm.rota);
+      pos.push(x, y, z); col.push(c[0], c[1], c[2]);
+      if (a > 0 && i < SEG) {
+        const b0 = (a - 1) * (SEG + 1) + i, b1 = a * (SEG + 1) + i;
+        idx.push(b0, b1, b0 + 1, b0 + 1, b1, b1 + 1);
+      }
+    }
+    return { pos: buffer(new Float32Array(pos)),
+      col: buffer(new Float32Array(col)),
+      idx: buffer(new Uint32Array(idx), gl.ELEMENT_ARRAY_BUFFER),
+      n: idx.length };
+  })();
+  function desenharFundoRecorte(mvpFundo, camPos, gGrade, tinta) {
+    gl.useProgram(fundoProg);
+    gl.uniformMatrix4fv(fundoU.mvp, false, mvpFundo);
+    gl.uniform1f(fundoU.grade, gGrade);
+    gl.uniform3fv(fundoU.camLocal, camPos);
+    setTinta(fundoU, tinta);
+    gl.bindBuffer(gl.ARRAY_BUFFER, fundoMalha.pos);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, fundoMalha.col);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(1, 0);
+    gl.disableVertexAttribArray(2);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, fundoMalha.idx);
+    gl.drawElements(gl.TRIANGLES, fundoMalha.n, gl.UNSIGNED_INT, 0);
+  }
   function desenharRecorte(aspect, gGrade, tinta, tempo, alvoFbo = null) {
     if (!S.recorte) return;
     // Opcao 1 (sem crossfade fantasma): troca seca no pico da nevoa (t=0.5),
     // recorte sempre 100% opaco — elimina xray e overdraw de BLEND no G52.
     if (S.recorte.t < 0.5 || !recSlots.some(s => s.pronta)) return;
     const alfa = 1.0;
-    const { mvp, camPos, right, up } = mvpRecorte(aspect);
+    const { mvp, mvpFundo, camPos, right, up } = mvpRecorte(aspect);
     // N1 (D3 Claude): faixa local esticada (world.js intocado) — a pe
     // a nevoa fechava a 240 m com chao ate 780 m; agora abre 1,5x e
     // fecha no minimo a 420 m.
@@ -5199,6 +5281,7 @@ function initGL(note) {
         S.avatar.peRumo, 1, S.avatar.peInclinacao || 0,
         S.avatar.peArfagem || 0, S.avatar.cargaKg, gGrade, tinta, 1);
     }
+    desenharFundoRecorte(mvpFundo, camPos, gGrade, tinta); // item 5: serra oficial 360
     desenharParticulasLocal(mvp, camPos, right, up, tinta, alfa, tempo);
     gl.disable(gl.BLEND);
   }

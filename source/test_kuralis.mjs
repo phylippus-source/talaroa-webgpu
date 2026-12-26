@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const src = fs.readFileSync(new URL('src/kuralis.js', import.meta.url), 'utf-8');
 const puro = src.slice(src.indexOf('KURALIS_PURO_INICIO'), src.indexOf('// KURALIS_PURO_FIM'));
 const C = vm.runInNewContext('//' + puro +
-  ';({ FOTO_ALVO_KURALIS, especieArvoreKuralis, paletaCasaKuralis })');
+  ';({ FOTO_ALVO_KURALIS, especieArvoreKuralis, paletaCasaKuralis, ANEIS_FUNDO_KURALIS, exageroFundoKuralis, nevoaFundoKuralis })');
 test('foto alvo fixa: praca, 14h, recorte pleno', () => {
   assert.equal(C.FOTO_ALVO_KURALIS.hora, 14);
   assert.equal(C.FOTO_ALVO_KURALIS.dist, 14);
@@ -19,4 +19,12 @@ test('especies cobrem as 3 faixas sem sair de 0..2', () => {
 test('paleta sempre uma das 4 cores', () => {
   for (let i = 0; i < 100; i++)
     assert.equal(C.paletaCasaKuralis(i / 100).length, 3);
+});
+test('fundo: aneis crescem, exagero e nevoa monotonos com teto', () => {
+  for (let i = 1; i < C.ANEIS_FUNDO_KURALIS.length; i++)
+    assert.ok(C.ANEIS_FUNDO_KURALIS[i] > C.ANEIS_FUNDO_KURALIS[i - 1]);
+  assert.equal(C.exageroFundoKuralis(550), 1);
+  assert.ok(Math.abs(C.exageroFundoKuralis(30000) - 1.6) < 1e-9);
+  assert.ok(C.nevoaFundoKuralis(600) < C.nevoaFundoKuralis(20000));
+  assert.ok(C.nevoaFundoKuralis(45000) <= 0.93);
 });

@@ -21,4 +21,18 @@ const PALETA_CASA_KURALIS = [[1.18,1.14,1.02],[1.12,0.84,0.66],
   [0.78,0.94,0.88],[1.08,0.96,0.74]];
 const paletaCasaKuralis = hash =>
   PALETA_CASA_KURALIS[Math.floor((((hash % 1) + 1) % 1) * 4) % 4];
+// Item 5 fundo: aneis do terreno oficial ao redor do recorte (m
+// locais, 360 graus). Perto casa com a borda do chao 1:1 (640-780 m),
+// longe vira silhueta. Exagero vertical so no fundo (serra de 1000 m
+// a 20 km some sem ele); entra suave p/ nao levantar parede na emenda.
+const ANEIS_FUNDO_KURALIS = [550, 800, 1200, 1800, 2700, 4000, 6000,
+  9000, 13500, 20000, 30000, 45000];
+const EXAGERO_FUNDO_KURALIS = 1.6;
+const exageroFundoKuralis = raioM => 1 + (EXAGERO_FUNDO_KURALIS - 1) *
+  Math.min(1, Math.max(0, (raioM - 600) / 2400));
+// Nevoa do fundo por distancia: comeca perto da do chao local na
+// borda (~0,78) e fecha devagar; silhueta le pela diferenca restante.
+// Espelho no shader fundoProg (main.js).
+const nevoaFundoKuralis = distM => 0.78 + 0.15 *
+  (1 - Math.exp(-Math.max(0, distM - 600) / 8000));
 // KURALIS_PURO_FIM
