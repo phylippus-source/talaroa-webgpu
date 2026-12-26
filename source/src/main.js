@@ -2128,7 +2128,9 @@ function initGL(note) {
     vec3 ceuFill = mix(uCeuBaixo, uCeuAlto, hemi) * mix(0.45, 0.56, uNoite);
     vec3 bounce = mix(vec3(0.28, 0.24, 0.16), vec3(0.20, 0.26, 0.14), uTom)
       * (1.0 - hemi) * uSolForca * 0.55;
-    vec3 sol = vec3(1.18, 0.98, 0.72) * uSolTinta * ndl * 1.05;
+    // Item 6: sol dourado do barlavento (espelho calorSolKuralis)
+    vec3 sol = vec3(1.18 + 0.10 * uTom, 0.98 - 0.02 * uTom,
+      0.72 - 0.14 * uTom) * uSolTinta * ndl * 1.08;
     vec3 crep = uSolTinta * vec3(0.22, 0.14, 0.06) * uSolForca
       * (1.0 - smoothstep(0.15, 0.60, uSolDir.y)); // crepusculo quente (F1)
     vec3 luar = vec3(0.68, 0.78, 0.96) * ndlLua;
@@ -2139,7 +2141,7 @@ function initGL(note) {
   // solo escurece nos 3 niveis, custo ~0 (1 smoothstep). vLocalY =
   // altura do vertice sobre a base da instancia, em metros.
   float contatoAO(float yLocal){
-    return mix(0.68, 1.0, smoothstep(0.0, 1.25, yLocal));
+    return mix(0.60, 1.0, smoothstep(0.0, 1.60, yLocal)); // item 6: contato mais fundo/largo
   }`;
   // Shadow map local (C1-5, so Medio/Alto; Baixo usa blob instanciado
   // e uSombraForca=0 corta tudo no gate uniforme). 1 tap Medio, cruz
@@ -5075,7 +5077,8 @@ function initGL(note) {
   layout(location=0) in vec4 seed;
   uniform mat4 mvp; uniform vec3 uCamLocal;
   uniform vec3 uRight; uniform vec3 uUp; uniform float uTempo;
-  out vec2 vuv; out float vDist;
+  uniform vec3 uSolDir;
+  out vec2 vuv; out float vDist; out float vAlinh;
   void main(){
     vec3 box = vec3(36.0, 12.0, 36.0);
     vec3 centro = vec3(uCamLocal.x, uCamLocal.y - 3.0, uCamLocal.z);
@@ -5089,17 +5092,20 @@ function initGL(note) {
     vec3 pos = p + (uRight * quad.x + uUp * quad.y) * raio;
     vuv = quad * 0.5 + 0.5;
     vDist = length(p - uCamLocal);
+    // Item 6: polen acende olhando contra o sol (forward scattering)
+    vAlinh = max(dot((p - uCamLocal) / max(vDist, 0.001), uSolDir), 0.0);
     gl_Position = mvp * vec4(pos, 1.0);
   }`, `#version 300 es
-  precision highp float; in vec2 vuv; in float vDist;
+  precision highp float; in vec2 vuv; in float vDist; in float vAlinh;
   uniform float uSolForca; uniform float uTom; uniform float uAlfaPart;
   out vec4 o;
   void main(){
     float a = 0.35 * uAlfaPart * uSolForca * (0.25 + 0.75 * uTom)
+      * (0.55 + 0.90 * vAlinh * vAlinh)
       * (1.0 - smoothstep(0.0, 0.5, length(vuv - 0.5)))
       * smoothstep(1.2, 4.0, vDist);
     if (a < 0.004) discard;
-    vec3 cor = mix(vec3(0.85, 0.78, 0.62), vec3(1.0, 0.85, 0.55), uTom);
+    vec3 cor = mix(vec3(0.85, 0.78, 0.62), vec3(1.05, 0.82, 0.42), max(uTom, vAlinh));
     o = vec4(cor, a);
   }`);
   const particulasU = {
@@ -5110,7 +5116,8 @@ function initGL(note) {
     tempo: gl.getUniformLocation(particulasProg, 'uTempo'),
     solForca: gl.getUniformLocation(particulasProg, 'uSolForca'),
     tom: gl.getUniformLocation(particulasProg, 'uTom'),
-    alfaPart: gl.getUniformLocation(particulasProg, 'uAlfaPart') };
+    alfaPart: gl.getUniformLocation(particulasProg, 'uAlfaPart'),
+    solDir: gl.getUniformLocation(particulasProg, 'uSolDir') };
   const particulasSeed = (() => {
     const dados = new Float32Array(256 * 4);
     let estado = 0x9e3779b9; // mulberry32: seed estavel entre sessoes
@@ -5136,6 +5143,7 @@ function initGL(note) {
     gl.uniform1f(particulasU.solForca, tinta.solForca);
     gl.uniform1f(particulasU.tom, tinta.tom);
     gl.uniform1f(particulasU.alfaPart, alfa);
+    gl.uniform3fv(particulasU.solDir, tinta.solDir);
     gl.enable(gl.BLEND);
     if (tinta.tom > 0.3) gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
     else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);

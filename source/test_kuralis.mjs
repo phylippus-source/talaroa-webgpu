@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const src = fs.readFileSync(new URL('src/kuralis.js', import.meta.url), 'utf-8');
 const puro = src.slice(src.indexOf('KURALIS_PURO_INICIO'), src.indexOf('// KURALIS_PURO_FIM'));
 const C = vm.runInNewContext('//' + puro +
-  ';({ FOTO_ALVO_KURALIS, especieArvoreKuralis, paletaCasaKuralis, ANEIS_FUNDO_KURALIS, exageroFundoKuralis, nevoaFundoKuralis })');
+  ';({ FOTO_ALVO_KURALIS, especieArvoreKuralis, paletaCasaKuralis, ANEIS_FUNDO_KURALIS, exageroFundoKuralis, nevoaFundoKuralis, calorSolKuralis })');
 test('foto alvo fixa: praca, 14h, recorte pleno', () => {
   assert.equal(C.FOTO_ALVO_KURALIS.hora, 14);
   assert.equal(C.FOTO_ALVO_KURALIS.dist, 14);
@@ -27,4 +27,9 @@ test('fundo: aneis crescem, exagero e nevoa monotonos com teto', () => {
   assert.ok(Math.abs(C.exageroFundoKuralis(30000) - 1.6) < 1e-9);
   assert.ok(C.nevoaFundoKuralis(600) < C.nevoaFundoKuralis(20000));
   assert.ok(C.nevoaFundoKuralis(45000) <= 0.93);
+});
+test('luz: sol esquenta com o tom sem estourar', () => {
+  const seco = C.calorSolKuralis(0), umido = C.calorSolKuralis(1);
+  assert.ok(umido[0] > seco[0] && umido[2] < seco[2]);
+  assert.ok(umido.every(v => v > 0.4 && v < 1.35));
 });

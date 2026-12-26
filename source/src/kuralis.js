@@ -35,4 +35,10 @@ const exageroFundoKuralis = raioM => 1 + (EXAGERO_FUNDO_KURALIS - 1) *
 // Espelho no shader fundoProg (main.js).
 const nevoaFundoKuralis = distM => 0.78 + 0.15 *
   (1 - Math.exp(-Math.max(0, distM - 600) / 8000));
+// Item 6 luz: calor do sol no barlavento umido (tom 0..1) — sol
+// dourado sem lavar o bioma seco. Espelho em GLSL_LUZ_LOCAL.
+const calorSolKuralis = tom => {
+  const t = Math.min(1, Math.max(0, tom || 0));
+  return [1.18 + 0.10 * t, 0.98 - 0.02 * t, 0.72 - 0.14 * t];
+};
 // KURALIS_PURO_FIM
