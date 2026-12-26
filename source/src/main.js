@@ -901,18 +901,24 @@ function lerQualidadeSalva() {
 function salvarQualidade(patch) {
   try { localStorage.setItem(QKEY, JSON.stringify({ ...lerQualidadeSalva(), ...patch })); } catch (_) {}
 }
-// Qualidade vinda de ?qualidade= é teste, não regime do aparelho: a queda
-// automática pode até descer na sessão, mas NÃO grava tetoAuto de 30 dias
-// (auditoria 2) — testar ?qualidade=alto não rebaixa o aparelho por um mês.
-let qVeioDaUrl = false;
+// Qualidade explicita (clique manual salvo ou ?qualidade=) e escolha
+// do autor: a queda automatica NAO derruba nem grava tetoAuto contra
+// ela (26/12/2026: clicava Alto, via a imagem e logo caia pro Baixo,
+// com teto de 30 dias vencendo o manual). Juiz automatico so vale p/
+// nivel detectado pelo aparelho; quem escolheu, desescolhe no botao.
+let qVeioDaUrl = false, qExplicita = false;
 function qualidadeInicial() {
   const url = new URLSearchParams(location.search).get('qualidade');
-  if (url in QORDEM) { qVeioDaUrl = true; return url; }
+  if (Object.hasOwn(QORDEM, url)) {
+    qVeioDaUrl = true; qExplicita = true; return url;
+  }
   const salvo = lerQualidadeSalva();
-  const valido = v => v in QORDEM ? v : null;
+  const valido = v => Object.hasOwn(QORDEM, v) ? v : null;
   let teto = valido(salvo.tetoAuto);
   if (teto && Date.now() - (salvo.ts || 0) > 30 * 864e5) teto = null;
-  const base = valido(salvo.manual) || detectarQualidade();
+  const manual = valido(salvo.manual);
+  if (manual) qExplicita = true;
+  const base = manual || detectarQualidade();
   return teto && QORDEM[teto] < QORDEM[base] ? teto : base;
 }
 
@@ -1038,7 +1044,9 @@ function aplicarQualidade(nivel, origem) {
 }
 function avaliarQueda(now) {
   if (!S.qInicio) S.qInicio = now; // 1ª janela de FPS: generateWorld/initGL já rodaram
-  if (S.qualidade === 'baixo' || document.hidden) { S.qRuins = S.qPessimos = 0; return; }
+  if (qExplicita || S.qualidade === 'baixo' || document.hidden) {
+    S.qRuins = S.qPessimos = 0; return; // escolha explicita nao cai
+  }
   if (S.fps >= Q_FPS_BOM) S.qViuBom = true; // provou que aguenta o nível
   const carencia = S.qViuBom ? Q_CARENCIA_MS : Q_CARENCIA_SEM_BOM_MS;
   if (now - S.qInicio < carencia || now < S.qCooldownAte) { S.qRuins = S.qPessimos = 0; return; }
@@ -2096,7 +2104,11 @@ const { criarAtlasTexturas, tamanhoAtlasTexturas } = (() => {
 
 function initGL(note) {
   hudMsg.textContent = note;
-  const gl = canvas.getContext('webgl2', { alpha: false, stencil: false }); // canvas sempre opaco (ceu cobre tudo): compositor nao mistura a pagina atras
+  // Medio/Alto: cena resolve MSAA no FBO e pos e um quad — AA do
+  // framebuffer padrao seria segundo resolve tela cheia a toa.
+  // Baixo (sem pos) mantem o AA do canvas, e o AA dele.
+  const gl = canvas.getContext('webgl2', { alpha: false, stencil: false,
+    antialias: !QUAL[S.qualidade].pos });
   if (!gl) throw new Error('sem WebGL2 neste navegador');
   // Luz do shade assado (vertice/chao local): fixa na fase 1, sem
   // relight. O sol do ceu/nevoa/agua/casa vem da tinta (tintaDia).
@@ -6501,10 +6513,15 @@ function initGL(note) {
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, msaaCor);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, msaaDepth);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-        // GPU sem MSAA neste formato: cena direto na textura, sem fingir.
+        // GPU sem MSAA neste formato (ex.: RGBA16F 4x recusado):
+        // cena direto na textura, sem fingir. fboSamples GUARDA o
+        // pedido (quer) como chave de cache da recusa — zerar aqui
+        // fazia o guarda fboSamples===quer falhar no frame seguinte
+        // e recriar TODOS os FBOs todo frame: imagem aparecia, FPS
+        // desabava e o juiz rebaixava ate o Baixo (26/12/2026).
         gl.deleteFramebuffer(fboMsaa); gl.deleteRenderbuffer(msaaCor);
         gl.deleteRenderbuffer(msaaDepth);
-        fboMsaa = msaaCor = msaaDepth = null; fboSamples = 0;
+        fboMsaa = msaaCor = msaaDepth = null;
       }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

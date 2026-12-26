@@ -20,18 +20,18 @@ t('detectarQualidade (6 casos) e níveis crescem em custo',()=>{
   assert.equal(QUAL.baixo.msaa,0);assert(QUAL.medio.msaa>=4&&QUAL.alto.msaa>=4)});
 // --- Queda automática: extrai o juiz real (QUAL..avaliarQueda) com stubs ---
 const trechoJuiz = src.slice(src.indexOf('const QUAL'), src.indexOf('function showError'));
-function novoJuiz(nivel, search = '') { // nivel inicial via detectarQualidade (ou URL)
+function novoJuiz(nivel, search = '', storeInicial = null) { // nivel inicial via detectarQualidade (ou URL)
   if (nivel === 'alto') { toque = false; mem = 8; cores = 16; }
   else if (nivel === 'medio') { toque = true; mem = 8; cores = 8; }
   else { toque = true; mem = 4; cores = 8; }
-  const store = {}, aviso = { textContent: '' }, ouvintes = {};
+  const store = storeInicial || {}, aviso = { textContent: '' }, ouvintes = {};
   const localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
   const location = { search };
   const document = { hidden: false, getElementById: () => aviso, querySelectorAll: () => [],
     addEventListener: (ev, fn) => { (ouvintes[ev] ??= []).push(fn); } };
   const fpsEl = null;
   const juiz = eval(trechoJuiz + ';({S, avaliarQueda, updateFps, QKEY})');
-  if (!search) assert.equal(juiz.S.qualidade, nivel);
+  if (!search && !storeInicial) assert.equal(juiz.S.qualidade, nivel);
   let now = 1000; // 1ª janela de FPS (~333 ms após o 1º frame)
   juiz.alimentarJanelas = (fps, n) => {
     for (let i = 0; i < n; i++) { juiz.S.fps = fps; juiz.avaliarQueda(now); now += 333; }
@@ -123,14 +123,22 @@ t('auditoria2 saldo: alternância acumula, janela boa desconta 3, 20 FPS com jan
     assert.equal(j.S.qualidade, 'baixo');
   }
 });
-t('persistência URL: ?qualidade=alto não grava teto, inválido grava normal', () => {
-  { // ?qualidade=alto cai na sessão mas NÃO grava tetoAuto
+t('escolha explicita nao cai: ?qualidade=alto e manual alto ficam, sem teto', () => {
+  { // ?qualidade=alto e pedido explicito de teste: juiz nao derruba
     const j = novoJuiz('medio', '?qualidade=alto'); // aparelho medio, teste alto
     assert.equal(j.S.qualidade, 'alto');
-    j.alimentar(48, 16); j.alimentar(20, 8);
-    assert.equal(j.S.qualidade, 'medio');
-    assert.equal(j.tetoSalvo(), undefined); // teste não rebaixa por 30 dias
-    assert(j.aviso.textContent.includes('qualidade reduzida para Médio'));
+    j.alimentar(48, 16); j.alimentar(10, 30);
+    assert.equal(j.S.qualidade, 'alto');
+    assert.equal(j.tetoSalvo(), undefined);
+    assert.equal(j.aviso.textContent, '');
+  }
+  { // clique manual salvo (manual=alto) idem, mesmo com FPS pessimo
+    const store = { 'talaroa:qualidade:v1': JSON.stringify({ manual: 'alto' }) };
+    const j = novoJuiz('medio', '', store);
+    assert.equal(j.S.qualidade, 'alto');
+    j.alimentar(48, 16); j.alimentar(10, 30);
+    assert.equal(j.S.qualidade, 'alto');
+    assert.equal(j.tetoSalvo(), undefined);
   }
   { // ?qualidade inválido não marca teste e teto grava normal
     const j = novoJuiz('medio', '?qualidade=banana');
@@ -193,5 +201,29 @@ t('ensureFbo: GPU recusa FBO e quadros seguintes nao fingem ok; resize apaga ant
   assert.equal(ensureFbo(1024, 768), true); // resize recria e apaga os antigos
   assert.deepEqual(apagados.sort(), ['deleteFramebuffer', 'deleteRenderbuffer', 'deleteTexture']);
   assert.equal(ensureFbo(1024, 768), true);
+});
+t('ensureFbo: MSAA recusado fica em cache, nao recria FBO todo frame', () => {
+  const trechoFbo = src.slice(src.indexOf('let fbo = null'), src.indexOf('function frame'));
+  let checks = 0, criados = 0, apagados = 0;
+  const gl = new Proxy({}, { get: (o, k) => {
+    if (k === 'getExtension') return () => null;
+    if (k === 'getParameter') return () => 4; // MAX_SAMPLES
+    // base completa, MSAA incompleto (GPU recusa o formato)
+    if (k === 'checkFramebufferStatus')
+      return () => (++checks === 1 ? 'COMPLETO' : 'INCOMPLETO');
+    if (k === 'FRAMEBUFFER_COMPLETE') return 'COMPLETO';
+    if (String(k).startsWith('delete')) return () => { apagados++; };
+    if (String(k).startsWith('create')) return () => { criados++; return {}; };
+    return typeof k === 'string' && k === k.toUpperCase() ? k : () => {};
+  }});
+  const { ensureFbo, resolverMsaa } = eval(trechoFbo + ';({ensureFbo, resolverMsaa})');
+  assert.equal(ensureFbo(1920, 1080, 4), true); // cena na textura, sem MSAA
+  const criados1 = criados, apagados1 = apagados, checks1 = checks;
+  assert.equal(ensureFbo(1920, 1080, 4), true);
+  assert.equal(ensureFbo(1920, 1080, 4), true);
+  // regressao 26/12: fboSamples zerado na recusa recriava tudo por frame
+  assert.equal(criados, criados1); assert.equal(apagados, apagados1);
+  assert.equal(checks, checks1);
+  resolverMsaa(); // sem MSAA: no-op, sem erro
 });
 console.log(pass+' testes de qualidade verdes');
