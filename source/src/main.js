@@ -3801,6 +3801,10 @@ function initGL(note) {
     const up = [right[1] * fwd[2] - right[2] * fwd[1],
                 right[2] * fwd[0] - right[0] * fwd[2],
                 right[0] * fwd[1] - right[1] * fwd[0]];
+    // Ceu usa a MESMA base da camera do recorte: antes lia a orbita
+    // do mapa (mat4) e o horizonte do ceu rolava contra o chao ao
+    // girar em 1a pessoa. right horizontal = horizonte nivelado.
+    baseCam = { fwd, right, up };
     const f = 1 / Math.tan(meiaFov(S.dist, aspect));
     const near = S.primeiraPessoa ? 0.08 : clamp(S.recorte.distLocalM * 0.01, 0.08, 1.5), far = 3200;
     const view = [
@@ -5979,7 +5983,11 @@ function initGL(note) {
     // lastX/lastY nem saltar a vista no meio do multitouch.
     if (!S.dragging || e.pointerId !== S.dragPointerId) return;
     const dYaw = -(e.clientX - S.lastX) * 0.005;
-    const dPitch = (e.clientY - S.lastY) * 0.005;
+    let dPitch = (e.clientY - S.lastY) * 0.005;
+    // Arrasto horizontal dominante nao vaza pitch: girar p/ se
+    // reorientar mantem o horizonte nivelado (roll percebido 26/12).
+    if (S.primeiraPessoa && Math.abs(e.clientX - S.lastX) > 3 * Math.abs(e.clientY - S.lastY))
+      dPitch = 0;
     S.yaw += dYaw;
     if (S.primeiraPessoa) // arrastar p/ cima levanta o olhar
       S.pitchOlho = clamp(S.pitchOlho - dPitch, -0.65, 0.65);
