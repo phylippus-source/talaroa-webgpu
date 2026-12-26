@@ -166,6 +166,26 @@ const TalaroaMinimapa = (function () {
   let o = null, base = null, mini = null, grande = null, fundo = null;
   let botaoModo = null, dicaEl = null, modoGrande = 'ilha';
   let aberto = false, ultimo = 0, montado = false;
+  let zoomIlha = 1, zoomLocal = 1, vistaGrande = null; // zoom +/-
+  const NIVEIS_ZOOM = [1, 1.7, 2.8, 4.5];
+  function proximoZoom(atual, direcao) {
+    let i = NIVEIS_ZOOM.indexOf(atual);
+    if (i < 0) i = 0;
+    i = Math.max(0, Math.min(NIVEIS_ZOOM.length - 1, i + direcao));
+    return NIVEIS_ZOOM[i];
+  }
+  // Vista com zoom centrada no jogador, grampeada na extensao.
+  function vistaZoom(centroJogador, meioTotal, zoom, centroMapa) {
+    const meio = meioTotal / zoom;
+    const folga = Math.max(0, meioTotal - meio);
+    const c = Math.max(centroMapa - folga,
+      Math.min(centroMapa + folga, centroJogador));
+    return { centro: c, meio };
+  }
+  // POI por cidade: porto nas portas, praca/armazem no interior.
+  const POI_CIDADE = { Mandlav: '⚓ porto', Suralis: '⚓ porto',
+    Vantapo: '⚓ porto', Vespera: '⚓ porto',
+    Kuralis: '★ praça · ▦ armazém', Centralis: '★ praça central' };
   const dedo = () => typeof matchMedia === 'function' &&
     !matchMedia('(pointer:fine)').matches; // celular: icone + tela cheia
 
@@ -286,10 +306,18 @@ const TalaroaMinimapa = (function () {
   function desenharIlha(canvas, ehGrande, est) {
     if (!base || !canvas.width) return;
     const ctx = canvas.getContext('2d');
-    const W = canvas.width, u = W / (2 * EXT); // px por km
-    const px = (wx, wz) => [(wx + EXT) * u, (wz + EXT) * u];
+    const W = canvas.width;
+    const vx = vistaZoom(est.wx, EXT, zoomIlha, 0);
+    const vz = vistaZoom(est.wz, EXT, zoomIlha, 0);
+    const u = W / (2 * vx.meio); // px por km (zoom entra aqui)
+    const px = (wx, wz) => [(wx - (vx.centro - vx.meio)) * u,
+      (wz - (vz.centro - vz.meio)) * u];
+    if (ehGrande) vistaGrande = { vx, vz };
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(base, 0, 0, W, W);
+    const bp = BASE_PX / (2 * EXT); // px da base por km
+    ctx.drawImage(base, (vx.centro - vx.meio + EXT) * bp,
+      (vz.centro - vz.meio + EXT) * bp, 2 * vx.meio * bp, 2 * vz.meio * bp,
+      0, 0, W, W);
     // Campo entravel completo de cada cidade: anel externo tracejado
     // = fim do gate (34 km), disco dourado = 1:1 cheio (10 km).
     // Construido (Kuralis) borda cheia; reservado borda tracejada.
@@ -303,7 +331,7 @@ const TalaroaMinimapa = (function () {
       ctx.setLineDash([Math.max(3, W * 0.008), Math.max(2, W * 0.006)]);
       ctx.strokeStyle = campo.construido
         ? 'rgba(255,210,127,.85)' : 'rgba(243,230,196,.65)';
-      ctx.lineWidth = Math.max(1.2, W * 0.003);
+      ctx.lineWidth = Math.max(2, W * 0.005);
       ctx.stroke(); ctx.setLineDash([]);
       ctx.beginPath(); ctx.arc(cx, cy, Math.max(2, campo.cheioKm * u), 0, 7);
       ctx.fillStyle = campo.construido
@@ -312,7 +340,7 @@ const TalaroaMinimapa = (function () {
       if (!campo.construido)
         ctx.setLineDash([Math.max(2, W * 0.005), Math.max(2, W * 0.005)]);
       ctx.strokeStyle = campo.construido ? '#ffd27f' : 'rgba(243,230,196,.9)';
-      ctx.lineWidth = Math.max(1.5, W * 0.004);
+      ctx.lineWidth = Math.max(2.5, W * 0.006);
       ctx.stroke(); ctx.setLineDash([]);
     }
     if (ehGrande) // legenda do campo entravel, canto inferior direito
@@ -365,6 +393,9 @@ const TalaroaMinimapa = (function () {
         ctx.strokeText(txt, tx, ty);
         ctx.fillStyle = ehDestino ? '#ffd27f' : '#f3e6c4';
         ctx.fillText(txt, tx, ty);
+        if (ehGrande && POI_CIDADE[c.nome])
+          rotulo(ctx, POI_CIDADE[c.nome], tx, ty + W * 0.034, W, true,
+            lado > 0 ? 'left' : 'right');
       }
     }
     // Referencias 2D: graticula de 100 km, marcos nomeados, escala
@@ -392,12 +423,13 @@ const TalaroaMinimapa = (function () {
       marco('OCEANO', -430, -430, 'rgba(210,235,255,.9)');
       marco('OCEANO', 430, 430, 'rgba(210,235,255,.9)');
       // Escala 100 km, canto inferior esquerdo.
-      const esc = 100 * u, ex = W * 0.04, ey = W * 0.955;
+      const escKm = [100, 50, 20, 10].find(k => k * u < W * 0.38) || 10;
+      const esc = escKm * u, ex = W * 0.04, ey = W * 0.955;
       ctx.fillStyle = '#f3e6c4'; ctx.fillRect(ex, ey, esc / 2, Math.max(3, W * 0.008));
       ctx.fillStyle = '#5a3d14'; ctx.fillRect(ex + esc / 2, ey, esc / 2, Math.max(3, W * 0.008));
       ctx.strokeStyle = '#f3e6c4'; ctx.lineWidth = 1;
       ctx.strokeRect(ex, ey, esc, Math.max(3, W * 0.008));
-      rotulo(ctx, '100 km', ex + esc / 2, ey - W * 0.026, W, ehGrande, 'center');
+      rotulo(ctx, escKm + ' km', ex + esc / 2, ey - W * 0.026, W, ehGrande, 'center');
     }
     ctx.strokeStyle = 'rgba(90,61,20,.9)';
     ctx.lineWidth = Math.max(2, W * 0.006);
@@ -419,9 +451,14 @@ const TalaroaMinimapa = (function () {
     const W = canvas.width, loc = est.local;
     const limite = limiteLocal(loc.celula, loc.celulaM);
     const MARGEM = 0.08;
-    const px = (x, z) => { const f = localParaFracao(x, z, limite, MARGEM);
-      return [f.fx * W, f.fy * W]; };
-    const u = W / (limite.ladoM * (1 + 2 * MARGEM)); // px por metro
+    const ladoTotal = limite.ladoM * (1 + 2 * MARGEM);
+    const vx = vistaZoom(loc.x, ladoTotal / 2, zoomLocal,
+      (limite.x0 + limite.x1) / 2);
+    const vz = vistaZoom(loc.z, ladoTotal / 2, zoomLocal,
+      (limite.z0 + limite.z1) / 2);
+    const px = (x, z) => [(x - (vx.centro - vx.meio)) / (2 * vx.meio) * W,
+      (z - (vz.centro - vz.meio)) / (2 * vz.meio) * W];
+    const u = W / (2 * vx.meio); // px por metro (zoom entra aqui)
     const rotulos = ehGrande || !dedo(); // icone 48px: so formas+seta
     // Fora da area carregada: fundo escuro (nao e 1:1 detalhado aqui).
     ctx.fillStyle = '#16241c'; ctx.fillRect(0, 0, W, W);
@@ -504,8 +541,15 @@ const TalaroaMinimapa = (function () {
       ctx.fillStyle = '#cfd4d6'; ctx.fill(); ctx.stroke();
     }
     if (rotulos) {
-      rotulo(ctx, 'Praça', pcx + 36 * u, pcy - 10 * u, W, ehGrande);
-      rotulo(ctx, 'Galpão da fibra', ggx + 16 * u, ggy, W, ehGrande);
+      rotulo(ctx, '★ Praça central', pcx + 36 * u, pcy - 10 * u, W, ehGrande);
+      rotulo(ctx, '◎ tanque', pcx + 36 * u, pcy + 14 * u, W, ehGrande);
+      rotulo(ctx, '▦ Armazém · galpão da fibra', ggx + 16 * u, ggy, W, ehGrande);
+      if (ehGrande) {
+        const [pomx, pomy] = px(-96, 96);
+        rotulo(ctx, '♣ pomar', pomx, pomy, W, true, 'center');
+        const [silx, sily] = px(146, 100);
+        rotulo(ctx, 'silos', silx + 10 * u, sily, W, true);
+      }
       if (ehGrande) {
         rotulo(ctx, 'avenida', avx + 9 * u, by0 + (by1 - by0) * 0.18, W, true);
         const [cnx, cny] = px(limite.x0 + 16, limite.z1 - 90);
@@ -513,10 +557,30 @@ const TalaroaMinimapa = (function () {
         rotulo(ctx, 'célula autoral 512 m', ax0 + 6, ay1 - W * 0.02, W, true);
       }
     }
-    // LIMITE da area carregada: moldura grossa dourada + cantos.
+    // LIMITE andavel: fora hachurado (nao anda em 1:1 ali), moldura
+    // grossa dourada + cantos reforcados.
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, W, W);
+    ctx.rect(bx0, by0, bx1 - bx0, by1 - by0); ctx.clip('evenodd');
+    ctx.strokeStyle = 'rgba(255,210,127,.28)';
+    ctx.lineWidth = Math.max(1, W * 0.003);
+    ctx.beginPath();
+    for (let d = -W; d < W; d += Math.max(10, W * 0.035)) {
+      ctx.moveTo(d, 0); ctx.lineTo(d + W, W);
+    }
+    ctx.stroke(); ctx.restore();
     ctx.strokeStyle = '#ffd27f';
-    ctx.lineWidth = Math.max(2, W * 0.008);
+    ctx.lineWidth = Math.max(3, W * 0.011);
     ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+    ctx.lineWidth = Math.max(5, W * 0.018);
+    const canto = Math.max(14, W * 0.06);
+    ctx.beginPath();
+    for (const [cx2, cy2, sx, sy] of [[bx0, by0, 1, 1], [bx1, by0, -1, 1],
+        [bx0, by1, 1, -1], [bx1, by1, -1, -1]]) {
+      ctx.moveTo(cx2 + sx * canto, cy2); ctx.lineTo(cx2, cy2);
+      ctx.lineTo(cx2, cy2 + sy * canto);
+    }
+    ctx.stroke();
     if (rotulos)
       rotulo(ctx, 'limite do 1:1 carregado · 3×3 · 1.536 m',
         W / 2, Math.max(W * 0.028, by0 - W * 0.022), W, ehGrande, 'center');
@@ -534,10 +598,11 @@ const TalaroaMinimapa = (function () {
     ctx.strokeText('N', W / 2, W * 0.012);
     ctx.fillStyle = '#f3e6c4'; ctx.fillText('N', W / 2, W * 0.012);
     if (rotulos) {
-      const esc = 256 * u, ex = W * 0.04, ey = W * 0.955;
+      const escM = [256, 128, 64, 32].find(k => k * u < W * 0.38) || 32;
+      const esc = escM * u, ex = W * 0.04, ey = W * 0.955;
       ctx.strokeStyle = '#f3e6c4'; ctx.lineWidth = Math.max(2, W * 0.005);
       ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex + esc, ey); ctx.stroke();
-      rotulo(ctx, '256 m', ex + esc / 2, ey - W * 0.028, W, ehGrande, 'center');
+      rotulo(ctx, escM + ' m', ex + esc / 2, ey - W * 0.028, W, ehGrande, 'center');
       // Leitura: onde esta e ate onde o 1:1 aguenta.
       const lei = leituraLocal(loc.x, loc.z, loc.raioCheioM, loc.raioZeroM);
       const borda = Math.round(distanciaBordaLocal(loc.x, loc.z, limite));
@@ -578,6 +643,10 @@ const TalaroaMinimapa = (function () {
       dimensionar._chave = chavePos;
       mini.style.left = pos.left + 'px'; mini.style.top = pos.top + 'px';
       mini.style.width = mini.style.height = tamanho + 'px';
+      if (mount._zoomMini) {
+        mount._zoomMini.style.left = (pos.left + tamanho + 6) + 'px';
+        mount._zoomMini.style.top = pos.top + 'px';
+      }
     }
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const pxMini = Math.round(tamanho * dpr);
@@ -645,7 +714,13 @@ const TalaroaMinimapa = (function () {
       'text-shadow:0 1px 3px #000}' +
       // sem-hud esconde o icone/minimapa; o mapa aberto fica (fechar
       // sempre alcancavel — pausado sem saida seria armadilha).
-      'body.sem-hud #minimapa{display:none!important}';
+      'body.sem-hud #minimapa{display:none!important}' +
+      '.mapaZoom{position:fixed;z-index:31;display:flex;flex-direction:column;gap:6px}' +
+      '.mapaZoom button{width:44px;height:44px;border-radius:50%;' +
+      'border:2px solid var(--latao);background:var(--mar);color:var(--latao);' +
+      'font:bold 24px Georgia,serif;cursor:pointer;touch-action:none}' +
+      '#mapaZoomMini{z-index:10}.mapaZoomMini button{width:30px;height:30px;font-size:18px}' +
+      'body.sem-hud #mapaZoomMini{display:none!important}';
     document.head.appendChild(css);
     mini = document.createElement('canvas');
     mini.id = 'minimapa';
@@ -667,8 +742,33 @@ const TalaroaMinimapa = (function () {
     botaoModo.id = 'mapaModo'; botaoModo.type = 'button';
     botaoModo.style.display = 'none';
     botaoModo.setAttribute('aria-label', 'Alternar mapa local de Kuralis e mapa da ilha');
-    fundo.append(grande, x, botaoModo, dica);
-    document.body.append(mini, fundo);
+    const fazerZoom = (id, classe) => {
+      const caixa = document.createElement('div');
+      caixa.id = id; caixa.className = 'mapaZoom ' + classe;
+      for (const [txt, dir, rot] of [['+', 1, 'Aproximar mapa'],
+          ['−', -1, 'Afastar mapa']]) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = txt;
+        b.setAttribute('aria-label', rot);
+        b.addEventListener('click', e => {
+          e.stopPropagation(); e.preventDefault();
+          const local = modoMapa(!!o.estado().local, aberto, modoGrande) === 'local';
+          if (local) zoomLocal = proximoZoom(zoomLocal, dir);
+          else zoomIlha = proximoZoom(zoomIlha, dir);
+          desenhar(mini, false);
+          if (aberto) desenhar(grande, true);
+        });
+        caixa.appendChild(b);
+      }
+      return caixa;
+    };
+    const zoomMini = fazerZoom('mapaZoomMini', 'mapaZoomMini');
+    const zoomGrande = fazerZoom('mapaZoomGrande', '');
+    zoomGrande.style.right = 'calc(14px + env(safe-area-inset-right))';
+    zoomGrande.style.bottom = 'calc(64px + env(safe-area-inset-bottom))';
+    fundo.append(grande, x, botaoModo, dica, zoomGrande);
+    document.body.append(mini, fundo, zoomMini);
+    mount._zoomMini = zoomMini;
     // Toque nao vaza pro jogo: handlers proprios com stopPropagation
     // nos dois canvas (pointerdown/up/move + wheel), toque = pointerup
     // com dedo quase parado (arrasto nao dispara).
@@ -698,7 +798,14 @@ const TalaroaMinimapa = (function () {
       const fx = (e.clientX - r.left) / r.width;
       const fy = (e.clientY - r.top) / r.height;
       // Raio de toque ~30px de tela, em fracao do mapa.
-      const cidade = cidadePerto(o.cidades, fx, fy, 30 / r.width);
+      const v = vistaGrande;
+      const wxT = v ? v.vx.centro - v.vx.meio + fx * 2 * v.vx.meio
+        : fx * 2 * EXT - EXT;
+      const wzT = v ? v.vz.centro - v.vz.meio + fy * 2 * v.vz.meio
+        : fy * 2 * EXT - EXT;
+      const fT = mundoParaFracao(wxT, wzT);
+      const cidade = cidadePerto(o.cidades, fT.fx, fT.fy,
+        30 / r.width / zoomIlha);
       if (!cidade) return;
       const atual = o.estado().destino;
       const limpar = atual && atual.nome === cidade.nome && atual.escolhido;
@@ -736,5 +843,5 @@ const TalaroaMinimapa = (function () {
     _puro: { EXT, mundoParaFracao, fracaoParaMundo, cidadePerto,
       sombraRelevo, corPixel, corAltitudeMapa, areaCruzada, posicaoMini,
       LOCAL, limiteLocal, localParaFracao, distanciaBordaLocal,
-      leituraLocal, modoMapa, campoEntravel } };
+      leituraLocal, modoMapa, campoEntravel, proximoZoom, vistaZoom, POI_CIDADE } };
 })();

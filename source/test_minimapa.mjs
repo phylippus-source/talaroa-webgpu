@@ -113,6 +113,18 @@ t('campo entravel: gate 10/34 km, construido so onde marcado', () => {
   assert.equal(m.construido, false, 'reservado nao finge construido');
 });
 
+t('zoom: niveis com teto/piso e vista grampeada na extensao', () => {
+  assert.equal(M.proximoZoom(1, 1), 1.7);
+  assert.equal(M.proximoZoom(4.5, 1), 4.5);
+  assert.equal(M.proximoZoom(1, -1), 1);
+  const v = M.vistaZoom(500, 520, 2.8, 0); // jogador na borda
+  assert(v.centro + v.meio <= 520 + 1e-9, 'vista nao sai do mapa');
+  const c = M.vistaZoom(0, 520, 2.8, 0);
+  assert.equal(c.centro, 0); assert(Math.abs(c.meio - 520 / 2.8) < 1e-9);
+  assert(M.POI_CIDADE.Kuralis.includes('praça'));
+  assert(M.POI_CIDADE.Mandlav.includes('porto'));
+});
+
 console.log(`\n${pass} testes de minimapa verdes, ${fail} falhas`);
 process.exit(fail ? 1 : 0);
 
