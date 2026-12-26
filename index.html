@@ -892,6 +892,7 @@
   out vec3 vjanela;
   out vec2 vrep; // conserto C1 (D3): repeticoes do tile na casa 1:1
   out float vBeiral; // conserto C3 (D3): y local da parede
+  out float vModulo; out float vHashCasa;
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
     float hash=inst2.w;
@@ -956,16 +957,18 @@
       if(modulo>0.5&&modulo<1.5){
         float faixa=fract(hash*11.3+0.2);
         vec3 corCasa=faixa<0.25?vec3(1.18,1.14,1.02)
-          :faixa<0.5?vec3(1.10,0.86,0.70)
-          :faixa<0.75?vec3(0.82,0.92,0.90):vec3(1.0);
-        vtom*=mix(vec3(1.0),corCasa,0.5); // metade da intensidade
+          :faixa<0.5?vec3(1.12,0.84,0.66)
+          :faixa<0.75?vec3(0.78,0.94,0.88):vec3(1.08,0.96,0.74);
+        vtom*=mix(vec3(1.0),corCasa,0.85); // fatia Kuralis: cor de verdade
       }
     }
     vBeiral=(modulo>0.5&&modulo<1.5&&abs(nor.y)<0.5)?pos.y:0.0;
+    vModulo=modulo; vHashCasa=hash;
     gl_Position=mvp*vec4(p,1.0);
   }`,`#version 300 es
   precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in vec3 vtom; in float vnovo;
   in vec3 vjanela; in float vLocalY; in vec2 vrep; in float vBeiral;
+  in float vModulo; in float vHashCasa;
   uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
   ${f}${A}${F}${j}${hr}
   void main(){
@@ -973,12 +976,24 @@
     vec2 qAtlas=floor(vuv*2.0)*0.5, fAtlas=(vuv*2.0-qAtlas*2.0-0.012)/0.976;
     vec2 u2=vrep.x+vrep.y>2.5 ? qAtlas+(0.012+0.976*fract(fAtlas*vrep))*0.5 : vuv;
     vec3 alb=textureGrad(uAtlas,u2,dFdx(vuv)*vrep,dFdy(vuv)*vrep).rgb;
+    // Fatia Kuralis item 2: fileiras de telha (modulo 2), rodape de
+    // pedra na base da parede, faixa clara sob o beiral. Sem geometria.
+    float telhado=step(1.5,vModulo)*step(vModulo,2.5);
+    float fileira=0.5+0.5*sin(vLocalY*14.0+fract(vHashCasa*3.3)*6.28);
+    alb*=1.0-telhado*0.20*fileira;
+    alb*=mix(vec3(1.0),vec3(0.55,0.50,0.44),
+      (1.0-smoothstep(0.35,0.85,vLocalY))*step(0.5,vModulo)*step(vModulo,1.5)*0.8);
     vec3 col=iluminarHemisferio(alb*vtom*(1.0+0.10*vnovo),n)
       *contatoAO(vLocalY)
-      *(1.0-0.35*smoothstep(1.9,2.7,vBeiral)*(1.0-smoothstep(2.7,3.3,vBeiral)))
+      *(1.0-0.42*smoothstep(1.9,2.7,vBeiral)*(1.0-smoothstep(2.7,3.3,vBeiral)))
       *(1.0-0.45*sombraLocal(vpos,n)*uSolForca);
+    col*=1.0+0.16*smoothstep(2.55,2.7,vBeiral)*(1.0-smoothstep(2.7,2.9,vBeiral));
     float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*(1.0-smoothstep(0.43,0.45,vjanela.x))
       *smoothstep(0.795,0.815,vjanela.y)*(1.0-smoothstep(0.935,0.955,vjanela.y));
+    float moldura=vjanela.z*smoothstep(0.30,0.33,vjanela.x)*(1.0-smoothstep(0.45,0.48,vjanela.x))
+      *smoothstep(0.77,0.795,vjanela.y)*(1.0-smoothstep(0.955,0.98,vjanela.y));
+    col=mix(col,vec3(0.88,0.84,0.74)*uAmbiente,moldura*0.85); // moldura clara
+    col=mix(col,vec3(0.16,0.28,0.36)*uAmbiente,jan*0.85); // vidro de dia
     col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92);
     o=saidaLocal(col,vpos);
     if(o.a<0.004) discard;
