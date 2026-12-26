@@ -3575,7 +3575,17 @@ function initGL(note) {
       : smoothstep(0.45,0.85,obra);
     if (aTipo>=0.0 && abs(aTipo-tipo)>0.5) g=0.0; // sub-geometria alheia
     float xz = tipo>-0.5 && tipo<0.5 ? mix(0.45,1.0,g) : step(0.001,g);
-    vec3 q=vec3(pos.x*xz, pos.y*g, pos.z*xz)*inst2.x;
+    // T1 (D3 Claude): copa deixa de ser clone — jitter por vertice
+    // (hash da instancia + posicao) e escala XZ/Y por arvore.
+    float arv=(tipo>-0.5&&tipo<0.5)?1.0:0.0;
+    float copa=arv*step(col.r+0.05,col.g);
+    vec3 rj=fract(sin(vec3(dot(pos,vec3(12.9,78.2,37.7)),
+      dot(pos,vec3(39.3,11.1,83.1)),dot(pos,vec3(73.1,52.2,9.4)))
+      +hash*40.0)*43758.5)-0.5;
+    vec3 pv=pos+copa*rj*vec3(0.9,0.6,0.9);
+    vec2 escArv=mix(vec2(1.0),
+      vec2(0.8+0.45*fract(hash*5.7),0.85+0.35*fract(hash*9.1)),arv);
+    vec3 q=vec3(pv.x*xz*escArv.x, pv.y*g*escArv.y, pv.z*xz*escArv.x)*inst2.x;
     if (tipo>-0.5 && tipo<0.5 && pos.y>2.0) // copa balanca nos alisios
       q.xz+=vec2(-0.7071,-0.7071)*sin(uTempo*0.9+hash*6.283)*0.07*(pos.y/7.0)*inst2.x;
     vec3 p=vec3(q.x*c+q.z*sn, q.y, -q.x*sn+q.z*c)+inst.xyz;
@@ -4400,7 +4410,7 @@ function initGL(note) {
     gl_Position = mvp * vec4(p, 1.0);
   }`, GLSL_DEPTH_FS);
   const depthPropProg = prog(`#version 300 es
-  layout(location=0) in vec3 pos;
+  layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
   layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2;
   layout(location=5) in float aTipo;
   uniform mat4 mvp; uniform float uEpoca;
@@ -4414,7 +4424,19 @@ function initGL(note) {
       : smoothstep(0.45, 0.85, obra);
     if (aTipo >= 0.0 && abs(aTipo - tipo) > 0.5) g = 0.0;
     float xz = tipo > -0.5 && tipo < 0.5 ? mix(0.45, 1.0, g) : step(0.001, g);
-    vec3 q = vec3(pos.x * xz, pos.y * g, pos.z * xz) * inst2.x;
+    float hash = inst2.w;
+    // T1 (D3 Claude): copa deixa de ser clone — jitter por vertice
+    // (hash da instancia + posicao) e escala XZ/Y por arvore.
+    float arv=(tipo>-0.5&&tipo<0.5)?1.0:0.0;
+    float copa=arv*step(col.r+0.05,col.g);
+    vec3 rj=fract(sin(vec3(dot(pos,vec3(12.9,78.2,37.7)),
+      dot(pos,vec3(39.3,11.1,83.1)),dot(pos,vec3(73.1,52.2,9.4)))
+      +hash*40.0)*43758.5)-0.5;
+    vec3 pv=pos+copa*rj*vec3(0.9,0.6,0.9);
+    vec2 escArv=mix(vec2(1.0),
+      vec2(0.8+0.45*fract(hash*5.7),0.85+0.35*fract(hash*9.1)),arv);
+    vec3 q = vec3(pv.x * xz * escArv.x, pv.y * g * escArv.y,
+      pv.z * xz * escArv.x) * inst2.x;
     vec3 p = vec3(q.x * c + q.z * sn, q.y, -q.x * sn + q.z * c) + inst.xyz;
     gl_Position = mvp * vec4(p, 1.0);
   }`, GLSL_DEPTH_FS);
