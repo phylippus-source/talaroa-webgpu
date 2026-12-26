@@ -10,32 +10,39 @@ foram entregues e executados; NÃO peça nenhum deles de novo.
 2. Cole a MENSAGEM CURTA abaixo numa conversa nova (ou na mesma,
    se ela ainda tiver o D3 no histórico). Se ele disser que não
    abre o link, anexe este arquivo + README.md + source/src/main.js
-   atuais (topo b00f5e0).
+   atuais (topo 104a4d7).
 3. Ele entrega UM checkpoint curto (~1.200 palavras) e para.
    Copie e cole a resposta no Kura-Os ANTES de pedir o próximo.
 4. Réplica padrão: "continue com o próximo checkpoint, mesmo
    formato, sem executar nada".
 
 --- MENSAGEM CURTA D4 (colar no Claude, esforço Alto) ---
-Checkpoint D4 do Talaroa, itens 7 (água/reflexo) e 8
-(pós/gradação) + síntese final. Topo atual da branch
-turno-noite-20261222: b00f5e0. D0/D1/D2/D3 já entregues e
+Checkpoint D4 do Talaroa, itens 7 (água/reflexo), 8
+(pós/gradação) e item extra de revisão da câmera flutuante
+do dirigível + síntese final. Topo atual da branch
+turno-noite-20261222: 104a4d7. D0/D1/D2/D3 já entregues e
 executados — não reproponha nada deles (lista completa no
 prompt; o D3 rodou em esforço baixo e foi confirmado linha a
 linha, este D4 é em esforço Alto). Releia o
 PROMPT-AUDITORIA-CLAUDE.md atualizado:
 https://github.com/phylippus-source/talaroa-webgpu/blob/turno-noite-20261222/PROMPT-AUDITORIA-CLAUDE.md
-Leia SÓ o diff b59f7fe..b00f5e0 + os trechos de água/reflexo e
-pós/gradação em source/src/main.js. Leitura 100% estática:
+Leia SÓ o diff b59f7fe..104a4d7 + os trechos de água/reflexo,
+pós/gradação e câmera do dirigível em source/src/main.js. Leitura 100% estática:
 PROIBIDO executar código, harness, navegador, build ou testes.
 Esforço Alto no máximo, Extra proibido. Números contados ou
 estimados com método declarado; se não ler um arquivo, declare
 "não li X". Sem escrever no repo.
 Entregue: (1) sincronização em no máximo 5 linhas — o que o D3
-+ culling executados mudam pro D4; (2) D4 diagnóstico +
-soluções executáveis dos itens 7 e 8, mesmo formato do D3
-(problema, evidência arquivo:linha, solução GLSL, custo Baixo
-G52/Médio/Alto Ryzen, risco, aceite G52, dependência);
++ culling + câmera/som executados mudam pro D4; (2) D4
+diagnóstico + soluções executáveis dos itens 7 e 8 e a revisão
+da câmera do dirigível (causa raiz já corrigida: alvo Y era o
+terreno; agora centro do dirigível, transição de embarque
+yaw/pitch/dist 42 — revise a solução e proponha refinamentos:
+lag suave, antecipação de curva, enquadramento em
+subida/descida, órbita vs foco, enjoo/estabilidade no G52),
+mesmo formato do D3 (problema, evidência arquivo:linha, solução
+GLSL/JS, custo Baixo G52/Médio/Alto Ryzen, risco, aceite G52,
+dependência);
 (3) síntese final: ordem de execução de tudo que resta,
 descartados com o número que matou, riscos, não verificados
 sem executar, perguntas abertas pro autor. Tabela final. Pare
@@ -96,7 +103,7 @@ nascem da tragédia, sem exceção:
 </tragedia_que_nao_se_repete>
 
 <estado_auditoria>
-Estado em 25/12/2026, branch turno-noite-20261222, topo b00f5e0
+Estado em 25/12/2026, branch turno-noite-20261222, topo 104a4d7
 (confira o topo real ao abrir; se houver commit mais novo, cite-o
 e leia só o delta). Contexto apenas, do que JÁ EXISTE no código —
 não analise, não revise, não reproponha; construa por cima.
@@ -108,8 +115,9 @@ aprovadas pelo autor no olho ("bem melhor, ainda longe de Far
 Cry 4"); D2 executado em 25/12/2026 — ver <pos_d2>; D3
 executado em 25/12/2026 — ver <pos_d3> abaixo. Sua próxima e
 ÚLTIMA entrega é sincronização em 5 linhas + D4 (itens 7
-água/reflexo e 8 pós/gradação) + síntese final sobre b00f5e0.
-Visual de D2, D3 e culling ainda NÃO validado pelo olho do
+água/reflexo, 8 pós/gradação e item extra de revisão da
+câmera flutuante do dirigível) + síntese final sobre 104a4d7.
+Visual de D2, D3, culling e câmera ainda NÃO validado pelo olho do
 autor no G52: não presuma que ficou bom nem ruim; proponha o
 D4 sobre o código, não sobre screenshot que você não viu.
 
@@ -333,6 +341,33 @@ EXECUTADO DEPOIS DO D2 (não repropor; construa por cima):
 - flora.js segue CÓDIGO MORTO; smoothstep invertidos antigos
   seguem resíduo conhecido — cite arquivo:linha se ainda
   existirem, sem gastar o checkpoint neles.
+- CÂMERA + SOM DO DIRIGÍVEL executados depois do culling, a
+  pedido do autor (25/12/2026), 2 commits: 9efc977 câmera
+  focada e 104a4d7 som sintetizado. Causa raiz da câmera: o
+  centro XZ seguia o dirigível, mas o alvo Y do olhar era a
+  altura do TERRENO — a câmera mirava o chão abaixo dele, com
+  pitch/distância herdados da câmera livre (dist 110, dirigível
+  pequeno na tela); subindo de altitude ele saía ainda mais do
+  enquadramento. Correção: alvo Y = centro do dirigível (mesma
+  conta do desenho, sem o balanço pra não tremer), lookAt nele
+  em qualquer órbita/zoom/altitude; ao embarcar (e ao voltar do
+  recorte) yaw/pitch deslizam sem salto pra trás do nariz,
+  pitch 0,34, dist 42; arrastar cancela a transição; órbita do
+  jogador preservada, a pé/godmode/multitouch intocados. Som
+  (104a4d7): motor/hélice/vento sintetizados sem assets, sobem
+  com empuxo/velocidade, pan/timbre mudam na curva — som NÃO é
+  frente sua; não revise.
+- ITEM EXTRA DO D4 — REVISÃO DA CÂMERA FLUTUANTE: a causa raiz
+  já está corrigida, NÃO a reproponha como achado. Revise a
+  solução executada (9efc977) e proponha refinamentos no mesmo
+  formato dos outros itens: lag suave da câmera atrás do
+  dirigível (constante de tempo, sem enjoo), antecipação de
+  curva (look-ahead pelo yaw/velocidade), enquadramento em
+  subida/descida (pitch/dist dinâmicos sem perder o foco),
+  órbita do jogador vs foco automático (quem manda, quando a
+  transição deve ceder), estabilidade/enjoo no G52 (tremor,
+  aceleração angular, FOV). Número ou não vale: constantes,
+  tempos e ângulos com método declarado.
 </pos_d3>
 
 </estado_auditoria>
@@ -367,6 +402,11 @@ solução executável com orçamento nos três níveis:
    margem molhada (sem religar o oceano global no recorte).
 8. PÓS E GRADAÇÃO — curva de cor, vinheta, bloom contido, nitidez;
    o acabamento que separa protótipo de jogo profissional.
+9. CÂMERA DO DIRIGÍVEL (item extra do D4, pedido do autor) —
+   revisão da câmera flutuante já corrigida (alvo no centro do
+   dirigível, embarque pitch 0,34/dist 42): lag suave,
+   antecipação de curva, enquadramento subida/descida, órbita
+   vs foco, enjoo/estabilidade no G52.
 Fora da lista, só entre se o impacto por custo superar um item dela,
 dizendo qual e com que número. Mecânica não é sua frente: exploração
 Death Stranding com carga do Estado; do Far Cry 4, só visual.
@@ -436,12 +476,17 @@ checkpoint. Cada checkpoint autossuficiente; o mais valioso primeiro:
   reproduza: trate <pos_d0>, <pos_d2> e <pos_d3> como o estado
   vigente e comece pelo D4.
 - D4 AGORA (último checkpoint): sincronização em no máximo 5
-  linhas (o que D3 + culling executados mudam pro D4) + itens
-  7–8 (água/reflexo e pós/gradação): diagnóstico + soluções
-  executáveis no formato abaixo — canal/tanque/poça com
-  brilho de sol, fresnel e margem molhada sem religar o
+  linhas (o que D3 + culling + câmera/som executados mudam pro
+  D4) + itens 7–8 (água/reflexo e pós/gradação) + item extra
+  de revisão da câmera flutuante do dirigível: diagnóstico +
+  soluções executáveis no formato abaixo — canal/tanque/poça
+  com brilho de sol, fresnel e margem molhada sem religar o
   oceano global no recorte; curva de cor, vinheta, bloom
-  contido, nitidez sobre o grade/W_POST existente — +
+  contido, nitidez sobre o grade/W_POST existente; câmera:
+  causa raiz já corrigida (alvo Y era terreno; agora centro do
+  dirigível, embarque yaw/pitch/dist 42), revise e proponha
+  lag suave, antecipação de curva, enquadramento
+  subida/descida, órbita vs foco, enjoo/estabilidade no G52 — +
   síntese final: ordem de execução de tudo que resta,
   descartados com o número que matou, riscos, não verificados
   sem executar, perguntas abertas pro autor. Pare no D4.
