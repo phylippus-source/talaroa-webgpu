@@ -942,6 +942,18 @@ const S = {
     if (isFinite(salvo.epoca)) S.epoca = clamp(salvo.epoca, 0, 1);
   } catch (_) { /* sem storage: abertura normal */ }
 })();
+// Foto alvo da fatia Kuralis (?foto=kuralis): enquadramento fixo e
+// conhecido p/ comparar print a print entre entregas. Vence a sessao
+// restaurada; nao grava nada. Coordenada: centro na ancora/praca,
+// camera local a 26 m ao sul olhando p/ o norte, 14h, epoca pronta.
+if (typeof FOTO_ALVO_KURALIS !== 'undefined' &&
+    new URLSearchParams(location.search).get('foto') === FOTO_ALVO_KURALIS.nome) {
+  S.centerX = ANCORA_RECORTE.wx; S.centerZ = ANCORA_RECORTE.wz;
+  S.dist = S.distTarget = FOTO_ALVO_KURALIS.dist;
+  S.yaw = FOTO_ALVO_KURALIS.yaw; S.pitch = FOTO_ALVO_KURALIS.pitch;
+  S.hora = FOTO_ALVO_KURALIS.hora; S.ciclo = false;
+  S.epoca = FOTO_ALVO_KURALIS.epoca; S.avatar.ativo = false;
+}
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
 function updateFps(now) {
@@ -3467,6 +3479,13 @@ function initGL(note) {
     vec3 col=vcol*(0.90+0.20*hashR(bloco));
     col*=0.94+0.12*dMacro; // quebra repeticao do quarteirao
     col*=1.0+((dMicro-0.5)*0.14+(dFino-0.5)*0.08)*detalhe;
+    // Fatia Kuralis item 1: grama de varzea manchada em matiz — placa
+    // amarelada seca e placa verde-fundo umida, escala ~25 m, sem
+    // custo novo (reusa tMac/tMic ja amostrados).
+    float placaSeca=smoothstep(0.58,0.78,tMac.b*0.6+tMic.a*0.4);
+    float placaUmida=smoothstep(0.58,0.78,(1.0-tMac.a)*0.6+tMic.b*0.4);
+    col=mix(col,col*vec3(1.22,1.12,0.62),placaSeca*0.38*detalhe);
+    col=mix(col,col*vec3(0.62,0.92,0.70),placaUmida*0.34*detalhe);
     // Lotes de 16 m dentro do quarteirao (so leitura urbana da autoral).
     vec2 dLote=abs(mod(p+8.0,16.0)-8.0);
     float lote=1.0-smoothstep(0.10,0.38,min(dLote.x,dLote.y));
@@ -3504,7 +3523,10 @@ function initGL(note) {
       float canal=1.0-smoothstep(1.0,1.7,min(dCanal.x,dCanal.y));
       float canalCentro=1.0-smoothstep(0.0,1.25,min(dCanal.x,dCanal.y));
       float margem=(1.0-smoothstep(1.7,2.6,min(dCanal.x,dCanal.y)))-canal;
-      col=mix(col,col*vec3(0.54,0.62,0.64),margem*forcaTalhao*0.86); // margem umida escura
+      col=mix(col,col*vec3(0.42,0.52,0.54),margem*forcaTalhao*0.90); // margem molhada
+      float lama=(1.0-smoothstep(1.55,2.05,min(dCanal.x,dCanal.y)))
+        -canal; // fio de lama clara colado na agua
+      col=mix(col,vec3(0.52,0.46,0.34),clamp(lama,0.0,1.0)*forcaTalhao*0.55);
       vec3 corCanal=mix(vec3(0.14,0.40,0.38),vec3(0.03,0.16,0.22),canalCentro);
       col=mix(col,corCanal,canal*forcaTalhao*0.96);
       aguaLocal=max(aguaLocal,canal*forcaTalhao);
@@ -3537,8 +3559,9 @@ function initGL(note) {
     calcada=max(calcada,max(smoothstep(6.7,7.3,abs(p.x))*(1.0-smoothstep(8.4,9.2,abs(p.x))),
                             smoothstep(6.7,7.3,abs(p.y))*(1.0-smoothstep(8.4,9.2,abs(p.y)))));
     col=mix(col,vec3(0.60,0.56,0.46),calcada*(1.0-rua)*0.85);
-    col=mix(col,vec3(0.34,0.28,0.20)
-      *(0.90+0.20*dMicro),rua*0.92); // terra batida compactada
+    vec3 terra=mix(vec3(0.30,0.23,0.16),vec3(0.46,0.37,0.26),
+      smoothstep(0.35,0.75,tMic.a*0.55+tMac.b*0.45)); // terra em 2 tons
+    col=mix(col,terra*(0.88+0.24*dMicro),rua*0.94); // terra batida
     // C2-2 rua pisada: trilho de roda compactado escurece ~12% e o
     // acostamento esverdeia (capim invadindo a borda).
     float dRuaMin=min(dRua.x,dRua.y);
