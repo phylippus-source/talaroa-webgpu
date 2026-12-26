@@ -79,13 +79,13 @@ await caso('jogo', async () => {
   ok('HUD dentro da tela', !fora.length, fora.join(','));
   await page.click('#avatar'); await page.waitForTimeout(4000);
   const a = await page.evaluate(() => ({ ativo: S.avatar.ativo, modo: S.avatar.modo, dist: S.dist, pitch: S.pitch,
-    x: S.avatar.wx, z: S.avatar.wz }));
-  ok('embarca no dirigivel', a.ativo && a.modo === 'dirigivel', `dist=${a.dist.toFixed(1)} pitch=${a.pitch.toFixed(2)}`);
+    x: S.centerX, z: S.centerZ }));
+  ok('avatar a pe em Kuralis', a.ativo && a.modo === 'pe', `dist=${a.dist.toFixed(1)} pitch=${a.pitch.toFixed(2)}`);
   await page.keyboard.down('w'); await page.waitForTimeout(5000); await page.keyboard.up('w');
-  const b = await page.evaluate(() => ({ x: S.avatar.wx, z: S.avatar.wz, pousado: S.avatar.pousado, alt: S.avatar.altM }));
+  const b = await page.evaluate(() => ({ x: S.centerX, z: S.centerZ }));
   const km = Math.hypot(b.x - a.x, b.z - a.z);
-  ok('decola e anda', !b.pousado && km > 0.5, `km=${km.toFixed(1)} alt=${b.alt.toFixed(0)}m`);
-  await luz(page, 'voo');
+  ok('anda a pe', km > 0.001, `km=${km.toFixed(3)}`);
+  await luz(page, 'a_pe');
   await page.evaluate(() => { S.avatar.ativo = false; S.centerX = ANCORA_RECORTE.wx; S.centerZ = ANCORA_RECORTE.wz;
     S.distTarget = S.dist = 12; });
   await page.waitForTimeout(8000);
@@ -116,9 +116,9 @@ await caso('minimapa celular pausa', async () => {
   await page.tap('#minimapa'); await page.waitForTimeout(600);
   const aberto = await page.evaluate(() => ({
     fundo: document.getElementById('mapaFundo').style.display,
-    pausado: S.pausadoMapa, hora: S.hora, wx: S.avatar.wx }));
+    pausado: S.pausadoMapa, hora: S.hora, wx: S.centerX }));
   await page.waitForTimeout(2500);
-  const depois = await page.evaluate(() => ({ hora: S.hora, wx: S.avatar.wx }));
+  const depois = await page.evaluate(() => ({ hora: S.hora, wx: S.centerX }));
   ok('mapa tela cheia pausa relogio e fisica',
     aberto.fundo === 'flex' && aberto.pausado &&
     depois.hora === aberto.hora && depois.wx === aberto.wx,
@@ -201,10 +201,8 @@ await caso('desktop alto', async () => {
   // embarca e voa: lateral (A/D e setas) nao pode fazer a camera seguir
   await page.click('#avatar'); await page.waitForTimeout(4000);
   await page.keyboard.down('w'); await page.waitForTimeout(3000); await page.keyboard.up('w');
-  // GPU simulada: a transicao de embarque (camTrans) ainda pode estar
   // deslizando o yaw quando a lateral comeca — medir ai acusa a trava
   // pelo deslize do embarque (falha pre-existente, sem minimapa tambem).
-  await page.waitForFunction(() => !S.camTrans, null, { timeout: 60000 });
   for (const tecla of ['a', 'ArrowLeft']) {
     const yaw0 = await page.evaluate(() => S.yaw);
     await page.keyboard.down(tecla); await page.waitForTimeout(3000);

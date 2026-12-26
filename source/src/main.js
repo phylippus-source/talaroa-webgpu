@@ -58,17 +58,48 @@ const VISTAS_FOCO = [
     wx: 0, wz: 0, dist:950, yaw:0.78, pitch:0.85,
     icone:'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18' }
 ];
+// Vistas da folha (ilha pequena, 26/12/2026): centros em metros locais
+// do recorte; 8 enquadramentos reais, nao o achatamento anterior.
+const VISTAS_FOLHA = [
+  { name:'Praça do favo', role:'praça hexagonal e anel de casas', x:0, z:0, dist:16, yaw:0, pitch:0.30,
+    icone:'M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6' },
+  { name:'Rota Y', role:'bifurcação em favo, rio ao fundo', x:0, z:115, dist:22, yaw:0, pitch:0.55,
+    icone:'M12 21v-7M12 14L5 5M12 14l7-9' },
+  { name:'Favo de cima', role:'quadras hexagonais sem grade', x:0, z:0, dist:34, yaw:0.78, pitch:1.25,
+    icone:'M12 3l8 5v8l-8 5-8-5V8zM12 8l4 2.5v5L12 18l-4-2.5v-5z' },
+  { name:'Rio e ponte', role:'rio central ligando os mares', x:0, z:170, dist:24, yaw:1.57, pitch:0.28,
+    icone:'M2 16c3-3 5 3 8 0s5 3 8 0l4 0M2 21c3-3 5 3 8 0s5 3 8 0l4 0M12 3v10M7 8h10' },
+  { name:'Agro hexagonal', role:'talhões e pomar nas células', x:98, z:85, dist:20, yaw:-0.78, pitch:0.50,
+    icone:'M12 3l8 5v8l-8 5-8-5V8zM12 21v-8M12 13c-3 0-5-2-5-5 3 0 5 2 5 5zm0 0c3 0 5-2 5-5-3 0-5 2-5 5z' },
+  { name:'Ponta da folha', role:'costa, morro, foz e Kuralis ao fundo', x:380, z:40, dist:40, yaw:1.57, pitch:0.35,
+    icone:'M2 20l7-12 4 6 3-4 6 10z' },
+  { name:'Noite no favo', role:'postes e janelas âmbar', x:0, z:30, dist:24, yaw:0, pitch:0.18, hora:21.5,
+    icone:'M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z' },
+  { name:'Folha inteira', role:'mar cercando, rio central, Kuralis única cidade', x:0, z:0, dist:78, yaw:0.78, pitch:0.72,
+    icone:'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18' }
+];
+const vistasAtuais = () =>
+  (typeof modoIlhaPequena !== 'undefined' && modoIlhaPequena) ? VISTAS_FOLHA : VISTAS_FOCO;
 // Qual vista acende no HUD: centros de Kuralis se repetem/aproximam, então
 // raio sozinho acenderia várias. A última acionada vence se estiver perto;
 // senão a mais próxima a <15 km; longe de todas, nenhuma (-1).
-function indiceVistaAtiva(cx, cz, preferida) {
-  const perto = i => i >= 0 && i < VISTAS_FOCO.length &&
-    Math.hypot(cx - VISTAS_FOCO[i].wx, cz - VISTAS_FOCO[i].wz) < 15;
+function indiceVistaAtiva(cx, cz, preferida, dist) {
+  const folha = typeof modoIlhaPequena !== 'undefined' && modoIlhaPequena;
+  const lista = folha ? VISTAS_FOLHA : VISTAS_FOCO;
+  const raio = folha ? 0.06 : 15;
+  const centro = v => folha ? localParaMundo(v.x, v.z) : v;
+  const perto = i => {
+    if (!(i >= 0 && i < lista.length)) return false;
+    const c = centro(lista[i]);
+    return Math.hypot(cx - c.wx, cz - c.wz) < raio &&
+      (!folha || !isFinite(dist) || Math.abs(dist - lista[i].dist) < 6);
+  };
   if (perto(preferida)) return preferida;
-  let melhor = -1, melhorD = 15;
-  VISTAS_FOCO.forEach((v, i) => {
-    const d = Math.hypot(cx - v.wx, cz - v.wz);
-    if (d < melhorD) { melhorD = d; melhor = i; }
+  let melhor = -1, melhorD = raio;
+  lista.forEach((v, i) => {
+    const c = centro(v);
+    const d = Math.hypot(cx - c.wx, cz - c.wz);
+    if (d < melhorD && perto(i)) { melhorD = d; melhor = i; }
   });
   return melhor;
 }
@@ -104,7 +135,7 @@ function pisoCamera(wx, wz, dist) {
     groundHeight(wx, wz + r), groundHeight(wx, wz - r)) + m;
 }
 // Piso do SEGMENTO camera->alvo (defeito dos prints 26/12): o piso no
-// ponto da camera nao impede um morro ENTRE camera e dirigivel de tapar
+// ponto da camera nao impede um morro no caminho de tapar
 // a vista. Amostra o relevo no caminho e devolve o Y minimo da camera
 // p/ a linha de visada passar por cima (margem metade da do piso).
 // Teto alvoY+dist: alem disso viraria vista de cima forcada.
@@ -125,62 +156,6 @@ function pisoSegmentoCamera(cx, cz, tx, tz, alvoY, dist) {
 // e sobre o texel de 1,95 km é visivelmente maior. Média é pro ALVO;
 // o PISO continua máximo (média no piso enterraria a câmera no ponto
 // alto da borda).
-// Foco do dirigivel (25/12/2026): o alvo Y era o TERRENO — centro XZ
-// seguia o avatar, mas o olhar mirava o chao abaixo dele (pitch herdado
-// da camera livre, dist 110: dirigivel pequeno e fora do centro, pior
-// subindo: altM vira Y e o alvo nao). Centro visual = mesma conta do
-// desenharDirigivel sem o balanco (balanco no alvo tremeria a camera).
-function yCentroDirigivel(a) {
-  return (isFinite(a.chaoYF) ? a.chaoYF : groundHeight(a.wx, a.wz)) + (a.altM || 0) * ALT_TO_Y + 0.16 * 10.46 + 0.18;
-}
-// Diferenca angular pelo caminho curto (transicao de embarque sem girar
-// 350 graus p/ alinhar 10).
-function diferencaAngular(alvo, atual) {
-  let d = alvo - atual;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return d;
-}
-// D4-3 (Claude): camera do dirigivel sem enjoo. Transicao de embarque
-// com teto de giro 120 graus/s (k=dt*3,2 comecava meia-volta a 576/s).
-const GIRO_CAM_MAX = 120 * Math.PI / 180;
-function passoTransicaoCam(yaw, pitch, alvoYaw, alvoPitch, dt) {
-  const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
-  const k = Math.min(1, d * 3.2), teto = GIRO_CAM_MAX * d;
-  const dy = clamp((alvoYaw - yaw) * k, -teto, teto);
-  const dp = clamp((alvoPitch - pitch) * k, -teto, teto);
-  const y2 = yaw + dy, p2 = clampPitch(pitch + dp);
-  return [y2, p2, Math.abs(alvoYaw - y2) < 0.01 && Math.abs(alvoPitch - p2) < 0.01];
-}
-// Seguir atras do nariz so sem comando lateral e sem toque ha 2 s:
-// sem a trava, comando relativo a camera gira em circulo sem fim.
-function deveSeguirDirigivel(o) {
-  return !!(o.ativo && o.modo === 'dirigivel' && !o.flash && !o.camTrans
-    && !(o.ponteiros > 0)
-    && Math.abs(o.joyX || 0) < 0.35 && (o.segDesdeToque || 0) >= 2);
-}
-// Comando lateral p/ a trava: joystick manda; sem ele, A/D E setas
-// (auditoria 26/12: setas giravam em circulo, trava so olhava a/d).
-function lateralDirigivel(keys, joy) {
-  if (joy) return joy.x;
-  return (keys['a'] || keys['d'] || keys['arrowleft'] || keys['arrowright']) ? 1 : 0;
-}
-function passoSeguirCam(yaw, rumo, dt) {
-  const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
-  return yaw + diferencaAngular(rumo + Math.PI, yaw) * Math.min(1, d * 0.8);
-}
-// Subindo, camera abaixa o pitch p/ manter o dirigivel enquadrado.
-const pitchExtraSubida = vAlt => clamp(-(vAlt || 0) * 0.002, -0.08, 0.08);
-// Chao filtrado tau 1,5 s p/ malha e camera (mesmo valor): desce suave,
-// sobe na hora (max) p/ nunca furar o relevo em rampa a 9 km/s.
-function chaoFiltradoDirigivel(a, dt) {
-  const chao = groundHeight(a.wx, a.wz);
-  const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
-  if (!isFinite(a.chaoYF)) a.chaoYF = chao;
-  else a.chaoYF += (chao - a.chaoYF) * (1 - Math.exp(-d / 1.5));
-  if (a.chaoYF < chao) a.chaoYF = chao;
-  return a.chaoYF;
-}
 function alvoTerrenoY(wx, wz, dist) {
   const r = clamp(clampDist(dist) * 0.08, 0.6, 6);
   return (groundHeight(wx, wz) + groundHeight(wx + r, wz) + groundHeight(wx - r, wz)
@@ -275,7 +250,7 @@ const distForaRetangulo = (lx, lz, hx, hz) =>
 // mapa-mundo em METROS reais sobre wx/wz em km — casa 7-9 m, arvore
 // 6-38 m, sem inflar p/ leitura; de longe some/vira ponto de cidade
 // (quem marca cidade e terreno/minimapa). Relevo altura real 1:1
-// (exagero 12x do D4 desfeito por ele em 26/12/2026); dirigivel/deck
+// (exagero 12x do D4 desfeito por ele em 26/12/2026); deck
 // seguem simbolo pilotavel 0,16 —
 // excecao declarada, nao escala de casa/arvore. ESCALA_REAL_INICIO
 const M_PARA_KM = 0.001;
@@ -399,14 +374,13 @@ function pisoObstaculoLocal(dx, dz, rot, hx, hz, raio, baseY, topoY) {
 }
 // CAMERA_PURO_FIM
 
-// Avatar (23/12/2026): decisao do autor — carga do Estado entre
-// portos-porta, hibrido Death Stranding: dirigivel na travessia longa
-// no mapa-mundo, a pe com carga no recorte 1:1. PORTOS deriva de
+// Cidades-porta do pais grande (minimapa/fronteiras) e avatar a pe
+// com fardo em Kuralis. PORTOS deriva de
 // REF_SITES como VISTAS_FOCO/VILAS_CASA (world.js/heightmap intactos):
 // Mandlav e Suralis reusam o centro das vilas existentes; Vantapo (NE,
 // ponta nordeste fora da foz do Talavai) e Vespera (O-NO, costa seca)
 // usam as coordenadas aprovadas pelo autor em 26/12/2026 (Vantapo r=0,
-// Vespera desliza 4 km p/ terra firme via ajustarPortosTerra). Fisica
+// Fisica
 // pura/testavel entre sentinelas, sem DOM/WebGL.
 // AVATAR_PURO_INICIO
 const PORTOS = [
@@ -415,133 +389,8 @@ const PORTOS = [
   { nome: 'Vantapo', wx: 298, wz: -436 },
   { nome: 'Vespera', wx: -304, wz: -112 }
 ];
-const CARGAS_ESTADO = [
-  ['peças de turbina', 240], ['sementes', 180], ['medicamentos', 90],
-  ['correio oficial', 60], ['livros', 150], ['componentes de rádio', 120]
-];
-const AVATAR = {
-  // Corpo unico estilo Besiege: massa, empuxo, arrasto por direcao,
-  // deriva de vento e torque de helice — sem junta quebravel por bloco.
-  massaBaseKg: 900, empuxoKmS2: 2.7, // aceleracao sem carga
-  arrastoFrente: 0.033, arrastoLateral: 0.11, arrastoVertical: 0.006,
-  giroRadS: 0.55, ventoKmS: 0.35, // alisios SE->NW: vetor (-,-)
-  subidaMS: 55, altMinM: 60, altMaxM: 1800, altPousoM: 85,
-  raioPousoKm: 22, velPousoKmS: 3.2,
-  torqueHelice: 0.55, molaRolagem: 2.4, amortRolagem: 1.7
-};
-// Um passo do dirigivel como corpo rigido unico: empuxo ao longo do
-// nariz (rumo gira devagar p/ o comando, inercia maior com carga),
-// arrasto quadratico menor de frente e maior de lado (deriva lateral
-// morre rapido, avanco desliza), vento entra na velocidade relativa,
-// massa = base + carga reduz empuxo/giro/subida e desloca o centro
-// de massa p/ tras (arfagem de cruzeiro). Torque da helice rola o
-// corpo proporcional ao empuxo; compensacao lateral (A/D) cancela.
-function passoDirigivel(a, entrada, dt) {
-  const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
-  const ix = clamp(isFinite(entrada.x) ? entrada.x : 0, -1, 1);
-  const iz = clamp(isFinite(entrada.z) ? entrada.z : 0, -1, 1);
-  const mag = Math.min(1, Math.hypot(ix, iz));
-  const massa = AVATAR.massaBaseKg + Math.max(0, a.cargaKg || 0);
-  const fatorMassa = AVATAR.massaBaseKg / massa;
-  a.massaKg = massa;
-  // Decolagem obvia no toque (conserto 23/12): pousado, empurrar o
-  // joystick/WASD decola igual ao botao subir — antes o comando
-  // horizontal era ignorado pousado e o dirigivel parecia grudado.
-  const querVoar = entrada.subir > 0 || (mag > 0.35 && !(entrada.descer > 0));
-  if (a.pousado && !querVoar) {
-    a.empuxoNorm = 0; a.virada = (a.virada || 0) * Math.exp(-3 * d);
-    a.vx *= Math.exp(-3 * d); a.vz *= Math.exp(-3 * d);
-    a.vAlt = 0; a.altM = AVATAR.altMinM; a.tempoVoo = 0;
-    a.rolagem = (a.rolagem || 0) * Math.exp(-3 * d);
-  } else {
-    if (a.pousado) { // impulso inicial: sai do chao ja subindo
-      a.vAlt = Math.max(a.vAlt || 0, 16); a.tempoVoo = 0;
-    }
-    a.pousado = false; a.tempoVoo = (a.tempoVoo || 0) + d;
-    // Giro do nariz p/ o comando, com inercia de massa/carga.
-    let alinhamento = 0;
-    if (mag > 0.01) {
-      const rumoAlvo = Math.atan2(ix, iz);
-      let erro = rumoAlvo - a.rumo;
-      while (erro > Math.PI) erro -= Math.PI * 2;
-      while (erro < -Math.PI) erro += Math.PI * 2;
-      const giroMax = AVATAR.giroRadS * (0.55 + 0.45 * fatorMassa) * d;
-      a.rumo += clamp(erro, -giroMax, giroMax);
-      a.virada = clamp(erro / (Math.PI / 2), -1, 1); // p/ som: lado da curva
-      alinhamento = Math.max(0, Math.cos(erro));
-    }
-    const hx = Math.sin(a.rumo), hz = Math.cos(a.rumo);
-    const empuxo = AVATAR.empuxoKmS2 * fatorMassa * mag * alinhamento
-      * (entrada.rapido ? 2.4 : 1);
-    a.empuxoNorm = clamp(empuxo / AVATAR.empuxoKmS2, 0, 2.4); // p/ som do motor
-    if (mag <= 0.01) a.virada = (a.virada || 0) * Math.exp(-2 * d);
-    // Velocidade relativa ao vento, decomposta frente/lateral.
-    const rvx = a.vx + AVATAR.ventoKmS, rvz = a.vz + AVATAR.ventoKmS;
-    const vFrente = rvx * hx + rvz * hz;
-    const vLateral = rvx * hz - rvz * hx;
-    const arrF = AVATAR.arrastoFrente * vFrente * Math.abs(vFrente);
-    const arrL = AVATAR.arrastoLateral * vLateral * Math.abs(vLateral);
-    const ax = hx * (empuxo - arrF) + hz * -arrL;
-    const az = hz * (empuxo - arrF) + hx * arrL;
-    a.vx += ax * d; a.vz += az * d;
-    // Vertical: sustentacao comandada contra arrasto e peso da carga.
-    // Empurrando p/ voar sem comandar descer, sobe sozinho ate ~140 m
-    // (piso de cruzeiro): decolar no joystick nao paira raspando o deck.
-    let alvoVAlt = clamp((entrada.subir || 0) - (entrada.descer || 0), -1, 1)
-      * AVATAR.subidaMS * (0.55 + 0.45 * fatorMassa);
-    if (mag > 0.35 && !(entrada.descer > 0) && a.altM < 140)
-      alvoVAlt = Math.max(alvoVAlt, 22 * (0.55 + 0.45 * fatorMassa));
-    a.vAlt += ((alvoVAlt - a.vAlt) * 1.8
-      - AVATAR.arrastoVertical * a.vAlt * Math.abs(a.vAlt)) * d;
-    a.altM = clamp(a.altM + a.vAlt * d, AVATAR.altMinM, AVATAR.altMaxM);
-    if (a.altM <= AVATAR.altMinM && a.vAlt < 0) a.vAlt = 0;
-    // Torque da helice: rola com empuxo; compensacao do piloto cancela.
-    const compensacao = clamp(isFinite(entrada.compensar) ? entrada.compensar : 0, -1, 1);
-    a.compensacao = compensacao;
-    const torque = AVATAR.torqueHelice * (empuxo / AVATAR.empuxoKmS2)
-      - compensacao * 0.85;
-    a.velRolagem = (a.velRolagem || 0) + (torque
-      - AVATAR.molaRolagem * (a.rolagem || 0)
-      - AVATAR.amortRolagem * (a.velRolagem || 0)) * d;
-    a.rolagem = clamp((a.rolagem || 0) + a.velRolagem * d, -0.45, 0.45);
-    // Centro de massa atras com carga: nariz sobe em cruzeiro.
-    a.arfagemCarga = clamp((a.cargaKg || 0) / 240, 0, 1) * 0.07
-      * clamp(Math.hypot(a.vx, a.vz) / 9, 0, 1);
-  }
-  a.wx = clamp(a.wx + a.vx * d, -520, 520);
-  a.wz = clamp(a.wz + a.vz * d, -520, 520);
-  if (!a.pousado && typeof groundHeight === 'function' && typeof ALT_TO_Y === 'number') {
-    const soloM = Math.max(0, groundHeight(a.wx, a.wz) / ALT_TO_Y);
-    const pisoVooM = Math.max(AVATAR.altMinM, soloM + 45);
-    if (a.altM < pisoVooM) { a.altM = pisoVooM; if (a.vAlt < 0) a.vAlt = 0; }
-  }
-  const porto = portoProximo(a.wx, a.wz);
-  const vel = Math.hypot(a.vx, a.vz);
-  // Pouso so com intencao (conserto 23/12): descer comandado ou queda
-  // de verdade, e nunca nos 2 s apos decolar sem descer — antes um
-  // toque curto no subir re-pousava na hora (baixo+devagar+perto do
-  // porto) e o avatar parecia preso no lugar.
-  const querPousar = entrada.descer > 0 || a.vAlt < -3;
-  if (!a.pousado && porto.distKm <= AVATAR.raioPousoKm &&
-      a.altM <= AVATAR.altPousoM && vel <= AVATAR.velPousoKmS &&
-      querPousar && !(entrada.subir > 0) &&
-      (entrada.descer > 0 || (a.tempoVoo || 0) > 2)) {
-    a.pousado = true; a.altM = AVATAR.altMinM; a.vAlt = 0; a.tempoVoo = 0;
-  }
-  a.portoPerto = porto.indice; a.distPortoKm = porto.distKm;
-  return a;
-}
-function portoProximo(wx, wz) {
-  let indice = 0, distKm = Infinity;
-  PORTOS.forEach((p, i) => {
-    const d = Math.hypot(wx - p.wx, wz - p.wz);
-    if (d < distKm) { distKm = d; indice = i; }
-  });
-  return { indice, distKm };
-}
-const distPortoKm = (a, i) => Math.hypot(a.wx - PORTOS[i].wx, a.wz - PORTOS[i].wz);
 // A pe no recorte: carga efetiva nas costas e um fardo (teto 45 kg —
-// o resto da carga do Estado fica no dirigivel/deposito). Velocidade
+// Velocidade
 // cai com peso e subida; descida devolve pouco e cobra equilibrio.
 // Inclinacao = dy/dx real do chao na direcao do passo (-1..1).
 const cargaCostasKg = cargaKg => clamp(isFinite(cargaKg) ? cargaKg : 0, 0, 45);
@@ -679,7 +528,6 @@ function tomUmido(wx, wz) {
   const du = (u - 100) / 150, dv = (v - 215) / 95; // mesma gaussiana da várzea (world.js)
   return Math.exp(-(du * du + dv * dv));
 }
-const focoFeixe = (wx, wz) => 0.12 + 0.88 * tomUmido(wx, wz);
 function intensidadeFeixe({ dist, alturaY, dotSol, col, foco, nevoa, lacuna = 1, luz }) {
   const alinh = 0.30 + 0.70 * smoothstep(0.05, 0.75, dotSol);
   const altura = 1 - smoothstep(7, 30, alturaY);
@@ -941,21 +789,14 @@ const S = {
   recorteCelulas: null, // frente 2: {prontas, desejadas, fila, centro} do streaming 3x3 (HUD lê)
   flash: false, flashCarga: 0, // frente 5: godmode/Flash (tecla F/botao) + rampa de aceleracao
   recorteCamY: null, // frente 5: Y suavizado da camera local (desce sem tremer, piso manda)
-  camTrans: null, // embarque no dirigivel: yaw/pitch deslizam p/ atras dele (arrasto cancela)
   mapaDestino: null, // cidade tocada no minimapa {nome,wx,wz,escolhido}; null = destino da carga
   pausadoMapa: false, primeiraPessoa: false, pitchOlho: 0, // 1a pessoa a pe (tecla P / ?entrada=kuralis)
   // mapa tela cheia no celular: relogio/fisica/render parados
-  // Avatar: nasce pousado em Mandlav sem carga; objetivo inicial e
-  // pegar carga do Estado ali e levar a Suralis. ativo=false = camera
-  // exploradora livre de sempre (dirigivel continua visivel pousado).
-  avatar: { ativo: false, modo: 'dirigivel', wx: -253.6295086, wz: 293.9137798, // = PORTOS[0] (literal: S e extraido por teste sem o bloco)
-    vx: 0, vz: 0, altM: 60, vAlt: 0, rumo: 0.78, pousado: true,
-    portoPerto: 0, distPortoKm: 0, cargaKg: 0, cargaNome: '',
-    origem: 0, destino: 1, entregas: 0, depositoPraca: false,
-    depositoKg: 0, depositoNome: '',
-    peX: 0, peZ: 0, peRumo: 0, peInclinacao: 0, peBalanco: 0,
-    rolagem: 0, velRolagem: 0, compensacao: 0, massaKg: 900, arfagemCarga: 0,
-    peVx: 0, peVz: 0 }
+  // Avatar a pe em Kuralis (zepelim removido 26/12/2026 por ordem do
+  // autor). ativo=false = camera exploradora livre.
+  avatar: { ativo: false, modo: 'pe', cargaKg: 0, cargaNome: '',
+    entregas: 0, peX: 0, peZ: 0, peRumo: 0, peInclinacao: 0,
+    peBalanco: 0, peArfagem: 0, peVx: 0, peVz: 0 }
 };
 // Consome o enquadramento guardado pela troca manual de qualidade
 // (uma vez so; abertura normal nao tem nada guardado e nasce igual).
@@ -1100,7 +941,7 @@ function atualizarInstrumentos() {
   const jx = S.joy ? S.joy.x : 0, jy = S.joy ? S.joy.y : 0;
   // Cidade tocada no minimapa manda na seta; sem ela, porto da carga.
   const alvoPorto = S.mapaDestino ||
-    PORTOS[S.avatar.cargaKg > 0 ? S.avatar.destino : S.avatar.origem];
+    { wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz };
   // Chave numerica comparada campo a campo (sem array/toFixed/join por
   // frame) e botoes das vistas em cache: querySelectorAll + 8
   // setAttribute por frame enquanto a camera anda era trabalho de DOM
@@ -1110,19 +951,19 @@ function atualizarInstrumentos() {
       Math.abs(c[2]-S.dist)<0.005 && Math.abs(c[3]-S.centerX)<0.005 &&
       Math.abs(c[4]-S.centerZ)<0.005 && Math.abs(c[5]-jx)<0.005 &&
       Math.abs(c[6]-jy)<0.005 && c[7]===S.vistaAtiva &&
-      Math.abs(c[8]-S.avatar.wx)<0.005 && Math.abs(c[9]-S.avatar.wz)<0.005 &&
+      Math.abs(c[8]-S.centerX)<0.005 && Math.abs(c[9]-S.centerZ)<0.005 &&
       Math.abs(c[10]-alvoPorto.wx)<0.005 && Math.abs(c[11]-alvoPorto.wz)<0.005) return;
   if (!hudChave) hudChave = new Array(12);
   hudChave[0]=S.yaw; hudChave[1]=S.pitch; hudChave[2]=S.dist;
   hudChave[3]=S.centerX; hudChave[4]=S.centerZ; hudChave[5]=jx;
-  hudChave[6]=jy; hudChave[7]=S.vistaAtiva; hudChave[8]=S.avatar.wx;
-  hudChave[9]=S.avatar.wz; hudChave[10]=alvoPorto.wx; hudChave[11]=alvoPorto.wz;
+  hudChave[6]=jy; hudChave[7]=S.vistaAtiva; hudChave[8]=S.centerX;
+  hudChave[9]=S.centerZ; hudChave[10]=alvoPorto.wx; hudChave[11]=alvoPorto.wz;
   if (rosaEl) rosaEl.setAttribute('transform', 'rotate(' + (S.yaw * 180 / Math.PI) + ')');
   if (objSetaEl) {
     // Seta do objetivo na bussola: rumo ao porto-alvo relativo ao
     // olhar da camera (norte = -wz). Ajuste de sinal e numero, nao
     // redesenho, se o olho no G52 disser que espelhou.
-    const dx = alvoPorto.wx - S.avatar.wx, dz = alvoPorto.wz - S.avatar.wz;
+    const dx = alvoPorto.wx - S.centerX, dz = alvoPorto.wz - S.centerZ;
     const rumoAlvo = Math.atan2(dx, -dz);
     const rumoOlhar = Math.atan2(-Math.sin(S.yaw), Math.cos(S.yaw));
     objSetaEl.setAttribute('transform',
@@ -1130,7 +971,7 @@ function atualizarInstrumentos() {
   }
   if (pinoAltEl) pinoAltEl.style.bottom = (100 * fracaoMedidor(S.dist)) + '%';
   if (pinoJoyEl) pinoJoyEl.style.transform = 'translate(' + (jx * 32) + 'px,' + (jy * 32) + 'px)';
-  const ativa = indiceVistaAtiva(S.centerX, S.centerZ, S.vistaAtiva);
+  const ativa = indiceVistaAtiva(S.centerX, S.centerZ, S.vistaAtiva, S.distTarget);
   if (ativa !== hudVistaAtiva) {
     hudVistaAtiva = ativa;
     if (!hudBotoesSites || !hudBotoesSites.length)
@@ -1144,16 +985,16 @@ function atualizarInstrumentos() {
 // initGL (S.ready=false) a distância é ignorada, semântica atual das teclas.
 function irParaVista(i) {
   const v = VISTAS_FOCO[i]; if (!v) return;
-  if (modoIlhaPequena) { // so Kuralis/folha: vista geral = folha, resto = rua/praca
-    const estavaAvatar0 = S.avatar.ativo;
-    if (estavaAvatar0) alternarAvatar();
-    S.centerX = ANCORA_RECORTE.wx; S.centerZ = ANCORA_RECORTE.wz;
-    S.yaw = i === 7 ? 0.78 : 0; S.pitch = i === 7 ? 0.72 : 0.30;
+  if (modoIlhaPequena) {
+    const f = VISTAS_FOLHA[i]; if (!f) return;
+    if (S.avatar.ativo) alternarAvatar();
+    const c = localParaMundo(f.x, f.z);
+    S.centerX = c.wx; S.centerZ = c.wz;
+    S.yaw = f.yaw; S.pitch = clampPitch(f.pitch);
     S.velYaw = 0; S.velPitch = 0; S.vistaAtiva = i;
-    if (S.ready) S.distTarget = i === 7 ? 78 : 16;
-    hudMsg.textContent = i === 7
-      ? 'Folha inteira — mar cercando, rio central, Kuralis única cidade'
-      : 'Kuralis — única cidade da ilha pequena';
+    if (S.ready) S.distTarget = f.dist;
+    if (f.hora != null) { S.hora = f.hora; S.ciclo = false; }
+    hudMsg.textContent = f.name + ' — ' + f.role;
     return;
   }
   // Pilotando/a pe, o centro segue o avatar a cada frame: saltar pra
@@ -1167,7 +1008,7 @@ function irParaVista(i) {
   if (S.ready) { S.distTarget = clampDist(v.dist); S.targetY = alvoTerrenoY(S.centerX, S.centerZ, v.dist); }
   S.vistaAtiva = i;
   hudMsg.textContent = v.name + ' — ' + v.role +
-    (estavaAvatar ? ' · avatar desligado (botão do dirigível volta a pilotar)' : '');
+    (estavaAvatar ? ' · avatar desligado' : '');
 }
 // Controle mínimo e reversível da época (sem UI nova): ,/. ajusta de 5 em
 // 5%, T reconstrói a vila do terreno à pronta em ~10 s (moveCamera avança).
@@ -1207,11 +1048,8 @@ function alternarFlash() {
     ? 'Flash ligado — corra/voe rápido; no recorte, acelerar sobe de volta ao mapa-mundo · F desliga'
     : 'Flash desligado — descer devagar abre o recorte 1:1';
 }
-// Avatar: G/botao alterna entre camera exploradora livre e avatar
-// (dirigivel no mapa, a pe no recorte pleno). Ativar centra a camera
-// no avatar sem teleportar o avatar; desativar devolve a camera livre
-// onde ela esta. Objetivo persistente em #objetivo (hudMsg e
-// transitorio: vista/epoca/som sobrescrevem).
+// Avatar a pe: G/botao alterna camera livre e andar em Kuralis.
+// Objetivo persistente em #objetivo (hudMsg e transitorio).
 // Galpao da fibra: patio SE ortogonal (grande) x centro hexagonal
 // (98,7,57) com interacao na borda sul (pequena).
 const pontoGalpaoFibra = () => modoIlhaPequena ? [98.7, 67] : [96, 96];
@@ -1219,60 +1057,19 @@ const objetivoEl = document.getElementById('objetivo');
 let objetivoChave = '';
 function textoObjetivo() {
   const a = S.avatar;
-  const fmtKm = d => d < 10 ? d.toFixed(1).replace('.', ',') + ' km'
-    : Math.round(d) + ' km';
-  if (a.modo === 'pe' && a.ativo) {
+  if (a.ativo) {
     const dPraca = Math.hypot(a.peX - 19, a.peZ - 19);
     const dGalpao = Math.hypot(a.peX - pontoGalpaoFibra()[0], a.peZ - pontoGalpaoFibra()[1]);
     const vel = a.peVelMS ? ' · ' + a.peVelMS.toFixed(1).replace('.', ',') + ' m/s' : '';
-    if (a.cargaKg > 0 && a.cargaLocal)
+    if (a.cargaKg > 0)
       return '◆ Fardo do Estado (' + cargaCostasKg(a.cargaKg) +
         ' kg nas costas) · galpão da fibra a ' + Math.round(dGalpao) + ' m' + vel;
-    if (a.cargaKg > 0)
-      return '◆ Carga nas costas (' + cargaCostasKg(a.cargaKg) +
-        ' kg) · deposite na praça a ' + Math.round(dPraca) + ' m' + vel;
-    if (a.depositoPraca)
-      return '◆ Carga depositada no ponto do Estado da praça a ' +
-        Math.round(dPraca) + ' m · Enter perto dela retira' + vel;
     return '◆ A pé em Kuralis · ponto do Estado na praça a ' +
       Math.round(dPraca) + ' m' + vel;
   }
-  // Conserto 23/12: o objetivo diz o que apertar AGORA em cada estado
-  // (camera livre nao pilota: joystick move a camera, nao o dirigivel).
-  if (!a.ativo && modoIlhaPequena)
-    return '◆ Ilha pequena temporária · Kuralis única cidade · botão do avatar anda a pé · ?ilha=grande volta ao país';
-  if (!a.ativo)
-    return '◆ Toque no botão do dirigível (coluna esquerda) p/ pilotar · ' +
-      (a.cargaKg > 0
-        ? PORTOS[a.origem].nome + ' → ' + PORTOS[a.destino].nome +
-          ' · ' + a.cargaKg + ' kg a bordo'
-        : 'carga do Estado em ' + PORTOS[a.origem].nome);
-  if (a.cargaLocal)
-    return '◆ Fardo de fibra nas costas (' + a.cargaKg +
-      ' kg) · desça em Kuralis e entregue no galpão da fibra';
-  const voo = ' · alt ' + Math.round(a.altM) + ' m · ' +
-    Math.hypot(a.vx, a.vz).toFixed(1).replace('.', ',') + ' km/s';
-  if (a.cargaKg > 0) {
-    const d = distPortoKm(a, a.destino);
-    if (a.pousado && a.portoPerto === a.destino)
-      return '◆ Pousado em ' + PORTOS[a.destino].nome +
-        ' · botão caixa (ou Enter) entrega a carga';
-    if (a.pousado)
-      return '◆ Carga a bordo (' + a.cargaKg + ' kg) · empurre o ' +
-        'joystick ou segure ↑ p/ decolar rumo a ' + PORTOS[a.destino].nome;
-    return '◆ ' + PORTOS[a.origem].nome + ' → ' + PORTOS[a.destino].nome +
-      ' · ' + fmtKm(d) + ' · ' + a.cargaKg + ' kg' + voo +
-      ' · ↓ devagar perto do porto pousa';
-  }
-  const d = distPortoKm(a, a.origem);
-  if (a.pousado && a.portoPerto === a.origem)
-    return '◆ Pousado em ' + PORTOS[a.origem].nome +
-      ' · botão caixa (ou Enter) pega a carga do Estado';
-  if (a.pousado)
-    return '◆ Pousado em ' + PORTOS[a.portoPerto].nome +
-      ' · empurre o joystick ou segure ↑ p/ decolar';
-  return '◆ Carga do Estado em ' + PORTOS[a.origem].nome + ' · ' +
-    fmtKm(d) + voo + ' · ↓ devagar perto do porto pousa';
+  return modoIlhaPequena
+    ? '◆ Ilha pequena temporária · Kuralis única cidade · botão do avatar anda a pé · ?ilha=grande volta ao país'
+    : '◆ Câmera livre · botão do avatar anda a pé em Kuralis';
 }
 function atualizarObjetivo() {
   if (!objetivoEl) return;
@@ -1289,204 +1086,61 @@ function alternarAvatar() {
   if (b) b.setAttribute('aria-pressed', a.ativo ? 'true' : 'false');
   document.body.classList.toggle('avatar-ativo', a.ativo);
   if (a.ativo) {
+    a.modo = 'pe';
     if (S.recorte && S.recorte.t > 0.85) {
-      a.modo = 'pe';
       a.peX = S.recorte.centroLocal.x; a.peZ = S.recorte.centroLocal.z;
-      hudMsg.textContent = 'Avatar a pé — joystick/WASD anda, carga pesa na subida · G sai';
-    } else {
-      a.modo = 'dirigivel';
-      S.centerX = a.wx; S.centerZ = a.wz;
-      // Perseguicao focada: atras do nariz, pitch de cruzeiro, perto o
-      // bastante p/ o dirigivel (12 un) preencher a tela. Yaw/pitch
-      // deslizam no moveCamera (sem salto); dist ja suaviza sozinha.
-      // Camera fica atras: offset = -rumo => yaw = rumo + PI.
-      S.camTrans = { yaw: S.yaw + diferencaAngular(a.rumo + Math.PI, S.yaw),
-        pitch: 0.34 };
-      S.velYaw = 0; S.velPitch = 0;
-      if (S.ready) { S.distTarget = 42; }
-      hudMsg.textContent = a.pousado
-        ? 'Você pilota o dirigível pousado em ' + PORTOS[a.portoPerto].nome +
-          ' — empurre o joystick ou segure ↑ p/ decolar · botão caixa pega/entrega'
-        : 'Você pilota o dirigível — joystick/WASD voa com deriva, ↑/↓ sobe/desce';
+    } else { // entra a pe em Kuralis, sem teleporte de carga
+      S.centerX = ANCORA_RECORTE.wx; S.centerZ = ANCORA_RECORTE.wz;
+      if (S.ready) S.distTarget = 16;
+      a.peX = 0; a.peZ = 0;
     }
+    hudMsg.textContent = 'Avatar a pé — joystick/WASD anda, carga pesa na subida · G sai';
   } else {
-    hudMsg.textContent = 'Câmera livre (joystick move a câmera) · botão do dirigível volta a pilotar';
-  }
-  const teclasEl = document.getElementById('teclas');
-  if (teclasEl) {
-    if (a.ativo && a.modo === 'dirigivel') {
-      teclasEl.innerHTML = 'Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voar · <kbd>↑</kbd> sobe · <kbd>↓</kbd> desce/pousa · <kbd>Shift</kbd> rápido · <kbd>Enter</kbd> pegar/entregar · <kbd>G</kbd> sair · <kbd>N</kbd> dia/noite · <kbd>H</kbd> ocultar';
-    } else {
-      teclasEl.innerHTML = 'Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voar · <kbd>Q</kbd> sobe · <kbd>E</kbd> desce · <kbd>Shift</kbd> rápido · <kbd>F</kbd> Flash · <kbd>1</kbd>–<kbd>8</kbd> vistas · <kbd>0</kbd> geral · <kbd>T</kbd> construir · <kbd>,</kbd><kbd>.</kbd> época · <kbd>M</kbd> som · <kbd>N</kbd> dia/noite · <kbd>G</kbd> avatar · <kbd>Enter</kbd> pegar/entregar · <kbd>H</kbd> ocultar';
-    }
+    hudMsg.textContent = 'Câmera livre (joystick move a câmera) · botão do avatar volta a pé';
   }
   atualizarObjetivo();
 }
 function interagirAvatar() {
   const a = S.avatar;
   if (!a.ativo) { alternarAvatar(); return; }
-  if (a.modo === 'pe') {
-    const dPraca = Math.hypot(a.peX - 19, a.peZ - 19);
-    const dGalpao = Math.hypot(a.peX - pontoGalpaoFibra()[0], a.peZ - pontoGalpaoFibra()[1]);
-    if (a.cargaKg > 0 && a.cargaLocal && dGalpao <= 9) {
-      a.entregas++; a.cargaKg = 0; a.cargaLocal = false; a.cargaNome = '';
-      hudMsg.textContent = 'Fardo entregue no galpão da fibra. ' +
-        'O Estado agradece. Entregas: ' + a.entregas;
-    } else if (a.cargaKg > 0 && !a.cargaLocal && dPraca <= 7) {
-      // Guarda kg/nome reais: retirar devolve a MESMA carga (antes
-      // depositar 240 kg e retirar criava 120 kg do nada).
-      a.depositoPraca = true; a.depositoKg = a.cargaKg;
-      a.depositoNome = a.cargaNome; a.cargaKg = 0; a.cargaNome = '';
-      hudMsg.textContent = 'Carga depositada no ponto do Estado da praça';
-    } else if (a.cargaKg <= 0 && dPraca <= 7 && a.depositoPraca) {
-      a.depositoPraca = false;
-      a.cargaKg = a.depositoKg > 0 ? a.depositoKg : 120; // save antigo sem kg
-      a.cargaNome = a.depositoNome || 'carga do Estado';
-      a.depositoKg = 0; a.depositoNome = ''; a.cargaLocal = false;
-      hudMsg.textContent = 'Carga retirada do ponto do Estado · leve ao dirigível';
-    } else if (a.cargaKg <= 0 && dPraca <= 7) {
-      a.cargaKg = 36; a.cargaLocal = true; a.cargaNome = 'fardo de fibra';
-      hudMsg.textContent = 'Fardo do Estado nas costas (36 kg) · ' +
-        'entregue no galpão da fibra, a sudeste da praça';
-    } else {
-      hudMsg.textContent = a.cargaLocal
-        ? 'Galpão da fibra a ' + Math.round(dGalpao) + ' m · Enter perto dele entrega'
-        : 'Ponto do Estado na praça a ' + Math.round(dPraca) +
-          ' m · Enter perto dela pega/entrega';
-    }
-    salvarEntrega(); atualizarObjetivo();
-    return;
-  }
-  if (a.cargaLocal) { // fardo do recorte nao vira carga de porto
-    hudMsg.textContent = 'Fardo de fibra é do recorte · desça em Kuralis e entregue no galpão';
-    return;
-  }
-  if (!a.pousado) {
-    hudMsg.textContent = 'Voando: ↓ devagar perto de um porto-porta pousa p/ pegar/entregar';
-    return;
-  }
-  if (a.cargaKg <= 0 && a.portoPerto === a.origem) {
-    const [nome, kg] = CARGAS_ESTADO[a.entregas % CARGAS_ESTADO.length];
-    a.cargaNome = nome; a.cargaKg = kg;
-    a.destino = (a.origem + 1) % PORTOS.length;
-    hudMsg.textContent = 'Carga a bordo: ' + nome + ' (' + kg +
-      ' kg) — destino ' + PORTOS[a.destino].nome +
-      ' · empurre o joystick ou segure ↑ p/ decolar';
-  } else if (a.cargaKg > 0 && a.portoPerto === a.destino) {
-    const porto = PORTOS[a.destino].nome;
+  const dPraca = Math.hypot(a.peX - 19, a.peZ - 19);
+  const dGalpao = Math.hypot(a.peX - pontoGalpaoFibra()[0], a.peZ - pontoGalpaoFibra()[1]);
+  if (a.cargaKg > 0 && dGalpao <= 9) {
     a.entregas++; a.cargaKg = 0; a.cargaNome = '';
-    a.origem = a.destino; a.destino = (a.origem + 1) % PORTOS.length;
-    hudMsg.textContent = 'Carga entregue em ' + porto +
-      '. O Estado agradece. Entregas: ' + a.entregas +
-      ' · nova carga aqui mesmo';
+    hudMsg.textContent = 'Fardo entregue no galpão da fibra. ' +
+      'O Estado agradece. Entregas: ' + a.entregas;
+  } else if (a.cargaKg <= 0 && dPraca <= 7) {
+    a.cargaKg = 36; a.cargaNome = 'fardo de fibra';
+    hudMsg.textContent = 'Fardo do Estado nas costas (36 kg) · ' +
+      'entregue no galpão da fibra, a sudeste da praça';
   } else {
     hudMsg.textContent = a.cargaKg > 0
-      ? 'Destino da carga é ' + PORTOS[a.destino].nome + ', não ' +
-        PORTOS[a.portoPerto].nome
-      : 'A carga do Estado está em ' + PORTOS[a.origem].nome;
+      ? 'Galpão da fibra a ' + Math.round(dGalpao) + ' m · Enter perto dele entrega'
+      : 'Ponto do Estado na praça a ' + Math.round(dPraca) +
+        ' m · Enter perto dela pega o fardo';
   }
-  salvarEntrega();
-  atualizarObjetivo();
+  salvarEntrega(); atualizarObjetivo();
 }
-
-// Persistencia da entrega (padrao da qualidade): so nas transicoes,
-// nunca por frame. ?entrega=mandlav-suralis forca a rota p/ teste.
 function salvarEntrega() {
   try {
-    const a = S.avatar;
     localStorage.setItem('talaroa:entrega:v1', JSON.stringify({
-      origem: a.origem, destino: a.destino, cargaKg: a.cargaKg,
-      cargaNome: a.cargaNome, cargaLocal: !!a.cargaLocal,
-      depositoPraca: !!a.depositoPraca, depositoKg: a.depositoKg || 0,
-      depositoNome: a.depositoNome || '',
-      entregas: a.entregas, wx: a.wx, wz: a.wz, pousado: a.pousado
-    }));
+      entregas: S.avatar.entregas, cargaKg: S.avatar.cargaKg,
+      cargaNome: S.avatar.cargaNome }));
   } catch (e) { /* sem storage: entrega vive na sessao */ }
 }
 (function restaurarEntrega() {
-  const a = S.avatar;
   try {
     const salvo = JSON.parse(localStorage.getItem('talaroa:entrega:v1') || 'null');
-    if (salvo && PORTOS[salvo.origem] && PORTOS[salvo.destino]) {
-      a.origem = salvo.origem; a.destino = salvo.destino;
-      a.cargaKg = isFinite(salvo.cargaKg)
-        ? clamp(salvo.cargaKg, 0, 1000) : 0;
-      a.cargaNome = salvo.cargaNome || ''; a.cargaLocal = !!salvo.cargaLocal;
-      a.depositoPraca = !!salvo.depositoPraca;
-      a.depositoKg = isFinite(salvo.depositoKg)
-        ? clamp(salvo.depositoKg, 0, 1000) : 0;
-      a.depositoNome = salvo.depositoNome || '';
-      // Fardo local nao sobrevive ao reload como carga a bordo do
-      // dirigivel: volta pra praca, pegavel de novo a pe.
-      if (a.cargaLocal) { a.cargaKg = 0; a.cargaNome = ''; a.cargaLocal = false; }
-      a.entregas = isFinite(salvo.entregas)
-        ? Math.max(0, Math.floor(salvo.entregas)) : 0;
-      if (isFinite(salvo.wx) && isFinite(salvo.wz)) {
-        a.wx = salvo.wx; a.wz = salvo.wz; a.pousado = !!salvo.pousado;
-      }
+    if (!salvo) return;
+    S.avatar.entregas = isFinite(salvo.entregas)
+      ? Math.max(0, Math.floor(salvo.entregas)) : 0;
+    // Save antigo de carga interportos nao vira fardo: so o fardo local.
+    if (salvo.cargaNome === 'fardo de fibra' && isFinite(salvo.cargaKg)) {
+      S.avatar.cargaKg = clamp(salvo.cargaKg, 0, 45);
+      S.avatar.cargaNome = salvo.cargaNome;
     }
   } catch (e) { /* idem */ }
-  const rota = new URLSearchParams(location.search).get('entrega');
-  if (rota) {
-    const [de, para] = rota.toLowerCase().split('-');
-    const i = PORTOS.findIndex(p => p.nome.toLowerCase() === de);
-    const j = PORTOS.findIndex(p => p.nome.toLowerCase() === para);
-    if (i >= 0 && j >= 0 && i !== j) {
-      a.origem = i; a.destino = j; a.cargaKg = 0; a.cargaLocal = false;
-      a.depositoPraca = false; a.depositoKg = 0; a.depositoNome = '';
-      a.wx = PORTOS[i].wx; a.wz = PORTOS[i].wz; a.pousado = true;
-      a.vx = 0; a.vz = 0; a.altM = AVATAR.altMinM;
-    }
-  }
 })();
-
-// Ancora de pouso em terra firme (conserto 23/12): os centros de vila
-// de Mandlav/Suralis e as ancoras provisorias de Vantapo/Vespera caem
-// no mar (ou na montanha, Vespera) no heightmap atual — o dirigivel
-// pousava sobre a agua. Apos o generateWorld, cada porto desliza p/ o
-// ponto de terra firme mais proximo (alt 10..420 m, cercado de terra
-// num anel de 7 km, declive baixo); sem terra no raio, fica onde esta.
-// Nao muda posicao fina de canone: e o ponto de pouso, nao a cidade —
-// e se o heightmap mudar no editor, a ancora se reajusta sozinha.
-function ajustarPortosTerra() {
-  const a = S.avatar;
-  const pertoAntes = portoProximo(a.wx, a.wz).indice;
-  for (const p of PORTOS) {
-    let melhor = null;
-    for (let r = 0; r <= 70; r += 2) {
-      const nAng = r === 0 ? 1 : 24;
-      for (let k = 0; k < nAng; k++) {
-        const t = k / nAng * Math.PI * 2;
-        const x = p.wx + Math.cos(t) * r, z = p.wz + Math.sin(t) * r;
-        const sPorto = sampleTMap(x, z);
-        const alt = sPorto.alt;
-        if (alt < 10 || alt > 420 || sPorto.river > 0.20) continue;
-        let cercado = true;
-        for (let j = 0; j < 8 && cercado; j++) {
-          const u = j / 8 * Math.PI * 2;
-          if (sampleTMap(x + Math.cos(u) * 7, z + Math.sin(u) * 7).alt < 2)
-            cercado = false;
-        }
-        if (!cercado) continue;
-        const declive = Math.max(
-          Math.abs(sampleTMap(x + 4, z).alt - sampleTMap(x - 4, z).alt),
-          Math.abs(sampleTMap(x, z + 4).alt - sampleTMap(x, z - 4).alt)) / 8;
-        const nota = r + Math.abs(alt - 60) * 0.03 + declive * 0.5;
-        if (!melhor || nota < melhor.nota) melhor = { nota, x, z };
-      }
-      if (melhor && r > melhor.nota + 14) break; // anel ja passou do otimo
-    }
-    if (melhor) { p.wx = melhor.x; p.wz = melhor.z; }
-  }
-  if (a.pousado) { // estacionado segue a plataforma do porto dele
-    a.wx = PORTOS[pertoAntes].wx; a.wz = PORTOS[pertoAntes].wz;
-    a.portoPerto = pertoAntes; a.distPortoKm = 0;
-  } else {
-    const perto = portoProximo(a.wx, a.wz);
-    a.portoPerto = perto.indice; a.distPortoKm = perto.distKm;
-  }
-  atualizarObjetivo();
-}
 
 // Som adaptativo (frente 1 do som, 23/12/2026): 5 camadas sintetizadas
 // sobre UM buffer de ruido marrom compartilhado (sem asset externo) —
@@ -1519,41 +1173,6 @@ function criarSomAdaptativo() {
   const mata = camada(1.8, 'highpass', 3200, 0.5);   // folhas e insetos da varzea
   const vila = camada(0.45, 'bandpass', 850, 0.9);   // murmurio proximo do recorte
   const flash = camada(2.4, 'bandpass', 700, 0.7);   // vento de velocidade
-  // Dirigivel (25/12/2026): motor = 2 osciladores desafinados em
-  // lowpass (ronco grave), helice = ruido em bandpass com tremolo de
-  // pas, vento de velocidade = ruido bandpass alto. Pan estereo segue
-  // a curva: virar muda lado e timbre. ~10 nos a mais, criados 1x.
-  const panDir = AC.createStereoPanner ? AC.createStereoPanner() : null;
-  const saidaDir = panDir || master;
-  if (panDir) panDir.connect(master);
-  const motorGain = AC.createGain(); motorGain.gain.value = 0;
-  const motorFilt = AC.createBiquadFilter();
-  motorFilt.type = 'lowpass'; motorFilt.frequency.value = 240; motorFilt.Q.value = 2.5;
-  motorFilt.connect(motorGain); motorGain.connect(saidaDir);
-  const motorOsc = [];
-  for (const [tipo, mult] of [['sawtooth', 1], ['square', 0.5], ['sawtooth', 2.01]]) {
-    const o = AC.createOscillator(); o.type = tipo; o.frequency.value = 52 * mult;
-    const g = AC.createGain(); g.gain.value = mult === 1 ? 0.55 : 0.3;
-    o.connect(g); g.connect(motorFilt); o.start();
-    motorOsc.push({ o, mult });
-  }
-  const camadaDir = (rate, tipo, freq, q) => {
-    const src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
-    src.playbackRate.value = rate;
-    const filt = AC.createBiquadFilter(); filt.type = tipo;
-    filt.frequency.value = freq; filt.Q.value = q;
-    const gain = AC.createGain(); gain.gain.value = 0;
-    src.connect(filt); filt.connect(gain); gain.connect(saidaDir); src.start();
-    return { src, filt, gain };
-  };
-  const helice = camadaDir(3.1, 'bandpass', 900, 1.1);
-  const ventoVel = camadaDir(1.6, 'bandpass', 1400, 0.5);
-  // Tremolo das pas: LFO na frequencia do bandpass da helice (o
-  // "tu-tu-tu" acelera com o motor no mix).
-  const pasLfo = AC.createOscillator(); pasLfo.frequency.value = 7;
-  const pasLfoGain = AC.createGain(); pasLfoGain.gain.value = 0;
-  pasLfo.connect(pasLfoGain); pasLfoGain.connect(helice.filt.frequency);
-  pasLfo.start();
   // LFOs de respiracao: profundidade acompanha o ganho da camada no mix
   // (senao camada zerada vazaria pelo LFO somado ao parametro).
   const lfo = (freq, destino) => {
@@ -1562,9 +1181,7 @@ function criarSomAdaptativo() {
     osc.connect(g); g.connect(destino.gain.gain); osc.start(); return g;
   };
   return { AC, master, mar, vento, mata, vila, flash,
-    marLfo: lfo(0.09, mar), mataLfo: lfo(0.13, mata),
-    panDir, motorGain, motorFilt, motorOsc, helice, ventoVel,
-    pasLfo, pasLfoGain };
+    marLfo: lfo(0.09, mar), mataLfo: lfo(0.13, mata) };
 }
 // Liga/desliga sincronizado: botao touch #som e tecla M chamam aqui; o
 // estado visivel (aria-pressed + icone) e o S.audioOn andam juntos.
@@ -1604,11 +1221,7 @@ function pausarSomMapa(pausado) {
 // da camera, vila pelo t do recorte, Flash pela carga (e abaixa as
 // outras camadas). Ganhos somados ficam abaixo do compressor.
 function atualizarSomAdaptativo(now) {
-  const pilotando = S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash;
-  // Pilotando o mix responde a 10 Hz (acelerar/curva audiveis na hora);
-  // ambiente segue 4 Hz. Mesmo custo de nos, so parametros.
-  if (!S.audioOn || !somCamadas ||
-      now - somUltimoUpdate < (pilotando ? 100 : 250)) return;
+  if (!S.audioOn || !somCamadas || now - somUltimoUpdate < 250) return;
   somUltimoUpdate = now;
   const c = somCamadas, t = c.AC.currentTime, tc = 0.9;
   const a = S.ready ? sampleTMap(S.centerX, S.centerZ) : { alt: 0, moist: 0.5, river: 0 };
@@ -1633,34 +1246,6 @@ function atualizarSomAdaptativo(now) {
   c.vila.filt.frequency.setTargetAtTime(700 + 300 * rec, t, tc);
   c.flash.gain.gain.setTargetAtTime(0.22 * carga, t, 0.25);
   c.flash.filt.frequency.setTargetAtTime(650 + 1750 * carga, t, 0.25);
-  // --- Dirigivel: motor sobe com o empuxo comandado, helice com
-  // empuxo+velocidade, vento com a velocidade, pan/timbre com a curva.
-  const av = S.avatar, td = 0.14;
-  const empuxo = pilotando ? clamp(av.empuxoNorm || 0, 0, 2.4) : 0;
-  const vel = pilotando ? Math.hypot(av.vx, av.vz) : 0; // km/s do mapa
-  const velN = clamp(vel / 9, 0, 1.6);
-  const subida = pilotando ? clamp(Math.abs(av.vAlt || 0) / 55, 0, 1) : 0;
-  const marcha = pilotando ? (av.pousado ? 0.16 : 0.34) : 0; // marcha lenta
-  const giro = clamp(marcha + empuxo * 0.55 + subida * 0.25, 0, 1.9);
-  const freqMotor = 46 + giro * 58; // ~53 Hz pousado, ~156 Hz a toda
-  for (const m of c.motorOsc)
-    m.o.frequency.setTargetAtTime(freqMotor * m.mult, t, td);
-  c.motorFilt.frequency.setTargetAtTime(200 + giro * 520, t, td);
-  c.motorGain.gain.setTargetAtTime(pilotando ? 0.05 + giro * 0.085 : 0, t, td);
-  c.helice.gain.gain.setTargetAtTime(
-    pilotando ? 0.015 + giro * 0.05 + velN * 0.02 : 0, t, td);
-  c.helice.filt.frequency.setTargetAtTime(650 + giro * 950, t, td);
-  c.helice.src.playbackRate.setTargetAtTime(2.4 + giro * 1.6, t, td);
-  c.pasLfo.frequency.setTargetAtTime(5 + giro * 11, t, td);
-  c.pasLfoGain.gain.setTargetAtTime(pilotando ? 160 + giro * 320 : 0, t, td);
-  c.ventoVel.gain.gain.setTargetAtTime(0.16 * velN * velN, t, td);
-  c.ventoVel.filt.frequency.setTargetAtTime(900 + velN * 1600, t, td);
-  // Curva: pan pro lado de dentro + timbre abre/fecha (helice do lado
-  // de fora trabalha mais). Rolagem soma um empurrao menor.
-  const virada = pilotando ? clamp(av.virada || 0, -1, 1) : 0;
-  if (c.panDir) c.panDir.pan.setTargetAtTime(
-    clamp(virada * 0.55 - (av.rolagem || 0) * 0.5, -0.8, 0.8), t, td);
-  c.motorFilt.Q.setTargetAtTime(2.5 + Math.abs(virada) * 3.5, t, td);
 }
 // Aba oculta nao gasta bateria tocando: suspende e retoma se estava ligado.
 document.addEventListener('visibilitychange', () => {
@@ -5748,24 +5333,15 @@ function initGL(note) {
     if (!S.primeiraPessoa && S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
       const local = mundoParaLocal(S.centerX, S.centerZ);
       const y = alturaChaoLocalM(local.x, local.z, datumRecorteM);
-      desenharAvatar(malhaPersonagem, mvp, [local.x, y, local.z],
+      desenharMalha(malhaPersonagem, mvp, [local.x, y, local.z],
         S.avatar.peRumo, 1, S.avatar.peInclinacao || 0,
         S.avatar.peArfagem || 0, S.avatar.cargaKg, gGrade, tinta, 1);
     }
     desenharParticulasLocal(mvp, camPos, right, up, tinta, alfa, tempo);
     gl.disable(gl.BLEND);
   }
-  // Avatar render: um programa simples de cor por vertice p/ os dois
-  // regimes (dirigivel-simbolo no mapa, personagem 1:1 no recorte).
-  // Geometria local com nariz/frente em +x; uRumo gira p/ o heading,
-  // uInclinacao rola no eixo do corpo (deriva/equilibrio), uArfagem
-  // levanta o nariz subindo. Parte 1 = carga (colapsa sem carga).
-  // Orcamento: 1 draw por regime, so com avatar na tela. Dirigivel
-  // refeito 23/12 (autor: "visualmente feio"): ~1,5k tri no Baixo,
-  // ~2,6k no Alto — nada perto do terreno (131k tri no Baixo).
-  // Codigos de parte: 0 solido c/ veio, 1 carga (colapsa sem carga),
-  // 2-4 pas das 3 helices (giram no vertex), 5-7 disco translucido
-  // da helice, 10 envelope pintado, 11 vidro, 12 pintura lisa.
+  // Render de malhas simples por vertice: personagem 1:1, portos e
+  // fronteiras. Parte 1 = carga (colapsa sem carga).
   const avatarProg = prog(`#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
   layout(location=2) in vec3 nor; layout(location=3) in float parte;
@@ -5811,7 +5387,7 @@ function initGL(note) {
   ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_GRADE}
   void main(){
     vec3 n=normalize(vnor);
-    vec3 vw=vlocal*uEscala; // mundo: dirigivel em metros, personagem em m
+    vec3 vw=vlocal*uEscala;
     vec3 albedo=vcol;
     float alfa=1.0;
     if (vparte<1.5) { // madeira/escuro/carga: veio + tabua Besiege
@@ -5880,7 +5456,7 @@ function initGL(note) {
     solDir: gl.getUniformLocation(avatarProg, 'uSolDir'),
     tom: gl.getUniformLocation(avatarProg, 'uTom'),
     ...locsTinta(avatarProg) };
-  function malhaAvatar(montar) {
+  function criarMalha(montar) {
     const P = [], C = [], N = [], T = [];
     const face = (pts, cor, parte = 0) => {
       const u = [pts[1][0]-pts[0][0], pts[1][1]-pts[0][1], pts[1][2]-pts[0][2]];
@@ -5917,239 +5493,7 @@ function initGL(note) {
     MADEIRA_AV = [0.42,0.30,0.19], ESCURO_AV = [0.16,0.13,0.10],
     LATAO_AV = [0.85,0.66,0.35];
   const VIDRO_AV = [0.10,0.23,0.28], OCRE_AV = [0.78,0.52,0.20];
-  const malhaDirigivel = mapaLeve ? malhaAvatar(() => {}) : malhaAvatar((face, caixa, faceN) => {
-    // Escala (23/12, autor): Zeppelin NT LZ N07, 75 m, envelope
-    // Ø14,2 m, gondola 11,6 m, helice Ø2,7 m, lemes em Y invertido,
-    // malha procedural em metros reais (nariz +x, centro do envelope
-    // na origem, patins em y=-10,46), zero asset externo, tamanho
-    // fixo de mundo 0,16 (ver desenharDirigivel).
-    // Visual (23/12, autor: "visualmente feio"): envelope ogival
-    // suave (Catmull-Rom sobre o perfil NT, normais analiticas,
-    // pintura verde/creme + cocar no shader), gondola arredondada
-    // com vidro panoramico, lemes extrudados, nacelas em loft,
-    // helices de 3 pas girando com disco translucido. Segmentos por
-    // nivel (troca de qualidade recarrega a pagina): envelope
-    // 20x14 Baixo / 26x18 Medio / 32x24 Alto.
-    const CFG = { baixo: [20, 14], medio: [26, 18], alto: [32, 24] };
-    const [ANEIS, SEG] = CFG[S.qualidade] || CFG.baixo;
-    const mistura = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-    const norm3 = v => { const l = Math.hypot(...v) || 1;
-      return v.map(x => x / l); };
-    const sub3 = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
-    const cruz3 = (a, b) => [a[1]*b[2]-a[2]*b[1],
-      a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
-    // Viga orientada entre dois pontos (escoras, bracos, patins).
-    const viga = (p0, p1, esp, cor, parte = 0) => {
-      const d = norm3(sub3(p1, p0));
-      let u = cruz3(d, [0, 0, 1]);
-      if (Math.hypot(...u) < 0.01) u = cruz3(d, [0, 1, 0]);
-      u = norm3(u); const v = cruz3(d, u), h = esp / 2;
-      const canto = (p, su, sv) => [p[0]+u[0]*h*su+v[0]*h*sv,
-        p[1]+u[1]*h*su+v[1]*h*sv, p[2]+u[2]*h*su+v[2]*h*sv];
-      const lados = [[1,1,1,-1,u], [1,-1,-1,-1,v],
-        [-1,-1,-1,1,u.map(x => -x)], [-1,1,1,1,v.map(x => -x)]];
-      for (const [au, av, bu, bv, n] of lados)
-        faceN([canto(p0,au,av), canto(p0,bu,bv),
-               canto(p1,bu,bv), canto(p1,au,av)],
-          [cor, cor, cor, cor], [n, n, n, n], parte);
-    };
-    // --- Envelope: perfil NT interpolado, normal analitica ---
-    const perfil = [[37.5,0.4],[35,3.2],[30,5.4],[22,6.7],[12,7.1],
-      [0,7.0],[-12,6.4],[-22,5.2],[-30,3.6],[-35,1.9],[-37.5,0.5]];
-    const raioEm = x => {
-      let i = 0;
-      while (i < perfil.length - 2 && x < perfil[i + 1][0]) i++;
-      const p1 = perfil[i], p2 = perfil[i + 1];
-      const p0 = perfil[Math.max(0, i - 1)];
-      const p3 = perfil[Math.min(perfil.length - 1, i + 2)];
-      const t = clamp((p1[0] - x) / (p1[0] - p2[0]), 0, 1), t2 = t * t;
-      const r = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t +
-        (2*p0[1] - 5*p1[1] + 4*p2[1] - p3[1]) * t2 +
-        (-p0[1] + 3*p1[1] - 3*p2[1] + p3[1]) * t2 * t);
-      return Math.max(0.25, r);
-    };
-    const TOPO = [0.96,0.91,0.75], FLANCO = [0.89,0.85,0.67],
-      VENTRE = [0.22,0.45,0.23];
-    const pontoEnv = (x, a) => {
-      const r = raioEm(x), ca = Math.cos(a), sa = Math.sin(a);
-      const dr = (raioEm(x + 0.4) - raioEm(x - 0.4)) / 0.8;
-      return { p: [x, ca * r, sa * r],
-        n: norm3([-dr, ca, sa]),
-        cor: ca > 0 ? mistura(FLANCO, TOPO, ca)
-                     : mistura(FLANCO, VENTRE, Math.min(1, -ca * 1.5)) };
-    };
-    const xs = [];
-    for (let i = 0; i < ANEIS; i++)
-      xs.push(37.5 * Math.cos(Math.PI * (i + 0.5) / ANEIS));
-    for (let i = 0; i < ANEIS - 1; i++)
-      for (let k = 0; k < SEG; k++) {
-        const a0 = k / SEG * Math.PI * 2, a1 = (k + 1) / SEG * Math.PI * 2;
-        const q = [pontoEnv(xs[i], a0), pontoEnv(xs[i], a1),
-                   pontoEnv(xs[i + 1], a1), pontoEnv(xs[i + 1], a0)];
-        faceN(q.map(o => o.p), q.map(o => o.cor), q.map(o => o.n), 10);
-      }
-    for (const [xPonta, xAnel, corPonta] of
-        [[37.5, xs[0], LATAO_AV], [-37.5, xs[ANEIS - 1], VERDE_AV]])
-      for (let k = 0; k < SEG; k++) {
-        const a0 = k / SEG * Math.PI * 2, a1 = (k + 1) / SEG * Math.PI * 2;
-        const q0 = pontoEnv(xAnel, a0), q1 = pontoEnv(xAnel, a1);
-        faceN([[xPonta,0,0], q0.p, q1.p], [corPonta, q0.cor, q1.cor],
-          [norm3([Math.sign(xPonta),0,0]), q0.n, q1.n], 10);
-      }
-    caixa(37.7, 0, 0, 0.9, 0.34, 0.34, LATAO_AV, 12); // espigao de amarracao
-    // --- Lemes em Y invertido, extrudados com espessura ---
-    const leme3d = (pts, cor) => {
-      const n = norm3(cruz3(sub3(pts[1], pts[0]), sub3(pts[3], pts[0])));
-      const off = s => pts.map(p => [p[0]+n[0]*0.11*s,
-        p[1]+n[1]*0.11*s, p[2]+n[2]*0.11*s]);
-      const frente = off(1), tras = off(-1);
-      faceN(frente, [cor,cor,cor,cor], [n,n,n,n], 12);
-      const nn = n.map(x => -x);
-      faceN([...tras].reverse(), [cor,cor,cor,cor], [nn,nn,nn,nn], 12);
-      for (let i = 0; i < 4; i++) {
-        const j = (i + 1) % 4;
-        const en = norm3(cruz3(sub3(pts[j], pts[i]), n));
-        faceN([frente[i], frente[j], tras[j], tras[i]],
-          [LATAO_AV,LATAO_AV,LATAO_AV,LATAO_AV], [en,en,en,en], 12);
-      }
-    };
-    // dorsal: raiz creme + ponta verde (largura total c/ diagonais
-    // 19,5 m: pontas em z=+-9,75, como no NT)
-    leme3d([[-24,3.0,0],[-27.5,5.6,0],[-33,5.4,0],[-36.5,1.0,0]], CREME_AV);
-    leme3d([[-27.5,5.6,0],[-29,7.9,0],[-34.5,7.9,0],[-33,5.4,0]], VERDE_AV);
-    for (const sz of [-1, 1]) {
-      leme3d([[-24,-3.0,sz*2.6],[-27.5,-5.2,sz*6.4],
-              [-33,-5.0,sz*6.2],[-36.5,-1.0,sz*1.2]], CREME_AV);
-      leme3d([[-27.5,-5.2,sz*6.4],[-29,-7.4,sz*9.75],
-              [-34.5,-7.4,sz*9.75],[-33,-5.0,sz*6.2]], VERDE_AV);
-    }
-    // --- Loft generico ao longo de x (gondola, vidro, nacelas) ---
-    const loft = (secoes, seg, corEm, parte) => {
-      // secoes: [x, meiaLargura, yTopo, yFundo]; secao supereliptica
-      const ponto = (s, a) => {
-        const [x, ml, yt, yf] = s, cy = (yt + yf) / 2, ry = (yt - yf) / 2;
-        const ca = Math.cos(a), sa = Math.sin(a);
-        const z = ml * Math.sign(ca) * Math.pow(Math.abs(ca), 0.65);
-        const y = cy + ry * Math.sign(sa) * Math.pow(Math.abs(sa), 0.8);
-        return { p: [x, y, z],
-          n: norm3([0, sa / Math.max(ry, 0.01), ca / Math.max(ml, 0.01)]),
-          cor: corEm(sa, x) };
-      };
-      for (let i = 0; i < secoes.length - 1; i++)
-        for (let k = 0; k < seg; k++) {
-          const a0 = k / seg * Math.PI * 2, a1 = (k + 1) / seg * Math.PI * 2;
-          const q = [ponto(secoes[i], a0), ponto(secoes[i], a1),
-                     ponto(secoes[i + 1], a1), ponto(secoes[i + 1], a0)];
-          faceN(q.map(o => o.p), q.map(o => o.cor), q.map(o => o.n), parte);
-        }
-      for (const [s, sinal] of [[secoes[0], 1],
-          [secoes[secoes.length - 1], -1]])
-        for (let k = 0; k < seg; k++) {
-          const a0 = k / seg * Math.PI * 2, a1 = (k + 1) / seg * Math.PI * 2;
-          const q0 = ponto(s, a0), q1 = ponto(s, a1);
-          const centro = [s[0], (s[2] + s[3]) / 2, 0];
-          faceN([centro, q0.p, q1.p],
-            [corEm(0, s[0]), q0.cor, q1.cor],
-            [[sinal,0,0], q0.n, q1.n], parte);
-        }
-    };
-    // Gondola NT de 11,6 m sob o envelope dianteiro (x 17,8..6,2):
-    // casco creme, ventre verde, faixa de vidro panoramica por cima.
-    loft([[17.8,0.55,-7.9,-9.6],[17.0,1.28,-7.55,-10.05],
-          [14.5,1.45,-7.45,-10.25],[9.5,1.45,-7.45,-10.25],
-          [7.0,1.28,-7.6,-10.0],[6.2,0.6,-8.0,-9.5]], 12,
-      sa => sa < -0.45 ? mistura(CREME_AV, VERDE_AV,
-              Math.min(1, (-sa - 0.45) * 2.2)) : CREME_AV, 12);
-    loft([[17.3,0.72,-8.0,-9.15],[16.6,1.36,-7.95,-9.2],
-          [14.5,1.5,-7.9,-9.25],[9.5,1.5,-7.9,-9.25],
-          [7.6,1.36,-7.95,-9.2],[6.8,0.8,-8.05,-9.1]], 12,
-      () => VIDRO_AV, 11); // vidro (montantes e brilho no shader)
-    loft([[16.5,0.7,-6.85,-7.7],[14.5,1.05,-6.8,-7.75],
-          [9.5,1.05,-6.8,-7.75],[7.5,0.7,-6.9,-7.7]], 10,
-      () => VERDE_AV, 12); // carenagem gondola-envelope
-    caixa(12,-7.82,0, 11.8,0.16,3.02, LATAO_AV, 12); // friso de latao
-    for (const sz of [-1, 1]) { // escoras gondola -> envelope
-      viga([15,-7.7,sz*1.15], [15,-5.1,sz*4.7], 0.3, ESCURO_AV);
-      viga([8,-7.7,sz*1.15], [8,-5.3,sz*4.55], 0.3, ESCURO_AV);
-      viga([16.8,-8.6,sz*0.9], [19,-5.6,sz*3.9], 0.2, ESCURO_AV);
-      // patins de pouso
-      viga([16.4,-10.38,sz*0.95], [7.2,-10.38,sz*0.95], 0.16, ESCURO_AV);
-      viga([15.2,-10.15,sz*0.95], [15.2,-10.38,sz*0.95], 0.16, ESCURO_AV);
-      viga([8.4,-10.15,sz*0.95], [8.4,-10.38,sz*0.95], 0.16, ESCURO_AV);
-    }
-    // --- Motores: nacela em loft + bracos + helice de 3 pas ---
-    const helice = (cubo, partePa, parteDisco) => {
-      for (let b = 0; b < 3; b++) {
-        const a = b * Math.PI * 2 / 3 + 0.5;
-        const dir = [0, Math.cos(a), Math.sin(a)];
-        const tan = [0, -Math.sin(a), Math.cos(a)];
-        const pt = (r, w) => [cubo[0], cubo[1]+dir[1]*r+tan[1]*w,
-          cubo[2]+dir[2]*r+tan[2]*w];
-        const est = [[0.22,0.17],[0.85,0.21],[1.35,0.09]];
-        for (let i = 0; i < 2; i++) {
-          const [r0, w0] = est[i], [r1, w1] = est[i + 1];
-          const cor0 = MADEIRA_AV, cor1 = i === 1 ? LATAO_AV : MADEIRA_AV;
-          for (const s of [1, -1])
-            faceN([pt(r0,-w0*s), pt(r0,w0*s), pt(r1,w1*s), pt(r1,-w1*s)],
-              [cor0, cor0, cor1, cor1],
-              [[-s,0,0],[-s,0,0],[-s,0,0],[-s,0,0]], partePa);
-        }
-      }
-      caixa(cubo[0]+0.12, cubo[1], cubo[2], 0.55,0.5,0.5, LATAO_AV, 12);
-      const SEG_D = 20; // disco translucido (desenhado por ultimo)
-      for (let k = 0; k < SEG_D; k++) {
-        const a0 = k / SEG_D * Math.PI * 2, a1 = (k + 1) / SEG_D * Math.PI * 2;
-        const p = a => [cubo[0], cubo[1]+Math.cos(a)*1.38,
-          cubo[2]+Math.sin(a)*1.38];
-        faceN([cubo, p(a0), p(a1)],
-          [[0.85,0.88,0.8],[0.85,0.88,0.8],[0.85,0.88,0.8]],
-          [[-1,0,0],[-1,0,0],[-1,0,0]], parteDisco);
-      }
-    };
-    for (const sz of [-1, 1]) {
-      viga([2,-5.3,sz*4.3], [2,-6.2,sz*6.9], 0.45, ESCURO_AV); // braco
-      viga([5.5,-7.9,sz*1.3], [2,-6.5,sz*6.8], 0.2, ESCURO_AV); // tirante
-      viga([2,-4.6,sz*5.2], [2,-6.0,sz*6.9], 0.18, ESCURO_AV);
-    }
-    // Carga do Estado sob a popa da gondola (parte 1: some sem
-    // carga), caixa ocre com tampa, cintas e cantos de latao.
-    caixa(4.5,-9.4,0, 3.4,1.7,2.4, OCRE_AV, 1);
-    caixa(4.5,-8.48,0, 3.55,0.22,2.55, MADEIRA_AV, 1); // tampa
-    caixa(3.6,-9.4,0, 0.4,1.78,2.5, ESCURO_AV, 1);
-    caixa(5.4,-9.4,0, 0.4,1.78,2.5, ESCURO_AV, 1);
-    caixa(4.5,-9.4,0, 3.5,0.34,2.5, ESCURO_AV, 1); // cinta horizontal
-    for (const sx of [2.95,6.05]) for (const sz of [-1.05,1.05])
-      caixa(sx,-10.05,sz, 0.34,0.5,0.34, LATAO_AV, 1);
-    viga([6.2,-9.7,0], [4.8,-8.55,0], 0.18, ESCURO_AV, 1); // gancho
-    // Nacelas e helices por ultimo (disco translucido fecha o draw).
-    const nacelaLoft = (cx, cy, cz) => {
-      const aneisN = [[1.9,0.16],[1.2,0.52],[0.2,0.62],[-0.9,0.5],[-1.55,0.24]];
-      const seg = 10;
-      const ponto = (s, a) => {
-        const ca = Math.cos(a), sa = Math.sin(a);
-        return { p: [cx+s[0], cy+sa*s[1], cz+ca*s[1]],
-          n: norm3([-0.25, sa, ca]),
-          cor: sa < -0.3 ? MADEIRA_AV : VERDE_AV };
-      };
-      for (let i = 0; i < aneisN.length - 1; i++)
-        for (let k = 0; k < seg; k++) {
-          const a0 = k / seg * Math.PI * 2, a1 = (k + 1) / seg * Math.PI * 2;
-          const q = [ponto(aneisN[i], a0), ponto(aneisN[i], a1),
-                     ponto(aneisN[i + 1], a1), ponto(aneisN[i + 1], a0)];
-          faceN(q.map(o => o.p), q.map(o => o.cor), q.map(o => o.n), 12);
-        }
-    };
-    nacelaLoft(2, -6.2, 7.2); helice([0.3,-6.2,7.2], 2, 5);
-    nacelaLoft(2, -6.2, -7.2); helice([0.3,-6.2,-7.2], 3, 6);
-    viga([-22,-4.4,0], [-24,-5.7,0], 0.35, ESCURO_AV); // suporte cauda
-    nacelaLoft(-24.2, -5.8, 0); helice([-25.9,-5.8,0], 4, 7);
-  });
-  // Plataformas de pouso dos portos-porta (conserto 23/12): deck
-  // octogonal em terra firme com anel de latao, mastro de amarracao
-  // com bandeira verde e caixas do Estado ao lado. Coordenadas de
-  // mundo assadas apos o ajustarPortosTerra (initGL roda depois);
-  // 1 draw extra so, ~150 tri/porto, some longe e no recorte pleno.
-  const malhaPortos = mapaLeve ? malhaAvatar(() => {}) : malhaAvatar((face, caixa) => {
+  const malhaPortos = mapaLeve ? criarMalha(() => {}) : criarMalha((face, caixa) => {
     for (const p of PORTOS) {
       const gy = groundHeight(p.wx, p.wz), topo = gy + 0.9, fundo = gy - 1.6;
       const R = 8.5, pt = (r, k, y) => {
@@ -6181,9 +5525,9 @@ function initGL(note) {
   // Kuralis construida: faixa SOLIDA dourada; demais reservadas:
   // faixa TRACEJADA creme (segmento sim, segmento nao). Mesma
   // leitura do minimapa/mapa grande. Coordenadas de mundo assadas
-  // (initGL depois do generateWorld/ajustarPortosTerra), 1 draw,
+  // (initGL depois do generateWorld), 1 draw,
   // ~2,4k tri no total; some no recorte pleno (a pe nao e mapa).
-  const malhaFronteiras = mapaLeve ? malhaAvatar(() => {}) : malhaAvatar(face => {
+  const malhaFronteiras = mapaLeve ? criarMalha(() => {}) : criarMalha(face => {
     const cidades = [...PORTOS.map(p => ({ ...p, construido: false })),
       { nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz,
         construido: true },
@@ -6233,10 +5577,10 @@ function initGL(note) {
   });
   function desenharFronteiras(mvp, gGrade, tinta) {
     if (S.recorte && S.recorte.t > 0.85) return; // recorte pleno: a pe
-    desenharAvatar(malhaFronteiras, mvp, [0, 0, 0], Math.PI / 2, 1, 0, 0, 0,
+    desenharMalha(malhaFronteiras, mvp, [0, 0, 0], Math.PI / 2, 1, 0, 0, 0,
       gGrade, tinta);
   }
-  const malhaPersonagem = malhaAvatar((face, caixa) => {
+  const malhaPersonagem = criarMalha((face, caixa) => {
     // Personagem 1:1 (~1,75 m), frente +x, carga empilhada nas costas
     // (-x) como parte 1: some sem carga. Geometria simples Besiege.
     const PELE = [0.72,0.50,0.36], CALCA = [0.30,0.26,0.20];
@@ -6255,7 +5599,7 @@ function initGL(note) {
     caixa(-0.34,1.02,0, 0.38,0.08,0.56, MADEIRA_AV, 1); // cinta
     caixa(-0.36,1.48,0, 0.34,0.07,0.48, MADEIRA_AV, 1);
   });
-  function desenharAvatar(malha, mvp, pos, rumo, escala, inclinacao,
+  function desenharMalha(malha, mvp, pos, rumo, escala, inclinacao,
       arfagem, carga, gGrade, tinta, contato = 0, tempo = 0, giro = 0) {
     gl.useProgram(avatarProg);
     gl.uniformMatrix4fv(avatarU.mvp, false, mvp);
@@ -6284,57 +5628,22 @@ function initGL(note) {
     if (S.recorte && S.recorte.t > 0.85) return; // recorte pleno: a pe
     if (S.dist > 650) return; // longe demais p/ ler: zero custo
     // Malha ja em coordenadas de mundo: rumo PI/2 = identidade no gira.
-    desenharAvatar(malhaPortos, mvp, [0, 0, 0], Math.PI / 2, 1, 0, 0, 0,
+    desenharMalha(malhaPortos, mvp, [0, 0, 0], Math.PI / 2, 1, 0, 0, 0,
       gGrade, tinta);
-  }
-  function desenharDirigivel(mvp, gGrade, tinta, tempo, planos) {
-    const a = S.avatar;
-    if (S.recorte && S.recorte.t > 0.85) return; // recorte pleno: a pe
-    // Escala fixa de mundo (redesenho 23/12): malha em metros reais do
-    // Zeppelin NT (75 m) x 0,16 = 12 unidades de comprimento, Ø2,3,
-    // altura total 2,8 — cabe dentro do anel de pouso do porto
-    // (Ø12,4-14) sobre o deck Ø17, que assim representa um patio de
-    // ~106 m (1 unidade = 6,25 m nesta ancora). Casas-símbolo seguem
-    // exageradas de proposito (vila legivel); o dirigivel nao cresce
-    // mais com a distancia da camera. Antes: clamp(dist*0.075,2.4,16)
-    // dava 16,5 de comprimento e 10,3 de altura em Mandlav (dist 110).
-    const escala = 0.16;
-    // Centro sobe escala*10,46 (patins locais -10,46 m) + 0,18 p/
-    // pousar no deck da plataforma (topo gy+0,9, altMin 60 m x
-    // ALT_TO_Y = 0,72). Fisica/altitude intocadas.
-    const y = (isFinite(a.chaoYF) ? a.chaoYF : groundHeight(a.wx, a.wz)) + a.altM * ALT_TO_Y +
-      escala * 10.46 + 0.18 +
-      Math.sin(tempo * 0.7) * 0.06 * (a.pousado ? 0.3 : 1);
-    if (planos && !esferaVisivel(planos, a.wx, y, a.wz, escala * 40)) return;
-    // Helices: marcha lenta pousado, giro cheio em cruzeiro. BLEND
-    // so neste draw (disco translucido desenhado por ultimo na
-    // malha; resto opaco com alfa 1).
-    const giro = a.pousado ? 0.12
-      : clamp(0.35 + Math.hypot(a.vx, a.vz) * 0.08, 0, 1);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    desenharAvatar(malhaDirigivel, mvp, [a.wx, y, a.wz], a.rumo, escala,
-      a.rolagem || 0,
-      clamp(a.vAlt * 0.0022, -0.14, 0.14) + (a.arfagemCarga || 0),
-      a.cargaKg, gGrade, tinta, 0, tempo, giro);
-    gl.disable(gl.BLEND);
   }
   let baseCam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }; // p/ o raio do ceu procedural
   function mat4(aspect) {
     // Alvo na altura do terreno (suavizado no moveCamera; snap na vista):
     // olhar pra vila, nao pro nivel do mar. Far fixo 4000 (oceano +-4000).
     const alvoY = isFinite(S.targetY) ? S.targetY
-      : (S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash)
-        ? yCentroDirigivel(S.avatar)
-        : alvoTerrenoY(S.centerX, S.centerZ, S.dist);
+      : alvoTerrenoY(S.centerX, S.centerZ, S.dist);
     const f = 1 / Math.tan(meiaFov(S.dist, aspect)), near = nearCamera(S.dist), far = 4000;
-    const pitchEf = S.pitch + ((S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash)
-      ? (S.pitchExtra || 0) : 0);
+    const pitchEf = S.pitch;
     const cp = Math.cos(pitchEf), sp = Math.sin(pitchEf), cy = Math.cos(S.yaw), sy = Math.sin(S.yaw);
     const cam = [S.centerX + S.dist * cp * sy, alvoY + S.dist * sp, S.centerZ + S.dist * cp * cy];
     // Colisao com o terreno/agua: piso amostrado ao redor com margem
     // proporcional a distancia; sobe na hora, desce suavizado (sem tremer).
-    const pisoSeg = (S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash)
+    const pisoSeg = S.avatar.ativo
       ? pisoSegmentoCamera(cam[0], cam[2], S.centerX, S.centerZ, alvoY, S.dist)
       : -Infinity;
     const piso = Math.max(pisoSeg, pisoCamera(cam[0], cam[2], S.dist),
@@ -6419,17 +5728,6 @@ function initGL(note) {
       S.velYaw = decairVelocidade(S.velYaw, dt);
       S.velPitch = decairVelocidade(S.velPitch, dt);
     }
-    // Transicao de embarque: desliza yaw/pitch p/ atras do dirigivel;
-    // dedo no canvas cancela na hora (orbita do jogador manda).
-    if (S.camTrans) {
-      if (S.dragging || S.pointers.size > 0) S.camTrans = null;
-      else {
-        const [y2, p2, pronto] = passoTransicaoCam(S.yaw, S.pitch,
-          S.camTrans.yaw, S.camTrans.pitch, dt);
-        S.yaw = y2; S.pitch = p2;
-        if (pronto) S.camTrans = null;
-      }
-    }
     // Tecla T: a vila se constrói do terreno à pronta em ~10 s.
     if (S.ciclo) S.hora = (S.hora + dt / 10) % 24; // 24h em 240 s
     if (S.epocaAnim) {
@@ -6462,25 +5760,14 @@ function initGL(note) {
       dx += (fx * -S.joy.y + rx * S.joy.x) * passo * multJoy;
       dz += (fz * -S.joy.y + rz * S.joy.x) * passo * multJoy;
     }
-    // Avatar a pe: recorte pleno troca o regime sozinho (desceu em
-    // Kuralis = personagem; subiu/saiu = dirigivel de volta no centro).
-    // Passo em m/s convertido p/ km do centro; colisao fina do centro
-    // (frente 5) continua valendo nos substeps abaixo.
-    if (S.avatar.ativo && !S.flash) {
-      const tRec = S.recorte ? S.recorte.t : 0;
-      if (tRec > 0.85 && S.avatar.modo !== 'pe') {
-        S.avatar.modo = 'pe';
-        hudMsg.textContent = 'Avatar a pé em Kuralis — carga pesa na subida · G sai';
-      } else if (tRec < 0.5 && S.avatar.modo === 'pe') {
-        S.avatar.modo = 'dirigivel';
-        S.avatar.wx = S.centerX; S.avatar.wz = S.centerZ;
-        S.camTrans = { yaw: S.yaw + diferencaAngular(S.avatar.rumo + Math.PI, S.yaw),
-          pitch: 0.34 };
-        S.avatar.altM = Math.max(S.avatar.altM, 180); S.avatar.pousado = false;
-        hudMsg.textContent = 'De volta ao dirigível';
-      }
+    // Avatar a pe: saiu do recorte pleno no pais grande, desliga
+    // (camera livre); na folha o recorte e sempre pleno.
+    if (S.avatar.ativo && !modoIlhaPequena && S.recorte && S.recorte.t < 0.5 && !S.flash) {
+      S.avatar.ativo = false; S.primeiraPessoa = false;
+      document.body.classList.remove('avatar-ativo');
+      hudMsg.textContent = 'Avatar desligado fora do recorte · botão do avatar volta a pé em Kuralis';
     }
-    if (S.avatar.ativo && S.avatar.modo === 'pe' && !S.flash) {
+    if (S.avatar.ativo && !S.flash) {
       let ix = 0, iz = 0;
       if (S.keys['w'] || S.keys['arrowup']) { ix += fx; iz += fz; }
       if (S.keys['s'] || S.keys['arrowdown']) { ix -= fx; iz -= fz; }
@@ -6510,44 +5797,6 @@ function initGL(note) {
       }
       const local = mundoParaLocal(S.centerX, S.centerZ);
       S.avatar.peX = local.x; S.avatar.peZ = local.z;
-    }
-    // Avatar dirigivel: WASD/joystick viram comando de voo (nao move o
-    // centro direto); a fisica com deriva move o avatar e o centro da
-    // camera segue. Flash ligado devolve a camera livre (godmode) sem
-    // mover o dirigivel estacionado. Q/botao subir decola e sobe,
-    // E/botao descer desce e pousa perto de porto; zoom fica na
-    // pinca/roda enquanto o avatar manda.
-    if (S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash) {
-      let ix = 0, iz = 0;
-      if (S.keys['w'] || S.keys['arrowup']) { ix += fx; iz += fz; }
-      if (S.keys['s'] || S.keys['arrowdown']) { ix -= fx; iz -= fz; }
-      if (S.keys['a'] || S.keys['arrowleft']) { ix -= rx; iz -= rz; }
-      if (S.keys['d'] || S.keys['arrowright']) { ix += rx; iz += rz; }
-      if (S.joy) { ix += fx * -S.joy.y + rx * S.joy.x; iz += fz * -S.joy.y + rz * S.joy.x; }
-      const estavaPousado = S.avatar.pousado;
-      passoDirigivel(S.avatar, { x: ix, z: iz, rapido: !!S.keys['shift'],
-        compensar: clamp(ix * rx + iz * rz, -1, 1),
-        subir: (S.keys['q'] || S.joyUp) ? 1 : 0,
-        descer: (S.keys['e'] || S.joyDown) ? 1 : 0 }, dt);
-      if (S.avatar.pousado && !estavaPousado)
-        hudMsg.textContent = 'Pousado em ' + PORTOS[S.avatar.portoPerto].nome +
-          ' · botão caixa (ou Enter) pega ou entrega a carga';
-      else if (!S.avatar.pousado && estavaPousado)
-        hudMsg.textContent = 'Decolou — joystick/WASD voa, ↑ sobe, ' +
-          '↓ desce e pousa devagar perto do porto';
-      // D4-3: antecipacao alvo+velocidade*0,25 s, chao filtrado e
-      // pitch de subida; seguir atras do nariz com trava anti-circulo.
-      chaoFiltradoDirigivel(S.avatar, dt);
-      S.pitchExtra = pitchExtraSubida(S.avatar.vAlt);
-      if (deveSeguirDirigivel({ ativo: true, modo: 'dirigivel', flash: S.flash,
-          camTrans: S.camTrans,
-          joyX: lateralDirigivel(S.keys, S.joy),
-          ponteiros: S.pointers.size,
-          segDesdeToque: (now - S.ultimoArrasto) / 1000 }))
-        S.yaw = passoSeguirCam(S.yaw, S.avatar.rumo, dt);
-      S.centerX = S.avatar.wx + S.avatar.vx * 0.25;
-      S.centerZ = S.avatar.wz + S.avatar.vz * 0.25;
-      dx = 0; dz = 0; // centro ja seguiu o avatar; substeps nao andam
     }
     // Deslocamento em substeps (varredura): velocidade proporcional não
     // é desculpa pra colisão furada — cada substep testa a inclinação
@@ -6598,15 +5847,8 @@ function initGL(note) {
     // esta comandando descer.
     const taxaDescer = 1.2 * (S.keys['shift'] ? 2 : 1);
     const taxaSubir = taxaDescer * (S.flash ? 2.2 : 1);
-    const avatarVoa = S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash;
-    // Dirigivel largado (G/Flash no meio da descida): chao filtrado
-    // continua assentando, senao ele fica flutuando sobre o relevo.
-    if (!avatarVoa && S.avatar.modo === 'dirigivel') chaoFiltradoDirigivel(S.avatar, dt);
-    // Botao/tecla de SUBIR afasta/sobe e o de DESCER aproxima/desce,
-    // igual ao dirigivel (Q/↑ sobe, E/↓ desce): antes o par estava
-    // trocado so na camera livre e o ↑ descia pra rua.
-    if (!avatarVoa && (S.keys['e'] || S.joyDown)) S.distTarget = clampDist(S.distTarget * Math.exp(-dt * taxaDescer));
-    if (!avatarVoa && (S.keys['q'] || S.joyUp)) S.distTarget = clampDist(S.distTarget * Math.exp(dt * taxaSubir));
+    if (S.keys['e'] || S.joyDown) S.distTarget = clampDist(S.distTarget * Math.exp(-dt * taxaDescer));
+    if (S.keys['q'] || S.joyUp) S.distTarget = clampDist(S.distTarget * Math.exp(dt * taxaSubir));
     if (S.flash && movendo && !(S.keys['e'] || S.joyDown))
       S.distTarget = distAlvoFlash(S.distTarget, S.flashCarga, dt,
         S.recorte ? S.recorte.t : 0);
@@ -6618,17 +5860,12 @@ function initGL(note) {
       S.distTarget = Math.min(S.distTarget, 90);
       S.centerX = clamp(S.centerX, ANCORA_RECORTE.wx - 0.85, ANCORA_RECORTE.wx + 0.85);
       S.centerZ = clamp(S.centerZ, ANCORA_RECORTE.wz - 0.85, ANCORA_RECORTE.wz + 0.85);
-      if (S.avatar.ativo && S.avatar.modo === 'dirigivel') S.avatar.modo = 'pe';
     }
     S.dist = clampDist(S.dist + (S.distTarget - S.dist) * Math.min(1, dt * 6));
     // Alvo segue o terreno: media de bordas + suavizacao temporal (o
     // bilinear de texel 1,95 km tremeria cru ao andar na rua); snap no
     // 1o frame e ao trocar de vista.
-    // Pilotando, o alvo e o CENTRO do dirigivel (lookAt nele em
-    // qualquer orbita/zoom/altitude); fora dele, terreno como sempre.
-    const chao = (S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash)
-      ? yCentroDirigivel(S.avatar)
-      : alvoTerrenoY(S.centerX, S.centerZ, S.dist);
+    const chao = alvoTerrenoY(S.centerX, S.centerZ, S.dist);
     S.targetY = isFinite(S.targetY)
       ? S.targetY + (chao - S.targetY) * Math.min(1, dt * 8) : chao;
   }
@@ -6886,7 +6123,7 @@ function initGL(note) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   // Frustum culling por esfera (planos do MVP): celula de arvore, pluma,
-  // nuvem, passaro, vila e dirigivel fora da vista nem viram draw call —
+  // nuvem, passaro e vila fora da vista nem viram draw call —
   // antes toda celula com fracao LOD>0 desenhava (em Mandlav a dist 110
   // eram 48 celulas e 10.249 instancias, 75% atras/fora da tela retrato).
   // Esfera conservadora: so pula o que esta 100% fora, imagem identica.
@@ -6984,7 +6221,7 @@ function initGL(note) {
       gl.depthMask(true); gl.depthFunc(gl.LESS);
     };
     // Ordem frente->fundo entre opacos (imagem identica, depth decide):
-    // patch, terreno global, oceano, arvores, passaros, casas, dirigivel
+    // patch, terreno global, oceano, arvores, passaros, casas
     // e so entao o ceu (z=1, LEQUAL, sem escrever depth) nos pixels que
     // nada cobriu; transparentes (nuvem/pluma) por cima do ceu. Antes o
     // ceu + oceano + global eram sombreados em tela cheia sob o patch —
@@ -7101,7 +6338,6 @@ function initGL(note) {
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
     desenharPortos(m, gGrade, tinta); // plataformas de pouso em terra
     desenharFronteiras(m, gGrade, tinta); // fronteiras das cidades (vista geral)
-    desenharDirigivel(m, gGrade, tinta, tempoSeg, planos); // avatar: simbolo no mapa
     // Ceu por ultimo entre os opacos: z=1 + LEQUAL + sem escrever depth
     // = fragmento so onde nada cobriu (antes era tela cheia sob tudo).
     desenharCeu();
@@ -7149,7 +6385,6 @@ async function init() {
     // generateWorld); ?ilha=grande recarrega e gera tudo como antes.
     if (typeof loadHeightmap === 'function') await loadHeightmap();
     generateWorld();
-    ajustarPortosTerra(); // plataforma em terra antes de desenhar/pousar
   }
   initGL('Talaroa-explorer');
   if (typeof TalaroaEra !== 'undefined') {
@@ -7189,22 +6424,19 @@ async function init() {
           river: distRioIlha(l.x, l.z).min < 14 && h < 0.2 ? 0.9 : 0, rota: 0 };
       } : sampleTMap, cor: corTerrenoBase,
     estado: () => {
-      // A pe, quem anda e o centro (avatar.wx fica no pouso) e o rumo
+      // A pe, quem anda e o centro e o rumo
       // do corpo e peRumo (pi = norte) — converte p/ convencao do
       // mapa (0 = norte, pi/2 = leste), igual ao rumo da camera.
       const aPe = S.avatar.ativo && S.avatar.modo === 'pe';
       const rec = S.recorte;
       return {
-        wx: aPe ? S.centerX : S.avatar.ativo ? S.avatar.wx : S.centerX,
-        wz: aPe ? S.centerZ : S.avatar.ativo ? S.avatar.wz : S.centerZ,
+        wx: S.centerX, wz: S.centerZ,
         rumo: aPe ? Math.PI - S.avatar.peRumo
-          : S.avatar.ativo ? Math.PI - S.avatar.rumo
           : Math.atan2(-Math.sin(S.yaw), Math.cos(S.yaw)),
-        destino: S.mapaDestino || (modoIlhaPequena
-          ? { nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz }
-          : PORTOS[S.avatar.cargaKg > 0 ? S.avatar.destino : S.avatar.origem]),
+        destino: S.mapaDestino ||
+          { nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz },
         // Planta local so no recorte de verdade (t>0,5, mesmo limiar
-        // que devolve o avatar ao dirigivel): posicao em metros
+        // posicao em metros
         // locais, celula central do 3x3 e gate radial do world.js.
         local: rec && rec.t > 0.5 ? {
           favo: modoIlhaPequena,
@@ -7221,7 +6453,7 @@ async function init() {
         : null;
       hudMsg.textContent = cidade
         ? 'Destino: ' + cidade.nome + ' — a bússola aponta pra lá (toque de novo no mapa limpa)'
-        : 'Destino limpo — a bússola volta ao porto da carga';
+        : 'Destino limpo — a bússola volta a Kuralis';
     },
     pausar: v => {
       S.pausadoMapa = v;
@@ -7331,9 +6563,9 @@ addEventListener('keydown', e => {
 
 const sitesEl = document.getElementById('sites');
 if (sitesEl) {
-  // Ícones das vistas temporárias (1-6 Kuralis, 7 Monte Kura, 8 geral),
+  // Ícones das 8 vistas do modo atual (folha ou país),
   // com número visível: no toque não há hover p/ ler o title.
-  VISTAS_FOCO.forEach((v, i) => {
+  vistasAtuais().forEach((v, i) => {
     const b = document.createElement('button'); b.className = 'placa';
     b.title = (i + 1) + ' · ' + v.name + (i === 7 ? ' (0)' : '');
     b.setAttribute('aria-label', b.title);

@@ -17,8 +17,8 @@ vm.runInContext(math + world + main.slice(ini, fim) +
      clampPitch, margemPiso, pisoCamera, pisoSegmentoCamera, suavizarCamY, velocidadeCamera,
      bloqueiaSubida, passosVarredura, TAN_70,
      pisoComBorda, distForaRetangulo, pisoCopaArvore,
-     PINCA_MIN_PX, alvoPinca, decairVelocidade, yCentroDirigivel, diferencaAngular,
-     groundHeight, passoTransicaoCam, deveSeguirDirigivel, lateralDirigivel, passoSeguirCam, pitchExtraSubida, chaoFiltradoDirigivel, GIRO_CAM_MAX, get tMapData() { return tMapData; } };`, ctx);
+     PINCA_MIN_PX, alvoPinca, decairVelocidade,
+     groundHeight, get tMapData() { return tMapData; } };`, ctx);
 const C = ctx.__C;
 let pass = 0, fail = 0;
 const t = (nome, f) => { try { f(); pass++; console.log('✓ ' + nome); }
@@ -135,15 +135,6 @@ t('toque refinado: pinça sem salto e inércia que para', () => {
   assert.equal(v, 0);
 });
 
-t('foco do dirigivel: alvo Y sobe com a altitude, transicao pelo caminho curto', () => {
-  for (let i = 0; i < C.tMapData.length; i += 4) C.tMapData[i] = 0;
-  const baixo = C.yCentroDirigivel({ wx: 0, wz: 0, altM: 60 });
-  const alto = C.yCentroDirigivel({ wx: 0, wz: 0, altM: 1800 });
-  assert(alto > baixo + 1.7, 'alvo nao acompanhou a subida: ' + baixo + ' -> ' + alto);
-  assert(Math.abs(C.diferencaAngular(0.1, Math.PI * 2 - 0.1) - 0.2) < 1e-9);
-  assert(Math.abs(C.diferencaAngular(-3, 3) - (Math.PI * 2 - 6)) < 1e-9);
-});
-
 t('segmento camera-alvo: morro no meio levanta a camera, plano nao mexe', () => {
   for (let i = 0; i < C.tMapData.length; i += 4) C.tMapData[i] = 0;
   assert(C.pisoSegmentoCamera(-42, 0, 0, 0, 2, 42) < 2, 'plano levantou');
@@ -153,30 +144,6 @@ t('segmento camera-alvo: morro no meio levanta a camera, plano nao mexe', () => 
   const piso = C.pisoSegmentoCamera(-42, 0, 0, 0, 2, 42);
   assert(piso > 0.4, 'morro no meio nao levantou a camera: ' + piso);
   assert(piso <= 2 + 42, 'teto alvoY+dist: ' + piso);
-});
-
-t('D4-3 camera dirigivel: giro <=120/s, trava lateral, pitch e chao filtrado', () => {
-  const [y1] = C.passoTransicaoCam(0, 0.34, Math.PI, 0.34, 0.05);
-  assert(Math.abs(y1) <= C.GIRO_CAM_MAX * 0.05 + 1e-9, 'giro embarque ' + y1);
-  assert(!C.deveSeguirDirigivel({ ativo: true, modo: 'dirigivel', joyX: 0.5, segDesdeToque: 9 }),
-    'lateral nao realimenta');
-  assert(!C.deveSeguirDirigivel({ ativo: true, modo: 'dirigivel', joyX: 0, segDesdeToque: 1 }),
-    'toque recente cancela seguir');
-  assert(C.deveSeguirDirigivel({ ativo: true, modo: 'dirigivel', joyX: 0.1, segDesdeToque: 3 }));
-  assert(!C.deveSeguirDirigivel({ ativo: true, modo: 'dirigivel', joyX: 0, segDesdeToque: 9, ponteiros: 1 }),
-    'dedo parado segurando nao deixa seguir');
-  assert.equal(C.lateralDirigivel({ arrowleft: true }, null), 1, 'seta esquerda trava');
-  assert.equal(C.lateralDirigivel({ arrowright: true }, null), 1, 'seta direita trava');
-  assert.equal(C.lateralDirigivel({ a: true }, null), 1);
-  assert.equal(C.lateralDirigivel({}, null), 0);
-  assert.equal(C.lateralDirigivel({ a: true }, { x: 0.1 }), 0.1, 'joystick manda');
-  assert(Math.abs(C.passoSeguirCam(0, 0, 0.05)) > 0, 'segue p/ tras do nariz');
-  assert.equal(C.pitchExtraSubida(1000), -0.08);
-  assert.equal(C.pitchExtraSubida(-1000), 0.08);
-  const a = { wx: 0, wz: 0, chaoYF: 10 };
-  assert(C.chaoFiltradoDirigivel(a, 0.05) < 10, 'desce suave tau 1,5');
-  const b = { wx: 0, wz: 0, chaoYF: -5 };
-  assert.equal(C.chaoFiltradoDirigivel(b, 0.05), C.groundHeight(0, 0), 'sobe na hora, sem furar');
 });
 
 console.log(`\n${pass} testes de câmera verdes, ${fail} falhas`);

@@ -911,7 +911,6 @@ function faixaNevoaRecorte(dist, estadoOuT, faixaBase) {
 // mesmo ponto. O 3x3 carregado é ao redor de celulaCentro (não fixo na
 // âncora): descer a 10 km dela cai em célula procedural distante, coerente
 // com a geografia literal; a autoral (0,0) é onde a vista da vila desce.
-const deltaLocalParaMundo = (dxM, dzM) => ({ dwx: dxM / 1000, dwz: dzM / 1000 });
 // Velocidade do centro (km/s no mapa) durante a troca: interpola em log
 // entre a velocidade do mapa (velocidadeCamera do main.js, passada por
 // quem chama p/ não duplicar a fórmula) e a do recorte (0,6*distLocalM
@@ -1488,7 +1487,6 @@ const faixaNevoaLocalM = distLocalM => modoIlhaPequena
   : [clamp(distLocalM * 1.1, 35, 420), clamp(distLocalM * 8, 240, 1100)];
 // Alfa do chão local no crossfade: nasce dentro do véu (t~0,5 é o pico
 // da névoa da troca) e está pleno antes de t=1 — sem pop nos extremos.
-const alfaRecorte = t => smoothstep(0.18, 0.72, clamp(isFinite(t) ? t : 0, 0, 1));
 // RECORTE_CELULAS_PURO_FIM
 
 // --- Recorte 1:1: centro autoral Kuralis (frente 3, 23/12/2026) ---

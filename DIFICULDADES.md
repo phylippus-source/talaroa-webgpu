@@ -143,3 +143,18 @@ Registrar aqui cada novo vai-e-vem com data e motivo.
 - Caminho de volta: `?ilha=grande` no mesmo link, sem rebuild.
   Reverter definitivo = trocar o padrão em `modoIlhaDaUrl`
   (world.js), rebuild, testes verdes, olho do autor no G52.
+
+### Limpeza Uncle Bob (26/12/2026)
+
+- Autor mandou refazer as 8 vistas, remover o código do
+  zepelim/dirigível e limpar o código inteiro. Vistas da folha
+  ganharam enquadramentos próprios (antes 7 teclas caíam na mesma
+  praça e o botão aceso mentia); país grande mantém as 8 dele.
+- Zepelim removido: física, malha, som de motor/hélice, câmera de
+  voo e carga interportos. Avatar é só a pé em Kuralis com o fardo
+  de fibra; cidades-porta seguem no minimapa/fronteiras do país.
+  Save antigo de carga interportos não vira fardo.
+- Limpeza: funções mortas apagadas, malha genérica renomeada
+  (`criarMalha`/`desenharMalha`), testes do dirigível trocados por
+  teste do passo a pé. `?ilha=grande`, atlas e guardrails intactos.
+  Visual aguarda o olho do autor — não declarado pronto.

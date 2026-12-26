@@ -48,12 +48,15 @@ e relevo do cânone (Far Cry é o barlavento, não a ilha inteira).
 ## O jogo hoje
 
 Câmera exploradora com colisão (mapa-mundo → recorte 1:1 em Kuralis),
-dirigível e personagem a pé carregando carga do Estado entre os
-portos-porta, Escala do Tempo nas vilas, dia-noite, som adaptativo e
+personagem a pé carregando o fardo do Estado em Kuralis (zepelim
+removido em 26/12/2026 por ordem do autor), Escala do Tempo nas
+vilas, dia-noite, som adaptativo e
 níveis de qualidade Baixo/Médio/Alto com queda automática por FPS.
 Controles: arrastar olha, pinça/roda aproxima, joystick/WASD move,
 Q sobe · E desce, G alterna avatar, Enter pega/entrega carga,
-F Flash, M som, N dia/noite, H oculta a interface, 1–8 vistas.
+F Flash, M som, N dia/noite, H oculta a interface, 1–8 vistas
+(na folha: praça, rota Y, favo de cima, rio, agro, ponta, noite,
+folha inteira; no país grande, as 8 vistas do mapa).
 
 ## Build e testes
 

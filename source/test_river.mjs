@@ -171,7 +171,6 @@ test('guardas GLSL e regressões travadas em main.js', () => {
   assert(/vertexAttribDivisor\(\s*3\s*,\s*0\s*\)/.test(mainSrc), 'vertexAttribDivisor(3,0) ausente (risco casaProg!)');
   assert(mainSrc.includes('gl.disableVertexAttribArray(3)'), 'attrib 3 não desabilitado após oceano');
   assert(mainSrc.includes('tMapData[i + 2] > 0.16'), 'árvores sem filtro de rio');
-  assert(mainSrc.includes('sPorto.river > 0.20'), 'ajustarPortosTerra sem filtro de rio');
 });
 
 test('fallback procedural (_hmImg=null) permanece intacto', () => {

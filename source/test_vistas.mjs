@@ -14,8 +14,8 @@ const ok = (nome, cond) => { console.log((cond ? '✓ ' : '✗ ') + nome); cond 
 
 const ctx = vm.createContext({});
 vm.runInContext(math + world + main.slice(ini, fim) +
-  ';globalThis.__V = { VISTAS_FOCO, indiceVistaAtiva, REF_SITES };', ctx);
-const { VISTAS_FOCO: V, indiceVistaAtiva, REF_SITES } = ctx.__V;
+  ';globalThis.__V = { VISTAS_FOCO, VISTAS_FOLHA, indiceVistaAtiva, REF_SITES, localParaMundo };', ctx);
+const { VISTAS_FOCO: V, VISTAS_FOLHA: F, indiceVistaAtiva, REF_SITES, localParaMundo } = ctx.__V;
 
 ok('sanidade: centros de Kuralis a <=90 km do sítio canônico e câmera dentro dos clamps',
   V.slice(0, 6).every(v => Math.hypot(v.wx - REF_SITES[4].wx, v.wz - REF_SITES[4].wz) <= 90) &&
@@ -28,5 +28,13 @@ ok('ativo: exato acende a própria, longe nenhuma, última acionada vence, prefe
   indiceVistaAtiva(V[0].wx, V[0].wz, 1) === 1 &&
   indiceVistaAtiva(V[3].wx, V[3].wz, 0) === 3);
 
+ok('folha: 8 vistas dentro da folha, dist/pitch nos clamps, sem nome do pais',
+  F.length === 8 && F.every(v => Math.abs(v.x) <= 620 && Math.abs(v.z) <= 430 &&
+    v.dist >= 12 && v.dist <= 90 && v.pitch >= -0.35 && v.pitch <= 1.45) &&
+  !F.some(v => /Monte Kura|Mandlav|Suralis|Vantapo|Vespera/.test(v.name)));
+vm.runInContext('modoIlhaPequena = true', ctx);
+ok('folha: cada vista acende a propria no centro/dist dela',
+  F.every((v, i) => { const c = localParaMundo(v.x, v.z);
+    return indiceVistaAtiva(c.wx, c.wz, i, v.dist) === i; }));
 console.log(`\n${pass} testes de vistas verdes, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

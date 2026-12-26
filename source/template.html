@@ -63,7 +63,7 @@
     #avatar[aria-pressed="true"] { background:var(--latao); color:#1b2a33; }
     #acao { display:none; left:calc(132px + env(safe-area-inset-left)); bottom:calc(14px + env(safe-area-inset-bottom)); }
     .avatar-ativo #acao { display:block; }
-    /* Affordance do avatar (23/12): sem pilotar, o botao do dirigivel
+    /* Affordance do avatar: sem andar, o botao do avatar
        pulsa chamando o toque; pilotando, subir/descer/caixa acendem. */
     @keyframes pulsoAvatar { 0%,100% { box-shadow:0 0 0 3px var(--mar),0 0 0 4px var(--latao2),0 6px 18px rgba(0,0,0,.35); } 50% { box-shadow:0 0 0 3px var(--mar),0 0 0 7px var(--latao),0 0 18px rgba(217,179,106,.8); } }
     body:not(.avatar-ativo) #avatar { animation:pulsoAvatar 1.6s ease-in-out infinite; }
@@ -116,7 +116,7 @@
     <button type="button" id="flash" class="placa" aria-label="Flash (godmode): correr e voar rápido" aria-pressed="false" title="Flash (F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></button>
     <button type="button" id="som" class="placa" aria-label="Som adaptativo: ligar ou desligar" aria-pressed="false" title="Som (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="ondas" d="M16 9c1.2 1.8 1.2 4.2 0 6M18.5 6.5c2.4 3.4 2.4 7.6 0 11"/><path class="corte" d="M16 9l6 6M22 9l-6 6"/></svg></button>
     <button type="button" id="hora" class="placa" aria-label="Ciclo dia-noite: ligar ou pausar" aria-pressed="false" title="Dia/noite (N)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="12" r="4"/><path d="M9 3v2M9 19v2M2 12H0M16 12h-2M4 6l1.5 1.5M4 18l1.5-1.5M20 4a7 7 0 1 0 0 16 8.5 8.5 0 0 1 0-16z"/></svg></button>
-    <button type="button" id="avatar" class="placa" aria-label="Avatar: dirigível ou a pé" aria-pressed="false" title="Avatar (G)"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="9" rx="9" ry="5"/><path d="M8 13l1 3h6l1-3M9 16h6v3H9zM3 9l-1-3M3 9l-1 3"/></svg></button>
+    <button type="button" id="avatar" class="placa" aria-label="Avatar a pé em Kuralis" aria-pressed="false" title="Avatar (G)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v5M8 21l4-8 4 8M7 11h10"/></svg></button>
     <button type="button" id="acao" class="placa" aria-label="Pegar ou entregar carga do Estado" title="Pegar/entregar (Enter)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/></svg></button>
     <div id="error" class="placa" role="alert"></div>
     <script>/*SCRIPT*/</script>

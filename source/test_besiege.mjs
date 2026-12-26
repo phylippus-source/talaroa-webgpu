@@ -62,40 +62,19 @@ t('construcao modular: estagio por hash+epoca, crescimento dos modulos, altura d
     }
   }
 });
-// Bug real 23/12 (G52): pousado, joystick era ignorado e toque curto
-// no subir re-pousava na hora — dirigivel "grudado". Fluxo completo
-// pousado -> decolagem (joystick) -> voo -> pouso (descer) na fisica
-// pura real, com REF_SITES minimo (so as ancoras dos portos importam).
-t('dirigivel: joystick decola pousado, toque no subir nao re-pousa, descer pousa', () => {
+// Avatar a pe: passo puro anda, carga pesa, sem zepelim no bloco.
+t('a pe: passo anda e carga reduz velocidade', () => {
   const bloco = src.slice(src.indexOf('// AVATAR_PURO_INICIO'),
     src.indexOf('// AVATAR_PURO_FIM'));
+  assert(!/passoDirigivel|CARGAS_ESTADO/.test(bloco), 'zepelim voltou ao bloco');
   const REF = Array.from({ length: 8 }, (_, i) => ({ wx: i * 100, wz: i * 50 }));
-  const { PORTOS, passoDirigivel } = eval(
+  const { passoPe, velocidadePeMS } = eval(
     fs.readFileSync(path.join(__dirname, 'src/math.js'), 'utf8') +
     ';const REF_SITES=' + JSON.stringify(REF) + ';' + bloco +
-    ';({PORTOS,passoDirigivel})');
-  const novo = () => ({ wx: PORTOS[0].wx, wz: PORTOS[0].wz, vx: 0, vz: 0,
-    altM: 60, vAlt: 0, rumo: 0, pousado: true, cargaKg: 240 });
-  const dt = 1 / 30;
-  // Pousado sem comando: fica pousado e parado.
-  let a = novo();
-  for (let i = 0; i < 90; i++) passoDirigivel(a, { x: 0, z: 0 }, dt);
-  assert(a.pousado && a.wx === PORTOS[0].wx, 'pousado andou sozinho');
-  // Joystick empurrado pousado: decola e sai do lugar (o bug do G52).
-  for (let i = 0; i < 90; i++) passoDirigivel(a, { x: 0, z: 1 }, dt);
-  assert(!a.pousado, 'joystick nao decolou o dirigivel pousado');
-  assert(Math.hypot(a.wx - PORTOS[0].wx, a.wz - PORTOS[0].wz) > 3,
-    'decolou mas nao saiu do lugar');
-  assert(a.altM > 85, 'nao ganhou altura: ' + a.altM);
-  // Toque curto no subir (0,2 s) e solta: nao re-pousa na hora.
-  a = novo();
-  for (let i = 0; i < 6; i++) passoDirigivel(a, { x: 0, z: 0, subir: 1 }, dt);
-  for (let i = 0; i < 90; i++) passoDirigivel(a, { x: 0, z: 0 }, dt);
-  assert(!a.pousado && a.altM > 60, 'toque no subir re-pousou: alt=' + a.altM);
-  // Descer comandado perto do porto, devagar: pousa.
-  a = novo(); a.pousado = false; a.altM = 120; a.vAlt = 0;
-  for (let i = 0; i < 300 && !a.pousado; i++)
-    passoDirigivel(a, { x: 0, z: 0, descer: 1 }, dt);
-  assert(a.pousado && a.altM === 60, 'descer nao pousou no porto');
+    ';({passoPe,velocidadePeMS})');
+  const a = { peX: 0, peZ: 0, peVx: 0, peVz: 0, peRumo: 0, cargaKg: 0 };
+  for (let i = 0; i < 90; i++) passoPe(a, { x: 0, z: 1 }, 1 / 30);
+  assert(Math.hypot(a.peVx, a.peVz) > 0.5, 'passo a pe nao andou');
+  assert(velocidadePeMS(36, 0) < velocidadePeMS(0, 0), 'carga nao pesa');
 });
 console.log(pass + ' testes Besiege verdes');
