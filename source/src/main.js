@@ -852,9 +852,13 @@ function epocaInicial() {
 }
 // Hora inicial (dia-noite fase 1): ?hora=18.5 fixa p/ julgar no celular
 // sem teclado; sem parametro, 14h pausado = visual diurno aprovado.
-function horaInicial() {
+function horaDaUrl() { // null = sem parametro (padrao/foto/entrada mandam)
   const v = parseFloat(new URLSearchParams(location.search).get('hora'));
-  return isFinite(v) ? ((v % 24) + 24) % 24 : HORA_PADRAO;
+  return isFinite(v) ? ((v % 24) + 24) % 24 : null;
+}
+function horaInicial() {
+  const v = horaDaUrl();
+  return v === null ? HORA_PADRAO : v;
 }
 const formatarHora = h => String(Math.floor(h)).padStart(2, '0') + ':' +
   String(Math.floor((h % 1) * 60)).padStart(2, '0');
@@ -991,6 +995,10 @@ function entrarKuralisPrimeiraPessoa() {
 if (typeof ENTRADA_KURALIS !== 'undefined' &&
     new URLSearchParams(location.search).get('entrada') === ENTRADA_KURALIS.nome)
   entrarKuralisPrimeiraPessoa();
+// ?hora= vence sessao/foto/entrada: sem isto ?entrada=kuralis&hora=22
+// abria 14h (a entrada sobrescrevia a hora inicial). URL e o pedido
+// explicito de teste, manda por ultimo.
+{ const hUrl = horaDaUrl(); if (hUrl !== null) { S.hora = hUrl; S.ciclo = false; } }
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
 function updateFps(now) {
