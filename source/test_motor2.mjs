@@ -1,0 +1,12 @@
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+const html = readFileSync(new URL('../motor2/index.html', import.meta.url), 'utf8');
+const js = readFileSync(new URL('../motor2/main.js', import.meta.url), 'utf8');
+assert.match(html, /three@0\.188\.0\/build\/three\.webgpu\.js/);
+assert.match(js, /WebGPURenderer/);
+assert.match(js, /AgXToneMapping/);
+assert.match(js, /GLTFLoader/);
+assert.match(js, /dl\.polyhaven\.org/);
+assert.doesNotMatch(js, /megascans|fab\.com/i);
+assert.match(js, /R_HEX = 38/);
+console.log('motor2 ok');

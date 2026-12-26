@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Talaroa-explorer — motor three.js (comparação)</title>
+<style>
+ html,body{margin:0;height:100%;overflow:hidden;background:#87b5c9;font-family:Georgia,serif}
+ #c{width:100%;height:100%;display:block}
+ #hud{position:fixed;left:14px;top:14px;color:#fff8e6;background:rgba(8,30,36,.72);border:1px solid #c9a45c;border-radius:10px;padding:10px 14px;max-width:340px;pointer-events:none}
+ #hud b{letter-spacing:.18em} #hud small{display:block;margin-top:4px;line-height:1.45}
+ a{color:#ffd98a}
+</style>
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+ "three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+ "three/tsl":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.tsl.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><b>TALAROA · MOTOR NOVO</b><small id="estado">carregando three.js WebGPU…</small>
+<small>Frame herói: rua de Kuralis 14h · arrastar olha · WASD anda · roda aproxima<br>
+Motor atual preservado: <a href="../?entrada=kuralis&hora=14">comparar</a> · país legado: <a href="../?ilha=grande">?ilha=grande</a></small></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
