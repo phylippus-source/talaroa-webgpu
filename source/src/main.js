@@ -157,7 +157,14 @@ function passoTransicaoCam(yaw, pitch, alvoYaw, alvoPitch, dt) {
 // sem a trava, comando relativo a camera gira em circulo sem fim.
 function deveSeguirDirigivel(o) {
   return !!(o.ativo && o.modo === 'dirigivel' && !o.flash && !o.camTrans
+    && !(o.ponteiros > 0)
     && Math.abs(o.joyX || 0) < 0.35 && (o.segDesdeToque || 0) >= 2);
+}
+// Comando lateral p/ a trava: joystick manda; sem ele, A/D E setas
+// (auditoria 26/12: setas giravam em circulo, trava so olhava a/d).
+function lateralDirigivel(keys, joy) {
+  if (joy) return joy.x;
+  return (keys['a'] || keys['d'] || keys['arrowleft'] || keys['arrowright']) ? 1 : 0;
 }
 function passoSeguirCam(yaw, rumo, dt) {
   const d = clamp(isFinite(dt) ? dt : 0, 0, 0.05);
@@ -5834,7 +5841,8 @@ function initGL(note) {
       S.pitchExtra = pitchExtraSubida(S.avatar.vAlt);
       if (deveSeguirDirigivel({ ativo: true, modo: 'dirigivel', flash: S.flash,
           camTrans: S.camTrans,
-          joyX: S.joy ? S.joy.x : ((S.keys['a'] || S.keys['d']) ? 1 : 0),
+          joyX: lateralDirigivel(S.keys, S.joy),
+          ponteiros: S.pointers.size,
           segDesdeToque: (now - S.ultimoArrasto) / 1000 }))
         S.yaw = passoSeguirCam(S.yaw, S.avatar.rumo, dt);
       S.centerX = S.avatar.wx + S.avatar.vx * 0.25;
@@ -5891,6 +5899,9 @@ function initGL(note) {
     const taxaDescer = 1.2 * (S.keys['shift'] ? 2 : 1);
     const taxaSubir = taxaDescer * (S.flash ? 2.2 : 1);
     const avatarVoa = S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash;
+    // Dirigivel largado (G/Flash no meio da descida): chao filtrado
+    // continua assentando, senao ele fica flutuando sobre o relevo.
+    if (!avatarVoa && S.avatar.modo === 'dirigivel') chaoFiltradoDirigivel(S.avatar, dt);
     // Botao/tecla de SUBIR afasta/sobe e o de DESCER aproxima/desce,
     // igual ao dirigivel (Q/↑ sobe, E/↓ desce): antes o par estava
     // trocado so na camera livre e o ↑ descia pra rua.

@@ -18,7 +18,7 @@ vm.runInContext(math + world + main.slice(ini, fim) +
      bloqueiaSubida, passosVarredura, TAN_70,
      pisoComBorda, distForaRetangulo, pisoCopaArvore,
      PINCA_MIN_PX, alvoPinca, decairVelocidade, yCentroDirigivel, diferencaAngular,
-     groundHeight, passoTransicaoCam, deveSeguirDirigivel, passoSeguirCam, pitchExtraSubida, chaoFiltradoDirigivel, GIRO_CAM_MAX, get tMapData() { return tMapData; } };`, ctx);
+     groundHeight, passoTransicaoCam, deveSeguirDirigivel, lateralDirigivel, passoSeguirCam, pitchExtraSubida, chaoFiltradoDirigivel, GIRO_CAM_MAX, get tMapData() { return tMapData; } };`, ctx);
 const C = ctx.__C;
 let pass = 0, fail = 0;
 const t = (nome, f) => { try { f(); pass++; console.log('✓ ' + nome); }
@@ -154,9 +154,6 @@ t('segmento camera-alvo: morro no meio levanta a camera, plano nao mexe', () => 
   assert(piso <= 2 + 42, 'teto alvoY+dist: ' + piso);
 });
 
-console.log(`\n${pass} testes de câmera verdes, ${fail} falhas`);
-process.exit(fail ? 1 : 0);
-
 t('D4-3 camera dirigivel: giro <=120/s, trava lateral, pitch e chao filtrado', () => {
   const [y1] = C.passoTransicaoCam(0, 0.34, Math.PI, 0.34, 0.05);
   assert(Math.abs(y1) <= C.GIRO_CAM_MAX * 0.05 + 1e-9, 'giro embarque ' + y1);
@@ -165,6 +162,13 @@ t('D4-3 camera dirigivel: giro <=120/s, trava lateral, pitch e chao filtrado', (
   assert(!C.deveSeguirDirigivel({ ativo: true, modo: 'dirigivel', joyX: 0, segDesdeToque: 1 }),
     'toque recente cancela seguir');
   assert(C.deveSeguirDirigivel({ ativo: true, modo: 'dirigivel', joyX: 0.1, segDesdeToque: 3 }));
+  assert(!C.deveSeguirDirigivel({ ativo: true, modo: 'dirigivel', joyX: 0, segDesdeToque: 9, ponteiros: 1 }),
+    'dedo parado segurando nao deixa seguir');
+  assert.equal(C.lateralDirigivel({ arrowleft: true }, null), 1, 'seta esquerda trava');
+  assert.equal(C.lateralDirigivel({ arrowright: true }, null), 1, 'seta direita trava');
+  assert.equal(C.lateralDirigivel({ a: true }, null), 1);
+  assert.equal(C.lateralDirigivel({}, null), 0);
+  assert.equal(C.lateralDirigivel({ a: true }, { x: 0.1 }), 0.1, 'joystick manda');
   assert(Math.abs(C.passoSeguirCam(0, 0, 0.05)) > 0, 'segue p/ tras do nariz');
   assert.equal(C.pitchExtraSubida(1000), -0.08);
   assert.equal(C.pitchExtraSubida(-1000), 0.08);
@@ -173,3 +177,7 @@ t('D4-3 camera dirigivel: giro <=120/s, trava lateral, pitch e chao filtrado', (
   const b = { wx: 0, wz: 0, chaoYF: -5 };
   assert.equal(C.chaoFiltradoDirigivel(b, 0.05), C.groundHeight(0, 0), 'sobe na hora, sem furar');
 });
+
+console.log(`\n${pass} testes de câmera verdes, ${fail} falhas`);
+process.exit(fail ? 1 : 0);
+
