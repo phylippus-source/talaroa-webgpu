@@ -2251,15 +2251,17 @@ function initGL(note) {
     vec3 vd = wpos - uCamPos;
     float dist = length(vd);
     vec3 dir = vd / max(dist, 0.001);
-    float dens = 0.00038 * mix(1.0, 0.35, smoothstep(0.0, 55.0, wpos.y));
-    dens *= exp(-uCamPos.y * 0.0006);
+    // Height fog: wpos.y e km (alt m x 0,001) — limiares antigos
+    // (0-55) eram da era do exagero 12x e estavam mortos. Vale
+    // baixo +10%, neutro ~0,63 km, serra/Monte Kura -28%.
+    float dens = 0.00038 * mix(1.10, 0.72, smoothstep(0.06, 1.9, wpos.y));
     dens *= 1.0 + uRecorte.y * 14.0; // era 36: lavava a aproximacao (prints 26/12) // veu do meio da troca: esconde a mudanca de escala
     float f = 1.0 - exp(-dist * dens);
     f *= smoothstep(uNevoaFaixa.x, uNevoaFaixa.y, dist); // faixa = faixaNevoa(S.dist)
     f = min(f, 0.92);
     float sd = max(dot(dir, uSolDir), 0.0); float sol = sd * sd * sd; sol *= sol; // pow(x,6) sem SFU
     vec3 cor = corHorizonte(sol);
-    cor = mix(cor, uNevoaAlta, smoothstep(18.0, 55.0, wpos.y) * 0.45);
+    cor = mix(cor, uNevoaAlta, smoothstep(0.9, 3.2, wpos.y) * 0.45);
     // D4-5/D2: perspectiva aerea no mapa — longe azula por canal,
     // mesmo f3 do recorte (N1), em vez de cor de horizonte chapada.
     vec3 f3 = min(f * vec3(0.90, 1.0, 1.18), vec3(0.86));
@@ -5263,19 +5265,23 @@ function initGL(note) {
   void main(){ vcol=col; vpos=pos; gl_Position=mvp*vec4(pos,1.0); }`,
   `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vpos;
-  uniform float uGrade; uniform vec3 uCamLocal; out vec4 o;
+  uniform float uGrade; uniform vec3 uCamLocal; uniform float uDatumM; out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_GRADE}
   void main(){
     vec3 vd=vpos-uCamLocal; float dist=length(vd);
     vec3 dir=vd/max(dist,0.001);
     // Espelho de nevoaFundoKuralis (kuralis.js): borda casa com o chao
     // local enevoado, longe fecha sem apagar a silhueta.
-    float f=0.18+0.70*(1.0-exp(-max(dist-600.0,0.0)/14000.0));
+    float fBase=0.18+0.70*(1.0-exp(-max(dist-600.0,0.0)/14000.0));
+    // Height fog: vpos.y e relativo ao datum; +uDatumM = altitude
+    // absoluta, mesmo pesoAltNevoaKuralis do kuralis.js.
+    float pesoAlt=mix(1.10,0.72,smoothstep(60.0,1900.0,vpos.y+uDatumM));
+    float f=1.0-pow(1.0-fBase,pesoAlt);
     vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.92));
     // Altitude azula/clareia (perspectiva aerea vertical): topo da
     // serra aproxima do ceu em vez de faixa verde chapada.
     vec3 base=mix(vcol,uNevoaAlta,smoothstep(150.0,1600.0,vpos.y)*0.45);
-    vec3 col=mix(base,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f3);
+    float sd=max(dot(dir,uSolDir),0.0); float sol=sd*sd*sd; sol*=sol; vec3 col=mix(base,corHorizonte(sol),f3);
     if(uGrade>0.5) col=grade(col);
     // Depth remapeado p/ colado no far: o fundo desenha ANTES do chao
     // local e nunca pinta por cima dele (near/far proprios tornavam o
@@ -5287,6 +5293,7 @@ function initGL(note) {
   const fundoU = { mvp: gl.getUniformLocation(fundoProg, 'mvp'),
     grade: gl.getUniformLocation(fundoProg, 'uGrade'),
     camLocal: gl.getUniformLocation(fundoProg, 'uCamLocal'),
+    datumM: gl.getUniformLocation(fundoProg, 'uDatumM'),
     solDir: gl.getUniformLocation(fundoProg, 'uSolDir'),
     tom: gl.getUniformLocation(fundoProg, 'uTom'),
     ...locsTinta(fundoProg) };
@@ -5323,6 +5330,7 @@ function initGL(note) {
     gl.uniformMatrix4fv(fundoU.mvp, false, mvpFundo);
     gl.uniform1f(fundoU.grade, gGrade);
     gl.uniform3fv(fundoU.camLocal, camPos);
+    gl.uniform1f(fundoU.datumM, datumRecorteM);
     setTinta(fundoU, tinta);
     gl.bindBuffer(gl.ARRAY_BUFFER, fundoMalha.pos);
     gl.enableVertexAttribArray(0);

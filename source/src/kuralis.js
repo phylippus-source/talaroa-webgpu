@@ -48,8 +48,21 @@ const exageroFundoKuralis = raioM => 1 + (EXAGERO_FUNDO_KURALIS - 1) *
 // verde gigante + horizonte branco). Alvo da nevoa e a MESMA
 // corHorizonte do ceu (sem escurecer), senao a silhueta nunca casa
 // com o ceu atras. Espelho no shader fundoProg.
-const nevoaFundoKuralis = distM => 0.18 + 0.70 *
-  (1 - Math.exp(-Math.max(0, distM - 600) / 14000));
+// Height fog (26/12/2026): peso por altitude ABSOLUTA (m) sobre a
+// profundidade optica — vale baixo (Talavai/Kuralis) +10%, neutro
+// ~630 m, encosta alta/Monte Kura -28%. Contraste vale x serra fica
+// na faixa legivel sem apagar a serra media. altM omitido = legado
+// exato. Mesmo peso no mapa (nevoa(), wpos.y em km) e no fundoProg.
+const pesoAltNevoaKuralis = altM => {
+  const t = Math.min(1, Math.max(0, ((altM || 0) - 60) / 1840));
+  return 1.10 - 0.38 * t * t * (3 - 2 * t); // mix(1.10,0.72,smoothstep)
+};
+const nevoaFundoKuralis = (distM, altM) => {
+  const f = 0.18 + 0.70 *
+    (1 - Math.exp(-Math.max(0, distM - 600) / 14000));
+  return altM == null || !isFinite(altM) ? f
+    : 1 - Math.pow(1 - f, pesoAltNevoaKuralis(altM));
+};
 // Cor do fundo: azul-verde enevoado, sempre mais escuro que o ceu.
 // Teto por canal mata o branco de neve/rocha clara do corTerrenoBase
 // em altitude (Kuralis e barlavento umido, nao tem neve).

@@ -58,3 +58,65 @@ test('inclinacao suave: entrada plena e altitude do fundo real 1:1', () => {
   assert.ok(C.suavizarAltFundoKuralis(2000) > C.suavizarAltFundoKuralis(1000)); // monotona
   assert.ok(C.suavizarAltFundoKuralis(-100) < 0);
 });
+test('height fog: vale baixo enevoa mais que encosta alta na mesma distancia', () => {
+  const vale = alt => C.nevoaFundoKuralis(9000, alt);
+  assert.ok(vale(100) - vale(2000) >= 0.05,
+    `9 km: vale ${vale(100)} vs encosta ${vale(2000)}`);
+  assert.ok(C.nevoaFundoKuralis(20000, 100) -
+    C.nevoaFundoKuralis(20000, 2500) >= 0.05);
+  assert.ok(C.nevoaFundoKuralis(20000, 100) > C.nevoaFundoKuralis(20000, 800));
+  assert.ok(C.nevoaFundoKuralis(20000, 800) > C.nevoaFundoKuralis(20000, 2500));
+});
+test('height fog: longe baixo derrete, serra media legivel, perto nao apaga', () => {
+  assert.ok(C.nevoaFundoKuralis(45000, 50) >= 0.80);
+  assert.ok(C.nevoaFundoKuralis(45000, 150) >= 0.80);
+  assert.ok(C.nevoaFundoKuralis(9000, 1500) < 0.65);
+  assert.ok(C.nevoaFundoKuralis(9000, 1500) >= 0.40); // piso: serra nao vira parede verde
+  assert.ok(C.nevoaFundoKuralis(600, 100) <= 0.25);
+  assert.ok(C.nevoaFundoKuralis(1200, 100) <= 0.35);
+  assert.ok(C.nevoaFundoKuralis(600, 100) < C.nevoaFundoKuralis(9000, 100));
+  assert.ok(C.nevoaFundoKuralis(9000, 100) < C.nevoaFundoKuralis(45000, 100));
+});
+test('height fog: altitude opcional e extremos ficam em 0..1', () => {
+  const semAlt = C.nevoaFundoKuralis(9000);
+  assert.ok(Number.isFinite(semAlt) && semAlt >= C.nevoaFundoKuralis(9000, 3000));
+  for (const alt of [-100, 0, 100, 1500, 3000, 4700])
+    for (const dist of [0, 600, 9000, 45000]) {
+      const f = C.nevoaFundoKuralis(dist, alt);
+      assert.ok(Number.isFinite(f) && f >= 0 && f <= 1, `${dist} m / ${alt} m: ${f}`);
+    }
+});
+test('height fog no shader: fator da mistura final depende de vpos.y', () => {
+  const main = fs.readFileSync(new URL('src/main.js', import.meta.url), 'utf-8');
+  const ini = main.indexOf('const fundoProg');
+  const fim = main.indexOf('const fundoU', ini);
+  assert.ok(ini >= 0 && fim > ini, 'fundoProg nao encontrado');
+  const frag = main.slice(ini, fim).replace(/\/\/.*$/gm, '');
+  const defs = new Map();
+  for (const m of frag.matchAll(/\b(?:float|vec3)\s+(\w+)\s*=\s*([^;]+);/g))
+    defs.set(m[1], m[2]);
+  for (const m of frag.matchAll(/(?:^|[;\n])\s*([A-Za-z_]\w*)\s*(?:\+=|-=|\*=|\/=|=)\s*([^;]+);/g))
+    defs.set(m[1], (defs.get(m[1]) || '') + ' ' + m[2]);
+  const dependeAlt = (expr, vistos = new Set()) => {
+    if (expr.includes('vpos.y')) return true;
+    for (const nome of expr.match(/[A-Za-z_]\w*/g) || [])
+      if (defs.has(nome) && !vistos.has(nome)) {
+        vistos.add(nome);
+        if (dependeAlt(defs.get(nome), vistos)) return true;
+      }
+    return false;
+  };
+  const mixIni = frag.indexOf('mix(base,');
+  assert.ok(mixIni >= 0, 'mix final do fundo nao encontrado');
+  let prof = 0, args = [''];
+  for (let i = mixIni + 3; i < frag.length; i++) {
+    const ch = frag[i];
+    if (ch === '(') { prof++; if (prof > 1) args[args.length - 1] += ch; }
+    else if (ch === ')') { prof--; if (prof === 0) break; args[args.length - 1] += ch; }
+    else if (ch === ',' && prof === 1) args.push('');
+    else args[args.length - 1] += ch;
+  }
+  assert.equal(args.length, 3);
+  assert.ok(dependeAlt(args[2]),
+    `fator de nevoa sem altitude: ${args[2].trim()}`);
+});
