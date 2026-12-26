@@ -23,3 +23,14 @@ Assets CC0 carregados em runtime (licença CC0, sem Megascans/Fab):
 
 three.js 0.188.0 via CDN jsDelivr, `WebGPURenderer` com fallback WebGL2
 automático, AgX, sombras PCF 4096, vegetação instanciada em camadas.
+
+Teste automatico sem navegador embutido (Chromium headless + SwiftShader,
+lane WebGL2 forcada, vistas 1-8 com screenshot e imagem nao chapada;
+nao prova FPS/beleza/WebGPU real):
+
+    npm i -D playwright three@0.188.0
+    npx playwright install chromium --only-shell
+    node source/smoke_motor2.mjs . prints-motor2
+
+`?webgl` forca o fallback WebGL2 e `?qualidade=baixo|medio|alto` fixa a
+qualidade inicial; sem eles o jogo abre como sempre (WebGPU, Alto).

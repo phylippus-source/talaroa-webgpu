@@ -27,4 +27,10 @@ const template = readFileSync(new URL('./template.html', import.meta.url), 'utf8
 const raiz = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 assert.match(template, /location\.replace\('motor2\/'/);
 assert.match(raiz, /location\.replace\('motor2\/'/);
+assert.match(js, /forceWebGL: params\.has\('webgl'\)/);
+assert.match(js, /params\.get\('qualidade'\)/);
+assert.match(js, /window\.__motor2/);
+const smoke = readFileSync(new URL('./smoke_motor2.mjs', import.meta.url), 'utf8');
+assert.match(smoke, /swiftshader/);
+assert.match(smoke, /vista-\$\{v\}\.png/);
 console.log('motor2 ok');

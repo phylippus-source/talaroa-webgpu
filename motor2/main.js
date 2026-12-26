@@ -17,7 +17,7 @@ const R_HEX = 38;
 const rng = (() => { let s = 0x1b57ccde; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32; })();
 const params = new URLSearchParams(location.search);
 
-const renderer = new THREE.WebGPURenderer({ canvas: document.getElementById('c'), antialias: true, alpha: false });
+const renderer = new THREE.WebGPURenderer({ canvas: document.getElementById('c'), antialias: true, alpha: false, forceWebGL: params.has('webgl') }); // ?webgl = lane deterministica do smoke headless
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
@@ -257,7 +257,7 @@ const jogador = new THREE.Vector3(0, 0, 190);
 let yaw = Math.PI, pitch = -0.04, modo = 'pe', vistaNome = 'entrada de Kuralis', vistaAtiva = 0;
 let flash=false, flashCarga=0, somLigado=false, audio=null, epoca=1, construindo=false;
 let cicloHora=false, carregando=false, entregas=+(localStorage.getItem('talaroa:entrega:v1')||0);
-let qualidade='alto', distTerceira=7.5, zoomMapa=1; const NIVEIS_ZOOM=[1,1.7,2.8,4.5];
+let qualidade=['baixo','medio','alto'].includes(params.get('qualidade'))?params.get('qualidade'):'alto', distTerceira=7.5, zoomMapa=1; const NIVEIS_ZOOM=[1,1.7,2.8,4.5];
 const orbita = { alvo: new THREE.Vector3(0, 4, 0), raio: 320 };
 const horaTxt=()=>String(Math.floor(hora)).padStart(2,'0')+':'+String(Math.round((hora%1)*60)%60).padStart(2,'0');
 function alvoAtual(){return carregando?GALPAO:PRACA_PONTO;}
@@ -457,7 +457,9 @@ ligar('mapaX',()=>alternarMapa(false));
 $('minimapa').addEventListener('pointerdown',e=>e.stopPropagation());
 $('minimapa').addEventListener('click',()=>alternarMapa(true));
 
+aplicarQualidade(qualidade);
 aplicarHora();
+window.__motor2={backend:renderer.backend.isWebGPUBackend?'WebGPU':'WebGL2',qualidade};
 let antes = performance.now(), mapaTimer = 0, frames=0, fpsTimer=performance.now();
 renderer.setAnimationLoop(() => {
   const agora = performance.now(), dt = Math.min(0.05, (agora - antes) / 1000); antes = agora;
