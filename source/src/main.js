@@ -3458,6 +3458,8 @@ function initGL(note) {
   out vec2 vuv; out vec3 vnor; out vec3 vpos; out vec3 vtom; out float vnovo;
   out float vLocalY;
   out vec3 vjanela;
+  out vec2 vrep; // conserto C1 (D3): repeticoes do tile na casa 1:1
+  out float vBeiral; // conserto C3 (D3): y local da parede
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
     float hash=inst2.w;
@@ -3510,16 +3512,38 @@ function initGL(note) {
     cantoJanela*=step(abs(uv.y-0.775),0.005)+step(abs(uv.y-0.975),0.005);
     vjanela=vec3(uv, step(0.5,modulo)*step(modulo,1.5)*min(cantoJanela,1.0)
       *step(fract(hash*7.13+0.31),0.72)); // idem casa-simbolo
+    // Conserto C1/C3 (D3 Claude): no D2 o bloco foi pro casaProg
+    // (casa-simbolo do mapa) e a casa 1:1 seguiu maquete. Copiado
+    // daqui; cor C3 compoe com o tint local (epoca/zinco), nao troca.
+    vrep=vec2(1.0);
+    float cheio=step(abs(abs(fract(uv.y*2.0)-0.5)-0.488),0.004);
+    if(cheio>0.5){
+      if(vuv.y<0.5){ if(modulo<3.5||modulo>4.5) vrep=vec2(4.0,2.0); }
+      else if((modulo>0.5&&modulo<1.5)||(modulo>4.5&&modulo<5.5)) vrep=vec2(vuv.x<0.5?4.0:5.0,1.0);
+      else if(modulo<0.5) vrep=vec2(5.0,1.0);
+      if(modulo>0.5&&modulo<1.5){
+        float faixa=fract(hash*11.3+0.2);
+        vec3 corCasa=faixa<0.25?vec3(1.18,1.14,1.02)
+          :faixa<0.5?vec3(1.10,0.86,0.70)
+          :faixa<0.75?vec3(0.82,0.92,0.90):vec3(1.0);
+        vtom*=mix(vec3(1.0),corCasa,0.5); // metade da intensidade
+      }
+    }
+    vBeiral=(modulo>0.5&&modulo<1.5&&abs(nor.y)<0.5)?pos.y:0.0;
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
   precision highp float; in vec2 vuv; in vec3 vnor; in vec3 vpos; in vec3 vtom; in float vnovo;
-  in vec3 vjanela; in float vLocalY;
+  in vec3 vjanela; in float vLocalY; in vec2 vrep; in float vBeiral;
   uniform sampler2D uAtlas; uniform float uGrade; out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_SOMBRA_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
   void main(){
     vec3 n=normalize(vnor);
-    vec3 col=iluminarHemisferio(texture(uAtlas,vuv).rgb*vtom*(1.0+0.10*vnovo),n)
+    vec2 qAtlas=floor(vuv*2.0)*0.5, fAtlas=(vuv*2.0-qAtlas*2.0-0.012)/0.976;
+    vec2 u2=vrep.x+vrep.y>2.5 ? qAtlas+(0.012+0.976*fract(fAtlas*vrep))*0.5 : vuv;
+    vec3 alb=textureGrad(uAtlas,u2,dFdx(vuv)*vrep,dFdy(vuv)*vrep).rgb;
+    vec3 col=iluminarHemisferio(alb*vtom*(1.0+0.10*vnovo),n)
       *contatoAO(vLocalY)
+      *(1.0-0.35*smoothstep(1.9,2.7,vBeiral)*(1.0-smoothstep(2.7,3.3,vBeiral)))
       *(1.0-0.45*sombraLocal(vpos,n)*uSolForca);
     float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*(1.0-smoothstep(0.43,0.45,vjanela.x))
       *smoothstep(0.795,0.815,vjanela.y)*(1.0-smoothstep(0.935,0.955,vjanela.y));
