@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const src = fs.readFileSync(new URL('src/kuralis.js', import.meta.url), 'utf-8');
 const puro = src.slice(src.indexOf('KURALIS_PURO_INICIO'), src.indexOf('// KURALIS_PURO_FIM'));
 const C = vm.runInNewContext('//' + puro +
-  ';({ FOTO_ALVO_KURALIS, especieArvoreKuralis, paletaCasaKuralis, ANEIS_FUNDO_KURALIS, exageroFundoKuralis, nevoaFundoKuralis, calorSolKuralis })');
+  ';({ FOTO_ALVO_KURALIS, ENTRADA_KURALIS, olharPrimeiraPessoa, especieArvoreKuralis, paletaCasaKuralis, ANEIS_FUNDO_KURALIS, exageroFundoKuralis, nevoaFundoKuralis, calorSolKuralis })');
 test('foto alvo fixa: praca, 14h, recorte pleno', () => {
   assert.equal(C.FOTO_ALVO_KURALIS.hora, 14);
   assert.equal(C.FOTO_ALVO_KURALIS.dist, 14);
@@ -34,4 +34,13 @@ test('luz: sol esquenta com o tom sem estourar', () => {
   const seco = C.calorSolKuralis(0), umido = C.calorSolKuralis(1);
   assert.ok(umido[0] > seco[0] && umido[2] < seco[2]);
   assert.ok(umido.every(v => v > 0.4 && v < 1.35));
+});
+
+test('entrada 1a pessoa: avenida sul, olho 1,7 m, olhar p/ norte', () => {
+  assert.equal(C.ENTRADA_KURALIS.x, 0);
+  assert.equal(C.ENTRADA_KURALIS.z, 190);
+  assert.equal(C.ENTRADA_KURALIS.olhoM, 1.7);
+  const f = C.olharPrimeiraPessoa(0, 0);
+  assert.ok(Math.abs(f[0]) < 1e-9 && Math.abs(f[2] + 1) < 1e-9); // norte
+  assert.ok(C.olharPrimeiraPessoa(0, 0.3)[1] > 0); // pitchOlho sobe
 });

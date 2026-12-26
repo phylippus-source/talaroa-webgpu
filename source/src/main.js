@@ -910,7 +910,8 @@ const S = {
   recorteCamY: null, // frente 5: Y suavizado da camera local (desce sem tremer, piso manda)
   camTrans: null, // embarque no dirigivel: yaw/pitch deslizam p/ atras dele (arrasto cancela)
   mapaDestino: null, // cidade tocada no minimapa {nome,wx,wz,escolhido}; null = destino da carga
-  pausadoMapa: false, // mapa tela cheia no celular: relogio/fisica/render parados
+  pausadoMapa: false, primeiraPessoa: false, pitchOlho: 0, // 1a pessoa a pe (tecla P / ?entrada=kuralis)
+  // mapa tela cheia no celular: relogio/fisica/render parados
   // Avatar: nasce pousado em Mandlav sem carga; objetivo inicial e
   // pegar carga do Estado ali e levar a Suralis. ativo=false = camera
   // exploradora livre de sempre (dirigivel continua visivel pousado).
@@ -954,6 +955,24 @@ if (typeof FOTO_ALVO_KURALIS !== 'undefined' &&
   S.hora = FOTO_ALVO_KURALIS.hora; S.ciclo = false;
   S.epoca = FOTO_ALVO_KURALIS.epoca; S.avatar.ativo = false;
 }
+// Entrada 1a pessoa (?entrada=kuralis): avenida sul -> praca, olho
+// 1,7 m, sem boneco na tela. Foto alvo acima continua intacta.
+function entrarKuralisPrimeiraPessoa() {
+  const e = ENTRADA_KURALIS, a = S.avatar;
+  S.centerX = ANCORA_RECORTE.wx + e.x / 1000;
+  S.centerZ = ANCORA_RECORTE.wz + e.z / 1000;
+  S.dist = S.distTarget = e.dist; S.yaw = e.yaw; S.pitch = 0.12;
+  S.pitchOlho = e.pitchOlho; S.hora = e.hora; S.ciclo = false;
+  S.epoca = e.epoca; S.flash = false; S.primeiraPessoa = true;
+  a.ativo = true; a.modo = 'pe'; a.peX = e.x; a.peZ = e.z;
+  a.peRumo = Math.PI; a.peVx = 0; a.peVz = 0;
+  document.body.classList.add('avatar-ativo');
+  hudMsg.textContent = 'Primeira pessoa em Kuralis — WASD/joystick anda pela avenida sul ate a praca, arraste olha, P volta p/ 3a pessoa, G sai';
+  // objetivo atualiza a 3 Hz no updateFps (objetivoEl ainda nao existe no boot)
+}
+if (typeof ENTRADA_KURALIS !== 'undefined' &&
+    new URLSearchParams(location.search).get('entrada') === ENTRADA_KURALIS.nome)
+  entrarKuralisPrimeiraPessoa();
 // FPS real: frames contados numa janela móvel de ~333 ms (atualiza ~3 Hz).
 // Só números por frame; a string do HUD só é montada na atualização.
 function updateFps(now) {
@@ -1199,6 +1218,7 @@ function atualizarObjetivo() {
 function alternarAvatar() {
   const a = S.avatar;
   a.ativo = !a.ativo;
+  if (!a.ativo) S.primeiraPessoa = false;
   const b = document.getElementById('avatar');
   if (b) b.setAttribute('aria-pressed', a.ativo ? 'true' : 'false');
   document.body.classList.toggle('avatar-ativo', a.ativo);
@@ -3719,12 +3739,27 @@ function initGL(note) {
   function mvpRecorte(aspect) {
     const centro = S.recorte.centroLocal;
     const alvoY = alturaChaoLocalM(centro.x, centro.z, datumRecorteM) + 1.3;
-    const cam = posicaoCameraLocal(S.recorte, S.yaw, S.pitch, alvoY);
-    const piso = pisoCameraLocalRecorte(cam.pos[0], cam.pos[2]);
-    cam.pos[1] = S.recorte.t > 0.85
-      ? suavizarCamY(S.recorteCamY, cam.pos[1], piso, S.dtFrame)
-      : Math.max(cam.pos[1], piso);
-    S.recorteCamY = cam.pos[1];
+    let cam;
+    if (S.primeiraPessoa && S.avatar.ativo && S.avatar.modo === 'pe' &&
+        S.recorte.t > 0.85) {
+      // Olho a 1,7 m sobre o chao local, alvo = olho + forward do
+      // olhar (arrasto gira yaw/pitchOlho). Sem piso de orbita: quem
+      // colide e o centro (frente 5), o olho nao entra na parede.
+      const olhoY = alturaChaoLocalM(centro.x, centro.z, datumRecorteM) +
+        ENTRADA_KURALIS.olhoM;
+      const fwdOlho = olharPrimeiraPessoa(S.yaw, S.pitchOlho);
+      cam = { pos: [centro.x, olhoY, centro.z],
+        alvo: [centro.x + fwdOlho[0] * 10, olhoY + fwdOlho[1] * 10,
+          centro.z + fwdOlho[2] * 10] };
+      S.recorteCamY = olhoY;
+    } else {
+      cam = posicaoCameraLocal(S.recorte, S.yaw, S.pitch, alvoY);
+      const piso = pisoCameraLocalRecorte(cam.pos[0], cam.pos[2]);
+      cam.pos[1] = S.recorte.t > 0.85
+        ? suavizarCamY(S.recorteCamY, cam.pos[1], piso, S.dtFrame)
+        : Math.max(cam.pos[1], piso);
+      S.recorteCamY = cam.pos[1];
+    }
     let fwd = [cam.alvo[0] - cam.pos[0], cam.alvo[1] - cam.pos[1],
                cam.alvo[2] - cam.pos[2]];
     const fl = Math.hypot(...fwd) || 1; fwd = fwd.map(v => v / fl);
@@ -3734,7 +3769,7 @@ function initGL(note) {
                 right[2] * fwd[0] - right[0] * fwd[2],
                 right[0] * fwd[1] - right[1] * fwd[0]];
     const f = 1 / Math.tan(meiaFov(S.dist, aspect));
-    const near = clamp(S.recorte.distLocalM * 0.01, 0.08, 1.5), far = 3200;
+    const near = S.primeiraPessoa ? 0.08 : clamp(S.recorte.distLocalM * 0.01, 0.08, 1.5), far = 3200;
     const view = [
       right[0], up[0], -fwd[0], 0, right[1], up[1], -fwd[1], 0,
       right[2], up[2], -fwd[2], 0,
@@ -4844,7 +4879,7 @@ function initGL(note) {
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
       }
     }
-    if (S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
+    if (!S.primeiraPessoa && S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
       const local = mundoParaLocal(S.centerX, S.centerZ);
       const y = alturaChaoLocalM(local.x, local.z, datumRecorteM);
       gl.uniform4f(blobU.centroRaio, local.x, y, local.z, 0.55);
@@ -5037,7 +5072,7 @@ function initGL(note) {
       gl.drawElementsInstanced(gl.TRIANGLES, casaIdx.length,
         gl.UNSIGNED_SHORT, 0, n);
     }
-    if (S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
+    if (!S.primeiraPessoa && S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
       const local = mundoParaLocal(S.centerX, S.centerZ);
       const y = alturaChaoLocalM(local.x, local.z, datumRecorteM);
       gl.useProgram(depthAvatarProg);
@@ -5282,7 +5317,7 @@ function initGL(note) {
     desenharBlobsLocal(mvp, tinta, alfa); // Baixo: apos chao, antes casas/arvores
     desenharConteudoLocal(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo);
     desenharSubBosque(mvp, camPos, faixaLocal, alfa, gGrade, tinta, tempo); // C2-1
-    if (S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
+    if (!S.primeiraPessoa && S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
       const local = mundoParaLocal(S.centerX, S.centerZ);
       const y = alturaChaoLocalM(local.x, local.z, datumRecorteM);
       desenharAvatar(malhaPersonagem, mvp, [local.x, y, local.z],
@@ -5847,7 +5882,9 @@ function initGL(note) {
     const dYaw = -(e.clientX - S.lastX) * 0.005;
     const dPitch = (e.clientY - S.lastY) * 0.005;
     S.yaw += dYaw;
-    S.pitch = clampPitch(S.pitch + dPitch);
+    if (S.primeiraPessoa) // arrastar p/ cima levanta o olhar
+      S.pitchOlho = clamp(S.pitchOlho - dPitch, -0.65, 0.65);
+    else S.pitch = clampPitch(S.pitch + dPitch);
     // Velocidade do arrasto p/ inércia ao soltar (moveCamera decai):
     // média móvel sobre o dt real do evento, teto 2,5 rad/s — flick
     // gira um pouco e para, sem girar a ilha inteira nem oscilar.
@@ -5879,9 +5916,13 @@ function initGL(note) {
     // pitch que bate no clamp zera a velocidade dele, sem ficar empurrando.
     if (!S.dragging && S.pointers.size === 0 && (S.velYaw || S.velPitch)) {
       S.yaw += S.velYaw * dt;
-      const pNovo = clampPitch(S.pitch + S.velPitch * dt);
-      if (pNovo === PITCH_MIN || pNovo === PITCH_MAX) S.velPitch = 0;
-      S.pitch = pNovo;
+      if (S.primeiraPessoa) {
+        S.pitchOlho = clamp(S.pitchOlho - S.velPitch * dt, -0.65, 0.65);
+      } else {
+        const pNovo = clampPitch(S.pitch + S.velPitch * dt);
+        if (pNovo === PITCH_MIN || pNovo === PITCH_MAX) S.velPitch = 0;
+        S.pitch = pNovo;
+      }
       S.velYaw = decairVelocidade(S.velYaw, dt);
       S.velPitch = decairVelocidade(S.velPitch, dt);
     }
@@ -6723,6 +6764,15 @@ addEventListener('keydown', e => {
   else if (e.key === '0' && !e.repeat) irParaVista(7); // 0 = alias da vista geral (tecla 8)
   else if (e.key >= '1' && e.key <= '8' && !e.repeat) irParaVista(Number(e.key) - 1);
   else if (e.key.toLowerCase() === 'm' && !e.repeat) alternarSom();
+  else if (e.key.toLowerCase() === 'p' && !e.repeat) {
+    if (S.primeiraPessoa) { S.primeiraPessoa = false;
+      hudMsg.textContent = 'Terceira pessoa — P volta p/ primeira pessoa'; }
+    else if (S.avatar.ativo && S.avatar.modo === 'pe' &&
+        S.recorte && S.recorte.t > 0.85) { S.primeiraPessoa = true;
+      S.pitchOlho = ENTRADA_KURALIS.pitchOlho;
+      hudMsg.textContent = 'Primeira pessoa — arraste olha, WASD/joystick anda, P volta'; }
+    else entrarKuralisPrimeiraPessoa();
+  }
   else if (e.key.toLowerCase() === 'v' && !e.repeat &&
       typeof TalaroaMinimapa !== 'undefined') TalaroaMinimapa.alternar();
   else if (e.key === 'Escape' && typeof TalaroaMinimapa !== 'undefined' &&

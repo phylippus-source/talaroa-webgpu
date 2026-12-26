@@ -8,6 +8,18 @@
 // URL de comparacao print a print: ?foto=kuralis (qualidade livre).
 const FOTO_ALVO_KURALIS = { nome: 'kuralis', dist: 14, yaw: 0,
   pitch: 0.12, hora: 14, epoca: 1 };
+// Entrada em primeira pessoa (26/12/2026, prints do autor): nasce na
+// avenida sul (x=0, margem dos talhoes/canal) a 190 m da praca,
+// olho a 1,7 m, olhando p/ o norte (yaw 0 = -z, convencao da camera).
+// Caminho: avenida sul -> praca (0,0). URL ?entrada=kuralis ou tecla P.
+const ENTRADA_KURALIS = { nome: 'kuralis', x: 0, z: 190, olhoM: 1.7,
+  yaw: 0, pitchOlho: 0.02, hora: 14, epoca: 1, dist: 14 };
+// Forward do olhar 1a pessoa: yaw 0 = norte (-z), pitchOlho > 0 sobe.
+const olharPrimeiraPessoa = (yaw, pitchOlho) => {
+  const cp = Math.cos(pitchOlho || 0);
+  return [-Math.sin(yaw || 0) * cp, Math.sin(pitchOlho || 0),
+    -Math.cos(yaw || 0) * cp];
+};
 // 3 especies de barlavento por hash da instancia: 0 copa-guarda-sol
 // larga e achatada, 1 emergente alta e estreita, 2 palmeira de varzea
 // (tronco inclinado, copa alta amarelada). Mesma malha, zero tri extra.
