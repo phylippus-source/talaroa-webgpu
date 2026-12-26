@@ -371,6 +371,7 @@ function passoDirigivel(a, entrada, dt) {
   // horizontal era ignorado pousado e o dirigivel parecia grudado.
   const querVoar = entrada.subir > 0 || (mag > 0.35 && !(entrada.descer > 0));
   if (a.pousado && !querVoar) {
+    a.empuxoNorm = 0; a.virada = (a.virada || 0) * Math.exp(-3 * d);
     a.vx *= Math.exp(-3 * d); a.vz *= Math.exp(-3 * d);
     a.vAlt = 0; a.altM = AVATAR.altMinM; a.tempoVoo = 0;
     a.rolagem = (a.rolagem || 0) * Math.exp(-3 * d);
@@ -388,11 +389,14 @@ function passoDirigivel(a, entrada, dt) {
       while (erro < -Math.PI) erro += Math.PI * 2;
       const giroMax = AVATAR.giroRadS * (0.55 + 0.45 * fatorMassa) * d;
       a.rumo += clamp(erro, -giroMax, giroMax);
+      a.virada = clamp(erro / (Math.PI / 2), -1, 1); // p/ som: lado da curva
       alinhamento = Math.max(0, Math.cos(erro));
     }
     const hx = Math.sin(a.rumo), hz = Math.cos(a.rumo);
     const empuxo = AVATAR.empuxoKmS2 * fatorMassa * mag * alinhamento
       * (entrada.rapido ? 2.4 : 1);
+    a.empuxoNorm = clamp(empuxo / AVATAR.empuxoKmS2, 0, 2.4); // p/ som do motor
+    if (mag <= 0.01) a.virada = (a.virada || 0) * Math.exp(-2 * d);
     // Velocidade relativa ao vento, decomposta frente/lateral.
     const rvx = a.vx + AVATAR.ventoKmS, rvz = a.vz + AVATAR.ventoKmS;
     const vFrente = rvx * hx + rvz * hz;
@@ -1356,6 +1360,41 @@ function criarSomAdaptativo() {
   const mata = camada(1.8, 'highpass', 3200, 0.5);   // folhas e insetos da varzea
   const vila = camada(0.45, 'bandpass', 850, 0.9);   // murmurio proximo do recorte
   const flash = camada(2.4, 'bandpass', 700, 0.7);   // vento de velocidade
+  // Dirigivel (25/12/2026): motor = 2 osciladores desafinados em
+  // lowpass (ronco grave), helice = ruido em bandpass com tremolo de
+  // pas, vento de velocidade = ruido bandpass alto. Pan estereo segue
+  // a curva: virar muda lado e timbre. ~10 nos a mais, criados 1x.
+  const panDir = AC.createStereoPanner ? AC.createStereoPanner() : null;
+  const saidaDir = panDir || master;
+  if (panDir) panDir.connect(master);
+  const motorGain = AC.createGain(); motorGain.gain.value = 0;
+  const motorFilt = AC.createBiquadFilter();
+  motorFilt.type = 'lowpass'; motorFilt.frequency.value = 240; motorFilt.Q.value = 2.5;
+  motorFilt.connect(motorGain); motorGain.connect(saidaDir);
+  const motorOsc = [];
+  for (const [tipo, mult] of [['sawtooth', 1], ['square', 0.5], ['sawtooth', 2.01]]) {
+    const o = AC.createOscillator(); o.type = tipo; o.frequency.value = 52 * mult;
+    const g = AC.createGain(); g.gain.value = mult === 1 ? 0.55 : 0.3;
+    o.connect(g); g.connect(motorFilt); o.start();
+    motorOsc.push({ o, mult });
+  }
+  const camadaDir = (rate, tipo, freq, q) => {
+    const src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
+    src.playbackRate.value = rate;
+    const filt = AC.createBiquadFilter(); filt.type = tipo;
+    filt.frequency.value = freq; filt.Q.value = q;
+    const gain = AC.createGain(); gain.gain.value = 0;
+    src.connect(filt); filt.connect(gain); gain.connect(saidaDir); src.start();
+    return { src, filt, gain };
+  };
+  const helice = camadaDir(3.1, 'bandpass', 900, 1.1);
+  const ventoVel = camadaDir(1.6, 'bandpass', 1400, 0.5);
+  // Tremolo das pas: LFO na frequencia do bandpass da helice (o
+  // "tu-tu-tu" acelera com o motor no mix).
+  const pasLfo = AC.createOscillator(); pasLfo.frequency.value = 7;
+  const pasLfoGain = AC.createGain(); pasLfoGain.gain.value = 0;
+  pasLfo.connect(pasLfoGain); pasLfoGain.connect(helice.filt.frequency);
+  pasLfo.start();
   // LFOs de respiracao: profundidade acompanha o ganho da camada no mix
   // (senao camada zerada vazaria pelo LFO somado ao parametro).
   const lfo = (freq, destino) => {
@@ -1364,7 +1403,9 @@ function criarSomAdaptativo() {
     osc.connect(g); g.connect(destino.gain.gain); osc.start(); return g;
   };
   return { AC, master, mar, vento, mata, vila, flash,
-    marLfo: lfo(0.09, mar), mataLfo: lfo(0.13, mata) };
+    marLfo: lfo(0.09, mar), mataLfo: lfo(0.13, mata),
+    panDir, motorGain, motorFilt, motorOsc, helice, ventoVel,
+    pasLfo, pasLfoGain };
 }
 // Liga/desliga sincronizado: botao touch #som e tecla M chamam aqui; o
 // estado visivel (aria-pressed + icone) e o S.audioOn andam juntos.
@@ -1396,7 +1437,11 @@ function alternarSom() {
 // da camera, vila pelo t do recorte, Flash pela carga (e abaixa as
 // outras camadas). Ganhos somados ficam abaixo do compressor.
 function atualizarSomAdaptativo(now) {
-  if (!S.audioOn || !somCamadas || now - somUltimoUpdate < 250) return;
+  const pilotando = S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash;
+  // Pilotando o mix responde a 10 Hz (acelerar/curva audiveis na hora);
+  // ambiente segue 4 Hz. Mesmo custo de nos, so parametros.
+  if (!S.audioOn || !somCamadas ||
+      now - somUltimoUpdate < (pilotando ? 100 : 250)) return;
   somUltimoUpdate = now;
   const c = somCamadas, t = c.AC.currentTime, tc = 0.9;
   const a = S.ready ? sampleTMap(S.centerX, S.centerZ) : { alt: 0, moist: 0.5, river: 0 };
@@ -1421,6 +1466,34 @@ function atualizarSomAdaptativo(now) {
   c.vila.filt.frequency.setTargetAtTime(700 + 300 * rec, t, tc);
   c.flash.gain.gain.setTargetAtTime(0.22 * carga, t, 0.25);
   c.flash.filt.frequency.setTargetAtTime(650 + 1750 * carga, t, 0.25);
+  // --- Dirigivel: motor sobe com o empuxo comandado, helice com
+  // empuxo+velocidade, vento com a velocidade, pan/timbre com a curva.
+  const av = S.avatar, td = 0.14;
+  const empuxo = pilotando ? clamp(av.empuxoNorm || 0, 0, 2.4) : 0;
+  const vel = pilotando ? Math.hypot(av.vx, av.vz) : 0; // km/s do mapa
+  const velN = clamp(vel / 9, 0, 1.6);
+  const subida = pilotando ? clamp(Math.abs(av.vAlt || 0) / 55, 0, 1) : 0;
+  const marcha = pilotando ? (av.pousado ? 0.16 : 0.34) : 0; // marcha lenta
+  const giro = clamp(marcha + empuxo * 0.55 + subida * 0.25, 0, 1.9);
+  const freqMotor = 46 + giro * 58; // ~53 Hz pousado, ~156 Hz a toda
+  for (const m of c.motorOsc)
+    m.o.frequency.setTargetAtTime(freqMotor * m.mult, t, td);
+  c.motorFilt.frequency.setTargetAtTime(200 + giro * 520, t, td);
+  c.motorGain.gain.setTargetAtTime(pilotando ? 0.05 + giro * 0.085 : 0, t, td);
+  c.helice.gain.gain.setTargetAtTime(
+    pilotando ? 0.015 + giro * 0.05 + velN * 0.02 : 0, t, td);
+  c.helice.filt.frequency.setTargetAtTime(650 + giro * 950, t, td);
+  c.helice.src.playbackRate.setTargetAtTime(2.4 + giro * 1.6, t, td);
+  c.pasLfo.frequency.setTargetAtTime(5 + giro * 11, t, td);
+  c.pasLfoGain.gain.setTargetAtTime(pilotando ? 160 + giro * 320 : 0, t, td);
+  c.ventoVel.gain.gain.setTargetAtTime(0.16 * velN * velN, t, td);
+  c.ventoVel.filt.frequency.setTargetAtTime(900 + velN * 1600, t, td);
+  // Curva: pan pro lado de dentro + timbre abre/fecha (helice do lado
+  // de fora trabalha mais). Rolagem soma um empurrao menor.
+  const virada = pilotando ? clamp(av.virada || 0, -1, 1) : 0;
+  if (c.panDir) c.panDir.pan.setTargetAtTime(
+    clamp(virada * 0.55 - (av.rolagem || 0) * 0.5, -0.8, 0.8), t, td);
+  c.motorFilt.Q.setTargetAtTime(2.5 + Math.abs(virada) * 3.5, t, td);
 }
 // Aba oculta nao gasta bateria tocando: suspende e retoma se estava ligado.
 document.addEventListener('visibilitychange', () => {
