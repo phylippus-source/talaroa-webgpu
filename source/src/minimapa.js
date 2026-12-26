@@ -10,6 +10,14 @@
 // Tocar cidade no mapa grande vira destino (opts.aoEscolher; a bussola
 // do main aponta pra ela); tocar de novo limpa e volta o destino da
 // carga. Sem DOM no load: helpers puros testaveis em node.
+// Mapa LOCAL (26/12/2026, pedido do Phylippus): dentro do recorte 1:1
+// de Kuralis o minimapa vira planta da area carregada (3x3 celulas de
+// 512 m = 1.536 m ao redor da celula do jogador, streaming acompanha)
+// com praca/galpao/ruas/canais, posicao+seta e a leitura de ate onde
+// andar sem sair do 1:1 (cheio ate 10 km da praca, desfaz ate 34 km —
+// gate do world.js). No mapa grande, botao alterna local x ilha (a
+// ilha continua sendo onde toca cidade/destino); fora do recorte, so
+// ilha, comportamento aprovado intacto.
 const TalaroaMinimapa = (function () {
   // Extensao do mapa em km do mundo (quadrado, norte pra cima). Cobre
   // Vantapo (wz -436) a Mandlav (wz ~294) e Vespera (wx -304) a
@@ -86,7 +94,51 @@ const TalaroaMinimapa = (function () {
     return melhor;
   }
 
+  // --- Mapa local do recorte 1:1 (metros locais, origem = praca) ---
+  // Espelha RECORTE/RECORTE_GRADE/layoutAutoralRecorte do world.js:
+  // celula 512 m, 3x3 carregado, praca r=32 na origem, avenidas em
+  // cruz x=0/z=0, ruas de 64 em 64, canais nos talhoes fora da
+  // autoral (linhas x/z = 16 mod 32), galpao da fibra em (96,88).
+  const LOCAL = { celulaM: 512, raioCelulas: 1, pracaRaioM: 32,
+    galpao: { x: 96, z: 88 }, raioCheioM: 10000, raioZeroM: 34000 };
+  // Limite da area 1:1 carregada: 3x3 ao redor da celula do jogador.
+  // Ela ACOMPANHA o jogador (streaming): cruzar a borda troca a celula
+  // central, nao sai do 1:1 — quem limita o 1:1 e o gate radial.
+  function limiteLocal(celula, celulaM) {
+    const c = celulaM || LOCAL.celulaM;
+    const cx = celula ? celula.cx : 0, cz = celula ? celula.cz : 0;
+    const meio = c * (LOCAL.raioCelulas + 0.5); // 768 m
+    return { x0: cx * c - meio, z0: cz * c - meio,
+      x1: cx * c + meio, z1: cz * c + meio, ladoM: meio * 2 };
+  }
+  // Local (m) -> fracao [0,1] da vista (limite + margem p/ ver o fora).
+  function localParaFracao(x, z, limite, margemFracao) {
+    const m = (margemFracao == null ? 0.08 : margemFracao) * limite.ladoM;
+    const lado = limite.ladoM + 2 * m;
+    return { fx: (x - limite.x0 + m) / lado, fy: (z - limite.z0 + m) / lado };
+  }
+  // Metros ate a borda da area carregada (negativo = ja fora dela).
+  const distanciaBordaLocal = (x, z, limite) => Math.min(
+    x - limite.x0, limite.x1 - x, z - limite.z0, limite.z1 - z);
+  // Leitura "ate onde andar sem sair do 1:1": distancia a praca e
+  // quanto falta pro fim do 1:1 cheio (gate comeca a desfazer).
+  function leituraLocal(x, z, raioCheioM, raioZeroM) {
+    const distPracaM = Math.hypot(x, z);
+    const cheio = raioCheioM || LOCAL.raioCheioM;
+    const zero = raioZeroM || LOCAL.raioZeroM;
+    return { distPracaM, restaCheioM: cheio - distPracaM,
+      dentroCheio: distPracaM <= cheio, dentroRecorte: distPracaM < zero };
+  }
+  // Qual mapa desenhar: mini sempre local dentro do recorte; grande
+  // segue a escolha do botao (padrao local dentro, ilha fora).
+  function modoMapa(temLocal, ehGrande, modoEscolhido) {
+    if (!temLocal) return 'ilha';
+    if (!ehGrande) return 'local';
+    return modoEscolhido === 'ilha' ? 'ilha' : 'local';
+  }
+
   let o = null, base = null, mini = null, grande = null, fundo = null;
+  let botaoModo = null, dicaEl = null, modoGrande = 'ilha';
   let aberto = false, ultimo = 0, montado = false;
   const dedo = () => typeof matchMedia === 'function' &&
     !matchMedia('(pointer:fine)').matches; // celular: icone + tela cheia
@@ -152,14 +204,35 @@ const TalaroaMinimapa = (function () {
   const ROTULO = { Mandlav: [1, 0], Suralis: [-1, 1], Vantapo: [-1, 0],
     Vespera: [1, 0], Kuralis: [1, 1], Centralis: [1, 0] };
 
-  function desenhar(canvas, ehGrande) {
+  // Seta do jogador (rumo: 0 = norte, pi/2 = leste; norte = -z/-wz).
+  function desenharSeta(ctx, x, y, rumo, t, W) {
+    const ang = Math.atan2(-Math.cos(rumo), Math.sin(rumo));
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.moveTo(t, 0); ctx.lineTo(-t * 0.75, t * 0.55);
+    ctx.lineTo(-t * 0.4, 0); ctx.lineTo(-t * 0.75, -t * 0.55);
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.lineWidth = Math.max(1, W * 0.003);
+    ctx.strokeStyle = '#5a3d14'; ctx.stroke();
+    ctx.restore();
+  }
+  function rotulo(ctx, txt, x, y, W, grande, alinhamento) {
+    ctx.font = 'bold ' + (grande ? Math.max(12, W * 0.032)
+      : Math.max(8.5, W * 0.05)) + 'px Georgia,serif';
+    ctx.textAlign = alinhamento || 'left'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,16,24,.85)';
+    ctx.strokeText(txt, x, y);
+    ctx.fillStyle = '#f3e6c4'; ctx.fillText(txt, x, y);
+  }
+
+  function desenharIlha(canvas, ehGrande, est) {
     if (!base || !canvas.width) return;
     const ctx = canvas.getContext('2d');
     const W = canvas.width, u = W / (2 * EXT); // px por km
     const px = (wx, wz) => [(wx + EXT) * u, (wz + EXT) * u];
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(base, 0, 0, W, W);
-    const est = o.estado();
     const [jx, jy] = px(est.wx, est.wz);
     const destino = est.destino || null;
     if (destino) { // linha + km ate o destino (carga ou cidade tocada)
@@ -209,24 +282,163 @@ const TalaroaMinimapa = (function () {
         ctx.fillText(txt, tx, ty);
       }
     }
-    // Seta do jogador com direcao (rumo: atan2(dx,-dz), norte = -wz).
-    const ang = Math.atan2(-Math.cos(est.rumo), Math.sin(est.rumo));
-    const t = Math.max(6, W * (ehGrande ? 0.026 : 0.05));
-    ctx.save(); ctx.translate(jx, jy); ctx.rotate(ang);
-    ctx.beginPath();
-    ctx.moveTo(t, 0); ctx.lineTo(-t * 0.75, t * 0.55);
-    ctx.lineTo(-t * 0.4, 0); ctx.lineTo(-t * 0.75, -t * 0.55);
-    ctx.closePath();
-    ctx.fillStyle = '#ffffff'; ctx.fill();
-    ctx.lineWidth = Math.max(1, W * 0.003);
-    ctx.strokeStyle = '#5a3d14'; ctx.stroke();
-    ctx.restore();
+    desenharSeta(ctx, jx, jy, est.rumo,
+      Math.max(6, W * (ehGrande ? 0.026 : 0.05)), W);
     // Norte fixo.
     ctx.font = 'bold ' + Math.max(10, W * 0.04) + 'px Georgia,serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,16,24,.85)';
     ctx.strokeText('N', W / 2, W * 0.012);
     ctx.fillStyle = '#f3e6c4'; ctx.fillText('N', W / 2, W * 0.012);
+  }
+
+  // Planta local de Kuralis: limite 3x3 em destaque, fora esmaecido.
+  function desenharLocal(canvas, ehGrande, est) {
+    if (!canvas.width) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, loc = est.local;
+    const limite = limiteLocal(loc.celula, loc.celulaM);
+    const MARGEM = 0.08;
+    const px = (x, z) => { const f = localParaFracao(x, z, limite, MARGEM);
+      return [f.fx * W, f.fy * W]; };
+    const u = W / (limite.ladoM * (1 + 2 * MARGEM)); // px por metro
+    const rotulos = ehGrande || !dedo(); // icone 48px: so formas+seta
+    // Fora da area carregada: fundo escuro (nao e 1:1 detalhado aqui).
+    ctx.fillStyle = '#16241c'; ctx.fillRect(0, 0, W, W);
+    const [bx0, by0] = px(limite.x0, limite.z0);
+    const [bx1, by1] = px(limite.x1, limite.z1);
+    ctx.fillStyle = '#3d5c33'; // varzea dentro do 1:1 carregado
+    ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+    // Talhoes fora da autoral: xadrez de 64 m (mesma grade do chao).
+    ctx.save();
+    ctx.beginPath(); ctx.rect(bx0, by0, bx1 - bx0, by1 - by0); ctx.clip();
+    for (let gx = Math.floor(limite.x0 / 64); gx * 64 < limite.x1; gx++)
+      for (let gz = Math.floor(limite.z0 / 64); gz * 64 < limite.z1; gz++) {
+        if (Math.max(Math.abs(gx * 64 + 32), Math.abs(gz * 64 + 32)) < 192)
+          continue; // miolo autoral nao e talhao
+        if ((gx + gz) % 2) continue;
+        const [tx, ty] = px(gx * 64, gz * 64);
+        ctx.fillStyle = 'rgba(122,110,52,.35)';
+        ctx.fillRect(tx, ty, 64 * u, 64 * u);
+      }
+    // Canais dos talhoes (linhas 16 mod 32), so fora do miolo autoral:
+    // desenha cheio e o miolo e repintado por cima logo abaixo.
+    ctx.strokeStyle = 'rgba(64,170,190,.85)';
+    ctx.lineWidth = Math.max(1, 2.4 * u);
+    ctx.beginPath();
+    for (let v = Math.ceil((limite.x0 - 16) / 32) * 32 + 16; v < limite.x1; v += 32) {
+      const [lx] = px(v, 0); ctx.moveTo(lx, by0); ctx.lineTo(lx, by1);
+      const [, ly] = px(0, v); ctx.moveTo(bx0, ly); ctx.lineTo(bx1, ly);
+    }
+    ctx.stroke();
+    // Miolo autoral (celula 0,0): solo urbano + patios.
+    const [ax0, ay0] = px(-256, -256), [ax1, ay1] = px(256, 256);
+    ctx.fillStyle = '#4a6b3a'; ctx.fillRect(ax0, ay0, ax1 - ax0, ay1 - ay0);
+    ctx.fillStyle = 'rgba(148,128,97,.8)'; // patio SE + NW
+    let [qx, qy] = px(68, 68); ctx.fillRect(qx, qy, 96 * u, 96 * u);
+    [qx, qy] = px(-164, -132); ctx.fillRect(qx, qy, 96 * u, 80 * u);
+    ctx.fillStyle = 'rgba(52,96,44,.8)'; // pomar SW
+    [qx, qy] = px(-124, 68); ctx.fillRect(qx, qy, 56 * u, 56 * u);
+    // Ruas de 64 em 64 + avenidas em cruz na praca.
+    ctx.strokeStyle = 'rgba(196,178,140,.75)';
+    ctx.lineWidth = Math.max(1, 5 * u);
+    ctx.beginPath();
+    for (let v = Math.ceil(limite.x0 / 64) * 64; v < limite.x1; v += 64) {
+      const [lx] = px(v, 0); ctx.moveTo(lx, by0); ctx.lineTo(lx, by1);
+      const [, ly] = px(0, v); ctx.moveTo(bx0, ly); ctx.lineTo(bx1, ly);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = '#e3d3a8'; ctx.lineWidth = Math.max(1.5, 11 * u);
+    ctx.beginPath();
+    let [avx] = px(0, 0); ctx.moveTo(avx, by0); ctx.lineTo(avx, by1);
+    let [, avy] = px(0, 0); ctx.moveTo(bx0, avy); ctx.lineTo(bx1, avy);
+    ctx.stroke();
+    ctx.restore();
+    // Celulas de 512 m (grade do streaming) + autoral tracejada.
+    ctx.strokeStyle = 'rgba(243,230,196,.35)';
+    ctx.lineWidth = Math.max(1, W * 0.002);
+    ctx.beginPath();
+    for (let i = 1; i < 3; i++) {
+      const vx = bx0 + (bx1 - bx0) * i / 3, vy = by0 + (by1 - by0) * i / 3;
+      ctx.moveTo(vx, by0); ctx.lineTo(vx, by1);
+      ctx.moveTo(bx0, vy); ctx.lineTo(bx1, vy);
+    }
+    ctx.stroke();
+    ctx.setLineDash([W * 0.014, W * 0.01]);
+    ctx.strokeStyle = 'rgba(255,255,255,.8)';
+    ctx.strokeRect(ax0, ay0, ax1 - ax0, ay1 - ay0);
+    ctx.setLineDash([]);
+    // Praca (r=32) + galpao da fibra (26x13) + silos: referencias.
+    const [pcx, pcy] = px(0, 0);
+    ctx.beginPath(); ctx.arc(pcx, pcy, Math.max(3, LOCAL.pracaRaioM * u), 0, 7);
+    ctx.fillStyle = '#d9c9a3'; ctx.fill();
+    ctx.lineWidth = Math.max(1, W * 0.003); ctx.strokeStyle = '#5a3d14';
+    ctx.stroke();
+    const [ggx, ggy] = px(LOCAL.galpao.x, LOCAL.galpao.z);
+    ctx.fillStyle = '#b8b0a0';
+    ctx.fillRect(ggx - 13 * u, ggy - 6.5 * u, 26 * u, 13 * u);
+    ctx.strokeRect(ggx - 13 * u, ggy - 6.5 * u, 26 * u, 13 * u);
+    for (const [sx, sz] of [[146, 80], [146, 100], [146, 120]]) {
+      const [dx2, dy2] = px(sx, sz);
+      ctx.beginPath(); ctx.arc(dx2, dy2, Math.max(2, 5 * u), 0, 7);
+      ctx.fillStyle = '#cfd4d6'; ctx.fill(); ctx.stroke();
+    }
+    if (rotulos) {
+      rotulo(ctx, 'Praça', pcx + 36 * u, pcy - 10 * u, W, ehGrande);
+      rotulo(ctx, 'Galpão da fibra', ggx + 16 * u, ggy, W, ehGrande);
+      if (ehGrande) {
+        rotulo(ctx, 'avenida', avx + 9 * u, by0 + (by1 - by0) * 0.18, W, true);
+        const [cnx, cny] = px(limite.x0 + 16, limite.z1 - 90);
+        rotulo(ctx, 'canal', cnx + 6 * u, cny, W, true);
+        rotulo(ctx, 'célula autoral 512 m', ax0 + 6, ay1 - W * 0.02, W, true);
+      }
+    }
+    // LIMITE da area carregada: moldura grossa dourada + cantos.
+    ctx.strokeStyle = '#ffd27f';
+    ctx.lineWidth = Math.max(2, W * 0.008);
+    ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+    if (rotulos)
+      rotulo(ctx, 'limite do 1:1 carregado · 3×3 · 1.536 m',
+        W / 2, Math.max(W * 0.028, by0 - W * 0.022), W, ehGrande, 'center');
+    // Jogador: halo + seta com rumo.
+    const [jx, jy] = px(loc.x, loc.z);
+    ctx.beginPath();
+    ctx.arc(jx, jy, Math.max(5, W * (ehGrande ? 0.02 : 0.045)), 0, 7);
+    ctx.fillStyle = 'rgba(255,210,127,.35)'; ctx.fill();
+    desenharSeta(ctx, jx, jy, est.rumo,
+      Math.max(7, W * (ehGrande ? 0.028 : 0.075)), W);
+    // Norte fixo + escala 256 m (meia celula).
+    ctx.font = 'bold ' + Math.max(10, W * 0.04) + 'px Georgia,serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,16,24,.85)';
+    ctx.strokeText('N', W / 2, W * 0.012);
+    ctx.fillStyle = '#f3e6c4'; ctx.fillText('N', W / 2, W * 0.012);
+    if (rotulos) {
+      const esc = 256 * u, ex = W * 0.04, ey = W * 0.955;
+      ctx.strokeStyle = '#f3e6c4'; ctx.lineWidth = Math.max(2, W * 0.005);
+      ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex + esc, ey); ctx.stroke();
+      rotulo(ctx, '256 m', ex + esc / 2, ey - W * 0.028, W, ehGrande, 'center');
+      // Leitura: onde esta e ate onde o 1:1 aguenta.
+      const lei = leituraLocal(loc.x, loc.z, loc.raioCheioM, loc.raioZeroM);
+      const borda = Math.round(distanciaBordaLocal(loc.x, loc.z, limite));
+      const fmt = m => m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' km'
+        : Math.round(m) + ' m';
+      const linha1 = 'Kuralis 1:1 · praça a ' + fmt(lei.distPracaM) +
+        ' · borda carregada a ' + fmt(Math.max(0, borda));
+      const linha2 = lei.dentroCheio
+        ? '1:1 cheio por mais ' + fmt(lei.restaCheioM) + ' (até 10 km da praça)'
+        : 'saindo do 1:1: desfaz até 34 km da praça';
+      rotulo(ctx, linha1, W * 0.04, W * (ehGrande ? 0.045 : 0.07), W, ehGrande);
+      if (ehGrande) rotulo(ctx, linha2, W * 0.04, W * 0.085, W, true);
+    }
+  }
+
+  function desenhar(canvas, ehGrande) {
+    if (!canvas.width) return;
+    const est = o.estado();
+    if (modoMapa(!!est.local, ehGrande, modoGrande) === 'local')
+      desenharLocal(canvas, ehGrande, est);
+    else desenharIlha(canvas, ehGrande, est);
   }
 
   function dimensionar() {
@@ -258,12 +470,28 @@ const TalaroaMinimapa = (function () {
     }
   }
 
+  // Botao/dica do mapa grande acompanham o modo (local x ilha).
+  function atualizarModoUI() {
+    if (!botaoModo) return;
+    const temLocal = !!(o && o.estado().local);
+    botaoModo.style.display = temLocal ? 'block' : 'none';
+    botaoModo.textContent = modoGrande === 'local'
+      ? 'Ver ilha · destino' : 'Ver Kuralis 1:1';
+    if (dicaEl) dicaEl.textContent = temLocal && modoGrande === 'local'
+      ? 'Moldura dourada = área 1:1 carregada (3×3 · 1.536 m), ela acompanha você · 1:1 cheio até 10 km da praça'
+      : 'Toque numa cidade: vira destino e a bússola aponta · toque de novo limpa';
+  }
+
   function abrir(v) {
     if (!montado || aberto === v) return;
     aberto = v;
     fundo.style.display = v ? 'flex' : 'none';
     o.pausar(v && dedo()); // so no celular o mundo para
-    if (v) { dimensionar(); desenhar(grande, true); }
+    if (v) {
+      // Dentro do recorte abre na planta local; fora, na ilha.
+      modoGrande = o.estado().local ? 'local' : 'ilha';
+      atualizarModoUI(); dimensionar(); desenhar(grande, true);
+    }
   }
 
   function mount(opts) {
@@ -286,6 +514,11 @@ const TalaroaMinimapa = (function () {
       'border-radius:50%;border:2px solid var(--latao);background:var(--mar);' +
       'color:var(--latao);font:bold 26px Georgia,serif;cursor:pointer;' +
       'touch-action:none}' +
+      '#mapaModo{position:absolute;top:calc(14px + env(safe-area-inset-top));' +
+      'left:calc(14px + env(safe-area-inset-left));min-height:48px;' +
+      'padding:10px 16px;border-radius:24px;border:2px solid var(--latao);' +
+      'background:var(--mar);color:var(--latao);' +
+      'font:bold 15px Georgia,serif;cursor:pointer;touch-action:none}' +
       '#mapaDica{position:absolute;left:50%;transform:translateX(-50%);' +
       'bottom:calc(12px + env(safe-area-inset-bottom));color:var(--pergaminho);' +
       'font:13px Georgia,serif;text-align:center;pointer-events:none;' +
@@ -308,9 +541,13 @@ const TalaroaMinimapa = (function () {
     x.id = 'mapaX'; x.type = 'button'; x.textContent = '✕';
     x.setAttribute('aria-label', 'Fechar mapa');
     const dica = document.createElement('div');
-    dica.id = 'mapaDica';
+    dica.id = 'mapaDica'; dicaEl = dica;
     dica.textContent = 'Toque numa cidade: vira destino e a bússola aponta · toque de novo limpa';
-    fundo.append(grande, x, dica);
+    botaoModo = document.createElement('button');
+    botaoModo.id = 'mapaModo'; botaoModo.type = 'button';
+    botaoModo.style.display = 'none';
+    botaoModo.setAttribute('aria-label', 'Alternar mapa local de Kuralis e mapa da ilha');
+    fundo.append(grande, x, botaoModo, dica);
     document.body.append(mini, fundo);
     // Toque nao vaza pro jogo: handlers proprios com stopPropagation
     // nos dois canvas (pointerdown/up/move + wheel), toque = pointerup
@@ -335,6 +572,8 @@ const TalaroaMinimapa = (function () {
     };
     ligarToque(mini, () => abrir(true));
     ligarToque(grande, e => {
+      if (modoMapa(!!o.estado().local, true, modoGrande) === 'local')
+        return; // planta local nao escolhe cidade; ilha sim (botao)
       const r = grande.getBoundingClientRect();
       const fx = (e.clientX - r.left) / r.width;
       const fy = (e.clientY - r.top) / r.height;
@@ -352,6 +591,11 @@ const TalaroaMinimapa = (function () {
         if (ev === 'pointerdown' && e.target === fundo) abrir(false);
       }, { passive: false });
     x.addEventListener('click', e => { e.stopPropagation(); abrir(false); });
+    botaoModo.addEventListener('click', e => {
+      e.stopPropagation();
+      modoGrande = modoGrande === 'local' ? 'ilha' : 'local';
+      atualizarModoUI(); desenhar(grande, true);
+    });
     addEventListener('resize', () => { dimensionar(); desenhar(mini, false); });
     montado = true;
     dimensionar();
@@ -364,11 +608,13 @@ const TalaroaMinimapa = (function () {
     ultimo = typeof nowMs === 'number' ? nowMs : Date.now();
     dimensionar(); // HUD muda de altura com o objetivo; reposiciona
     desenhar(mini, false);
-    if (aberto) desenhar(grande, true);
+    if (aberto) { atualizarModoUI(); desenhar(grande, true); }
   }
 
   return { mount, tick, abrir, alternar: () => abrir(!aberto),
     fechar: () => abrir(false), estaAberto: () => aberto,
     _puro: { EXT, mundoParaFracao, fracaoParaMundo, cidadePerto,
-      sombraRelevo, corPixel, areaCruzada, posicaoMini } };
+      sombraRelevo, corPixel, areaCruzada, posicaoMini,
+      LOCAL, limiteLocal, localParaFracao, distanciaBordaLocal,
+      leituraLocal, modoMapa } };
 })();

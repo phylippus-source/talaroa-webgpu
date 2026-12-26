@@ -62,5 +62,39 @@ t('posicao: abaixo do HUD; cruzando botao, desvia p/ candidato livre', () => {
   assert.equal(pc.top, 178); assert(pc.bottom <= 1080);
 });
 
+t('local: limite 3x3 de 512 m ao redor da celula, acompanha o jogador', () => {
+  const lim = M.limiteLocal({ cx: 0, cz: 0 }, 512);
+  assert.equal(lim.ladoM, 1536);
+  assert.equal(lim.x0, -768); assert.equal(lim.x1, 768);
+  // Andou pra celula vizinha: a moldura anda junto (streaming).
+  const lim2 = M.limiteLocal({ cx: 1, cz: -1 }, 512);
+  assert.equal(lim2.x0, -256); assert.equal(lim2.z1, 256);
+  // Praca no centro da vista; jogador na borda da celula autoral dentro.
+  const praca = M.localParaFracao(0, 0, lim);
+  assert(Math.abs(praca.fx - 0.5) < 1e-9 && Math.abs(praca.fy - 0.5) < 1e-9);
+  const borda = M.localParaFracao(768, 0, lim);
+  assert(borda.fx > 0.9 && borda.fx < 1, 'borda visivel com margem');
+});
+
+t('local: distancia a borda carregada e leitura do gate 1:1', () => {
+  const lim = M.limiteLocal({ cx: 0, cz: 0 }, 512);
+  assert.equal(M.distanciaBordaLocal(0, 0, lim), 768);
+  assert.equal(M.distanciaBordaLocal(700, 0, lim), 68);
+  assert(M.distanciaBordaLocal(900, 0, lim) < 0, 'fora da area carregada');
+  const perto = M.leituraLocal(96, 88); // galpao da fibra
+  assert(perto.dentroCheio && perto.restaCheioM > 9800);
+  const longe = M.leituraLocal(12000, 0);
+  assert(!longe.dentroCheio && longe.dentroRecorte, 'desfazendo');
+  assert(!M.leituraLocal(40000, 0).dentroRecorte, 'fora do recorte');
+});
+
+t('local: modo do mapa — mini local no recorte, grande alterna, fora ilha', () => {
+  assert.equal(M.modoMapa(true, false, 'ilha'), 'local');
+  assert.equal(M.modoMapa(true, true, 'local'), 'local');
+  assert.equal(M.modoMapa(true, true, 'ilha'), 'ilha');
+  assert.equal(M.modoMapa(false, false, 'local'), 'ilha');
+  assert.equal(M.modoMapa(false, true, 'local'), 'ilha');
+});
+
 console.log(`\n${pass} testes de minimapa verdes, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

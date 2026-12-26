@@ -6607,14 +6607,31 @@ async function init() {
       { nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz },
       { nome: 'Centralis', wx: REF_SITES[2].wx, wz: REF_SITES[2].wz }],
     amostrar: sampleTMap, cor: corTerrenoBase,
-    estado: () => ({
-      wx: S.avatar.ativo ? S.avatar.wx : S.centerX,
-      wz: S.avatar.ativo ? S.avatar.wz : S.centerZ,
-      rumo: S.avatar.ativo ? S.avatar.rumo
-        : Math.atan2(-Math.sin(S.yaw), Math.cos(S.yaw)),
-      destino: S.mapaDestino ||
-        PORTOS[S.avatar.cargaKg > 0 ? S.avatar.destino : S.avatar.origem]
-    }),
+    estado: () => {
+      // A pe, quem anda e o centro (avatar.wx fica no pouso) e o rumo
+      // do corpo e peRumo (pi = norte) — converte p/ convencao do
+      // mapa (0 = norte, pi/2 = leste), igual ao rumo da camera.
+      const aPe = S.avatar.ativo && S.avatar.modo === 'pe';
+      const rec = S.recorte;
+      return {
+        wx: aPe ? S.centerX : S.avatar.ativo ? S.avatar.wx : S.centerX,
+        wz: aPe ? S.centerZ : S.avatar.ativo ? S.avatar.wz : S.centerZ,
+        rumo: aPe ? Math.PI - S.avatar.peRumo
+          : S.avatar.ativo ? Math.PI - S.avatar.rumo
+          : Math.atan2(-Math.sin(S.yaw), Math.cos(S.yaw)),
+        destino: S.mapaDestino ||
+          PORTOS[S.avatar.cargaKg > 0 ? S.avatar.destino : S.avatar.origem],
+        // Planta local so no recorte de verdade (t>0,5, mesmo limiar
+        // que devolve o avatar ao dirigivel): posicao em metros
+        // locais, celula central do 3x3 e gate radial do world.js.
+        local: rec && rec.t > 0.5 ? {
+          x: rec.centroLocal.x, z: rec.centroLocal.z,
+          celula: rec.celulaCentro, celulaM: RECORTE.celulaM,
+          raioCheioM: RECORTE.raioCheioKm * 1000,
+          raioZeroM: RECORTE.raioZeroKm * 1000
+        } : null
+      };
+    },
     aoEscolher: cidade => {
       S.mapaDestino = cidade
         ? { nome: cidade.nome, wx: cidade.wx, wz: cidade.wz, escolhido: true }
