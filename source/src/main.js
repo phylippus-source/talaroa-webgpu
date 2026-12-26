@@ -723,9 +723,9 @@ function tintaDia(hora, tom) {
     lacunaEixo: [solDir[0] / lacunaEixoLen, solDir[2] / lacunaEixoLen],
     lacunaProj: [solDir[0] / (Math.abs(solY) < 0.02 ? (solY < 0 ? -0.02 : 0.02) : solY),
                  solDir[2] / (Math.abs(solY) < 0.02 ? (solY < 0 ? -0.02 : 0.02) : solY)],
-    ambiente: mistura([1, 1, 1], [0.92, 0.70, 0.55], [0.16, 0.20, 0.30]),
-    horizonte: mistura(baseHorizonte, [0.98, 0.55, 0.34], [0.05, 0.08, 0.15]),
-    zenite: mistura(baseZenite, [0.30, 0.34, 0.62], [0.02, 0.035, 0.08]),
+    ambiente: mistura([1, 1, 1], [0.92, 0.70, 0.55], [0.07, 0.09, 0.16]), // noite funda: contraste p/ janela quente (26/12)
+    horizonte: mistura(baseHorizonte, [0.98, 0.55, 0.34], [0.025, 0.04, 0.08]),
+    zenite: mistura(baseZenite, [0.30, 0.34, 0.62], [0.008, 0.015, 0.04]),
     nevoaAlta: mistura([0.36, 0.60, 0.72], [0.55, 0.45, 0.62], [0.04, 0.065, 0.12]),
     ceuBaixo: mistura([0.45, 0.65, 0.82], [0.95, 0.55, 0.36], [0.05, 0.09, 0.16]),
     ceuAlto: mistura([0.08, 0.32, 0.74], [0.32, 0.36, 0.60], [0.02, 0.04, 0.09]),
@@ -3099,7 +3099,13 @@ function initGL(note) {
     col*=uAmbiente;
     float jan=vjanela.z*smoothstep(0.33,0.35,vjanela.x)*(1.0-smoothstep(0.43,0.45,vjanela.x))
       *smoothstep(0.795,0.815,vjanela.y)*(1.0-smoothstep(0.935,0.955,vjanela.y));
-    col=mix(col,vec3(1.0,0.72,0.38)*1.15,jan*uJanela*0.92); // janela acesa
+    // Halo quente: mascara larga e suave ao redor da janela, vaza p/
+    // parede/moldura e alimenta o bloom (Medio/Alto); no Baixo o halo
+    // desenhado segura a leitura sem pos. Cidade le a noite (26/12).
+    float halo=vjanela.z*smoothstep(0.24,0.36,vjanela.x)*(1.0-smoothstep(0.42,0.56,vjanela.x))
+      *smoothstep(0.70,0.82,vjanela.y)*(1.0-smoothstep(0.92,1.0,vjanela.y));
+    col+=vec3(1.0,0.58,0.24)*halo*uJanela*0.38;
+    col=mix(col,vec3(1.0,0.72,0.38)*1.9,jan*uJanela*0.95); // janela acesa emissiva
     col=mix(col,corHorizonte(0.2),fadeSimbolo(vpos)*0.88); // simbolo cede ao recorte
     col=nevoa(col,vpos);
     if(uGrade>0.5) col=grade(col);
@@ -3721,6 +3727,11 @@ function initGL(note) {
       float espumaL=smoothstep(0.66,0.92,0.5+0.5*o1)*(1.0-smoothstep(0.75,1.0,aguaLocal));
       col=mix(col,vec3(0.84,0.92,0.93)*uAmbiente,espumaL*0.32*aguaLocal*(1.0-mTanque));
     }
+    // Noite: pocilga de luz quente na rua/avenida e fio quente no
+    // canal/tanque (reflexo falso das janelas, sem FBO/luz nova).
+    float luzRua=max(rua,avenida)*uJanela;
+    col+=vec3(0.55,0.32,0.13)*luzRua*0.16*(0.6+0.4*dMicro);
+    col+=vec3(0.85,0.48,0.18)*aguaLocal*uJanela*0.20;
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
     float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.62;
