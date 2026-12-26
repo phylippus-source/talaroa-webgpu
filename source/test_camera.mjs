@@ -14,7 +14,7 @@ assert(ini > 0 && fim > ini && ini < main.indexOf('const QUAL'),
 const ctx = vm.createContext({});
 vm.runInContext(math + world + main.slice(ini, fim) +
   `;globalThis.__C = { DIST_MIN, DIST_MAX, PITCH_MIN, PITCH_MAX, clampDist,
-     clampPitch, margemPiso, pisoCamera, suavizarCamY, velocidadeCamera,
+     clampPitch, margemPiso, pisoCamera, pisoSegmentoCamera, suavizarCamY, velocidadeCamera,
      bloqueiaSubida, passosVarredura, TAN_70,
      pisoComBorda, distForaRetangulo, pisoCopaArvore,
      PINCA_MIN_PX, alvoPinca, decairVelocidade, yCentroDirigivel, diferencaAngular,
@@ -141,6 +141,17 @@ t('foco do dirigivel: alvo Y sobe com a altitude, transicao pelo caminho curto',
   assert(alto > baixo + 15, 'alvo nao acompanhou a subida: ' + baixo + ' -> ' + alto);
   assert(Math.abs(C.diferencaAngular(0.1, Math.PI * 2 - 0.1) - 0.2) < 1e-9);
   assert(Math.abs(C.diferencaAngular(-3, 3) - (Math.PI * 2 - 6)) < 1e-9);
+});
+
+t('segmento camera-alvo: morro no meio levanta a camera, plano nao mexe', () => {
+  for (let i = 0; i < C.tMapData.length; i += 4) C.tMapData[i] = 0;
+  assert(C.pisoSegmentoCamera(-42, 0, 0, 0, 2, 42) < 2, 'plano levantou');
+  // morro de 1000 m (12 Y) no meio do caminho
+  for (let z = 0; z < 512; z++) for (let x = 0; x < 512; x++)
+    C.tMapData[(z * 512 + x) * 4] = Math.abs(x - 245) < 3 ? 1000 : 0;
+  const piso = C.pisoSegmentoCamera(-42, 0, 0, 0, 2, 42);
+  assert(piso > 12, 'morro no meio nao levantou a camera: ' + piso);
+  assert(piso <= 2 + 42, 'teto alvoY+dist: ' + piso);
 });
 
 console.log(`\n${pass} testes de câmera verdes, ${fail} falhas`);

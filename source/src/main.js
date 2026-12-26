@@ -104,6 +104,21 @@ function pisoCamera(wx, wz, dist) {
     groundHeight(wx, wz), groundHeight(wx + r, wz), groundHeight(wx - r, wz),
     groundHeight(wx, wz + r), groundHeight(wx, wz - r)) + m;
 }
+// Piso do SEGMENTO camera->alvo (defeito dos prints 26/12): o piso no
+// ponto da camera nao impede um morro ENTRE camera e dirigivel de tapar
+// a vista. Amostra o relevo no caminho e devolve o Y minimo da camera
+// p/ a linha de visada passar por cima (margem metade da do piso).
+// Teto alvoY+dist: alem disso viraria vista de cima forcada.
+function pisoSegmentoCamera(cx, cz, tx, tz, alvoY, dist) {
+  const m = margemPiso(dist) * 0.5;
+  let piso = -Infinity;
+  for (let i = 1; i <= 8; i++) {
+    const t = i / 9;
+    const h = groundHeight(cx + (tx - cx) * t, cz + (tz - cz) * t) + m;
+    piso = Math.max(piso, (h - t * alvoY) / (1 - t));
+  }
+  return Math.min(piso, alvoY + clampDist(dist));
+}
 // Alvo = média do centro + 4 pontos de borda (mesmo raio do piso).
 // 4 cardinais, não 3: simetria sem viés de direção ao girar o yaw ou
 // andar na diagonal; custo é 1 amostra bilinear a mais por frame
@@ -5622,7 +5637,10 @@ function initGL(note) {
     const cam = [S.centerX + S.dist * cp * sy, alvoY + S.dist * sp, S.centerZ + S.dist * cp * cy];
     // Colisao com o terreno/agua: piso amostrado ao redor com margem
     // proporcional a distancia; sobe na hora, desce suavizado (sem tremer).
-    const piso = Math.max(pisoCamera(cam[0], cam[2], S.dist),
+    const pisoSeg = (S.avatar.ativo && S.avatar.modo === 'dirigivel' && !S.flash)
+      ? pisoSegmentoCamera(cam[0], cam[2], S.centerX, S.centerZ, alvoY, S.dist)
+      : -Infinity;
+    const piso = Math.max(pisoSeg, pisoCamera(cam[0], cam[2], S.dist),
       pisoCasas(cam[0], cam[2]) + margemPiso(S.dist),
       pisoArvores(cam[0], cam[2]) + margemPiso(S.dist),
       isFinite(S.pisoVarredura) ? S.pisoVarredura : -Infinity);
