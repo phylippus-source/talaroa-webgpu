@@ -13,10 +13,10 @@ const codigo = fs.readFileSync(path.join(__dirname, 'src/math.js'), 'utf8')
 const W = eval(codigo + `;({ noise2, fbm2, generateWorld, sampleTMap, groundHeight,
     cameraFloorY, ALT_TO_Y, CAM_MARGIN_Y, REF_SITES, misturaNeve, misturaRocha,
     corAltitude, ruidoAltitude, decliveAltitude, corTerrenoBase, mascaraFibra,
-    get tMapData() { return tMapData; } })`);
+    suavizarBilateral, get tMapData() { return tMapData; } })`);
 const { noise2, fbm2, generateWorld, sampleTMap, groundHeight, cameraFloorY,
   ALT_TO_Y, CAM_MARGIN_Y, REF_SITES, misturaNeve, misturaRocha, corAltitude,
-  ruidoAltitude, decliveAltitude, corTerrenoBase, mascaraFibra } = W;
+  ruidoAltitude, decliveAltitude, corTerrenoBase, mascaraFibra, suavizarBilateral } = W;
 
 let pass = 0, fail = 0;
 function test(name, fn) {
@@ -233,5 +233,22 @@ test('cor base determinística (global = patch) + máscara da fibra', () => {
   assert(mascaraFibra(400, 0.76, 260, 60) > 0.5, 'mascara da fibra fora da varzea');
 });
 
+test('D4-4 bilateral: pico preservado, rugosidade <600 m cai >=40%', () => {
+  const N = 64, m = new Float32Array(N * N);
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++)
+    m[z * N + x] = 300 + ((x + z) % 2 ? 30 : -30);
+  m[32 * N + 32] = 4700;
+  const rug = a => { let s = 0, n = 0;
+    for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) {
+      if (a[z * N + x] >= 600) continue;
+      s += Math.abs(a[z * N + x] - a[z * N + x - 1]); n++; }
+    return s / n; };
+  const antes = rug(m);
+  suavizarBilateral(m, N);
+  assert(m[32 * N + 32] >= 4650, `pico ${m[32 * N + 32]}`);
+  assert(rug(m) <= antes * 0.6, `rugosidade ${antes} -> ${rug(m)}`);
+});
+
 console.log(`\n${pass} verdes, ${fail} vermelhos (maxAlt mundo=${world.maxAlt.toFixed(0)})`);
 process.exit(fail > 0 ? 1 : 0);
+

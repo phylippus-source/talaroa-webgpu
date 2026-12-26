@@ -31,6 +31,36 @@ function bay(u, v, uc, vc, ru, rv, k) {
     return k * Math.exp(-(((u - uc) / ru) ** 2 + ((v - vc) / rv) ** 2));
 }
 
+// D4-4 (Claude): bilateral 3x3, 3 passes, so alt>0 — apaga o degrau de
+// 19 m do PNG 8 bits nas cotas baixas sem achatar serra/falesia/Kura:
+// peso espacial exp(-d2/2) x peso de altura exp(-dh2/(2*60^2)), mistura
+// w=1-smoothstep(600,1600,alt) (acima de 1600 m, intocado).
+function suavizarBilateral(altMap, TMAP) {
+    let src = altMap;
+    for (let pass = 0; pass < 3; pass++) {
+        const dst = new Float32Array(src);
+        for (let z = 1; z < TMAP - 1; z++) for (let x = 1; x < TMAP - 1; x++) {
+            const i = z * TMAP + x, a = src[i];
+            if (a <= 0) continue;
+            const w = 1 - smoothstep(600, 1600, a);
+            if (w <= 0) continue;
+            let soma = 0, pesos = 0;
+            for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+                const b = src[i + dz * TMAP + dx];
+                if (b <= 0) continue;
+                const dh = b - a;
+                const peso = Math.exp(-(dx * dx + dz * dz) / 2)
+                    * Math.exp(-(dh * dh) / (2 * 60 * 60));
+                soma += b * peso; pesos += peso;
+            }
+            if (pesos > 0) dst[i] = a + (soma / pesos - a) * w;
+        }
+        src = dst;
+    }
+    altMap.set(src);
+    return altMap;
+}
+
 function generateWorld(cfg = GEO) {
     const TMAP = 512;
     const WORLD_KM = 1000;
@@ -103,6 +133,10 @@ function generateWorld(cfg = GEO) {
             if (altMap[i] > 2000) altMap[i] = 2000 + (altMap[i] - 2000) * k;
         }
     }
+
+    // D4-4: so no caminho da imagem real — fallback procedural e seu
+    // hash 0x1b57ccde ficam intocados (test_world trava).
+    if (_hmImg) suavizarBilateral(altMap, TMAP);
 
     function altAt(wxk, wzk) {
         let ix = Math.floor((wxk / WORLD_KM + 0.5) * TMAP - 0.5);
