@@ -3904,14 +3904,29 @@ function initGL(note) {
     vec3 pv=pos+copa*rj*vec3(0.9,0.6,0.9);
     vec2 escArv=mix(vec2(1.0),
       vec2(0.8+0.45*fract(hash*5.7),0.85+0.35*fract(hash*9.1)),arv);
+    // Fatia Kuralis item 3: 3 especies de barlavento na mesma malha
+    // (espelho especieArvoreKuralis), zero tri extra — orcamento Baixo
+    // intacto. 0 guarda-sol larga/achatada, 1 emergente alta/estreita,
+    // 2 palmeira de varzea inclinada com copa alta.
+    float espV=fract(hash*13.17+0.11);
+    float esp0=arv*step(espV,0.4499);
+    float esp1=arv*step(0.45,espV)*step(espV,0.7499);
+    float esp2=arv*step(0.75,espV);
+    escArv*=vec2(1.0+0.30*esp0-0.22*esp1-0.30*esp2,
+                 1.0-0.18*esp0+0.38*esp1+0.22*esp2);
     vec3 q=vec3(pv.x*xz*escArv.x, pv.y*g*escArv.y, pv.z*xz*escArv.x)*inst2.x;
+    q.x+=esp2*g*inst2.x*smoothstep(0.0,3.8,pos.y)*1.1; // tronco inclinado
+    q.y+=esp2*copa*g*inst2.x*0.9; // copa da palmeira sobe
     if (tipo>-0.5 && tipo<0.5 && pos.y>2.0) // copa balanca nos alisios
       q.xz+=vec2(-0.7071,-0.7071)*sin(uTempo*0.9+hash*6.283)*0.07*(pos.y/7.0)*inst2.x;
     vec3 p=vec3(q.x*c+q.z*sn, q.y, -q.x*sn+q.z*c)+inst.xyz;
     vnor=vec3(nor.x*c+nor.z*sn, nor.y, -nor.x*sn+nor.z*c);
     vcol=col*inst2.z;
-    if (tipo>-0.5 && tipo<0.5 && pos.y>2.0) // copa varia por arvore
+    if (tipo>-0.5 && tipo<0.5 && pos.y>2.0) { // copa varia por arvore/especie
       vcol=mix(vcol, vcol*vec3(1.18,1.04,0.55), fract(hash*7.7)*0.7);
+      vcol=mix(vcol, vcol*vec3(0.72,1.02,0.62), esp1*0.55); // emergente fundo
+      vcol=mix(vcol, vcol*vec3(1.30,1.18,0.52), esp2*0.60); // palmeira clara
+    }
     vpos=p; vLocalY=q.y; vCopa=copa; vAlt=pos.y;
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
