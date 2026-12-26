@@ -248,6 +248,15 @@ const TalaroaMinimapa = (function () {
     ctx.putImageData(img, 0, 0);
   }
 
+  // Campo entravel de cada cidade (pedido 26/12/2026): gate radial
+  // do recorte 1:1 — cheio ate raioCheioKm, desfazendo ate
+  // raioZeroKm (RECORTE do world.js: 10/34 km). So Kuralis tem o
+  // recorte construido hoje; nas outras o campo e o reservado pela
+  // mesma regra (borda tracejada, sem fingir cidade pronta).
+  const campoEntravel = cidade => ({
+    cheioKm: (cidade.campo && cidade.campo.cheioKm) || 10,
+    zeroKm: (cidade.campo && cidade.campo.zeroKm) || 34,
+    construido: !!(cidade.campo && cidade.campo.construido) });
   // Rotulo de cada cidade: lado do texto p/ nao cobrir a vizinha.
   const ROTULO = { Mandlav: [1, 0], Suralis: [-1, 1], Vantapo: [-1, 0],
     Vespera: [1, 0], Kuralis: [1, 1], Centralis: [1, 0] };
@@ -281,6 +290,34 @@ const TalaroaMinimapa = (function () {
     const px = (wx, wz) => [(wx + EXT) * u, (wz + EXT) * u];
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(base, 0, 0, W, W);
+    // Campo entravel completo de cada cidade: anel externo tracejado
+    // = fim do gate (34 km), disco dourado = 1:1 cheio (10 km).
+    // Construido (Kuralis) borda cheia; reservado borda tracejada.
+    for (const c of o.cidades) {
+      const campo = campoEntravel(c);
+      const [cx, cy] = px(c.wx, c.wz);
+      ctx.beginPath(); ctx.arc(cx, cy, campo.zeroKm * u, 0, 7);
+      ctx.fillStyle = campo.construido
+        ? 'rgba(255,210,127,.14)' : 'rgba(255,255,255,.07)';
+      ctx.fill();
+      ctx.setLineDash([Math.max(3, W * 0.008), Math.max(2, W * 0.006)]);
+      ctx.strokeStyle = campo.construido
+        ? 'rgba(255,210,127,.85)' : 'rgba(243,230,196,.65)';
+      ctx.lineWidth = Math.max(1.2, W * 0.003);
+      ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(cx, cy, Math.max(2, campo.cheioKm * u), 0, 7);
+      ctx.fillStyle = campo.construido
+        ? 'rgba(255,210,127,.38)' : 'rgba(255,255,255,.16)';
+      ctx.fill();
+      if (!campo.construido)
+        ctx.setLineDash([Math.max(2, W * 0.005), Math.max(2, W * 0.005)]);
+      ctx.strokeStyle = campo.construido ? '#ffd27f' : 'rgba(243,230,196,.9)';
+      ctx.lineWidth = Math.max(1.5, W * 0.004);
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (ehGrande) // legenda do campo entravel, canto inferior direito
+      rotulo(ctx, 'campo entrável 1:1 · cheio 10 km · gate até 34 km',
+        W * 0.96, W * 0.955, W, true, 'right');
     const [jx, jy] = px(est.wx, est.wz);
     const destino = est.destino || null;
     if (destino) { // linha + km ate o destino (carga ou cidade tocada)
@@ -699,5 +736,5 @@ const TalaroaMinimapa = (function () {
     _puro: { EXT, mundoParaFracao, fracaoParaMundo, cidadePerto,
       sombraRelevo, corPixel, corAltitudeMapa, areaCruzada, posicaoMini,
       LOCAL, limiteLocal, localParaFracao, distanciaBordaLocal,
-      leituraLocal, modoMapa } };
+      leituraLocal, modoMapa, campoEntravel } };
 })();

@@ -103,5 +103,16 @@ t('local: modo do mapa — mini local no recorte, grande alterna, fora ilha', ()
   assert.equal(M.modoMapa(false, true, 'local'), 'ilha');
 });
 
+t('campo entravel: gate 10/34 km, construido so onde marcado', () => {
+  const k = M.campoEntravel({ nome: 'Kuralis',
+    campo: { cheioKm: 10, zeroKm: 34, construido: true } });
+  assert.equal(k.cheioKm, 10); assert.equal(k.zeroKm, 34);
+  assert.equal(k.construido, true);
+  const m = M.campoEntravel({ nome: 'Mandlav' });
+  assert.equal(m.cheioKm, 10); assert.equal(m.zeroKm, 34);
+  assert.equal(m.construido, false, 'reservado nao finge construido');
+});
+
 console.log(`\n${pass} testes de minimapa verdes, ${fail} falhas`);
 process.exit(fail ? 1 : 0);
+

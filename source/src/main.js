@@ -6683,9 +6683,16 @@ async function init() {
   // Minimapa: base 1 vez sobre o terreno ja gerado; cidades = portos-
   // porta + Kuralis (ancora do recorte) + Centralis (planalto).
   if (typeof TalaroaMinimapa !== 'undefined') TalaroaMinimapa.mount({
+    // Campo entravel: gate do RECORTE (10 km cheio, 34 km zero) em
+    // cada cidade; so Kuralis construido, demais reservado.
     cidades: [...PORTOS,
-      { nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz },
-      { nome: 'Centralis', wx: REF_SITES[2].wx, wz: REF_SITES[2].wz }],
+      { nome: 'Kuralis', wx: ANCORA_RECORTE.wx, wz: ANCORA_RECORTE.wz,
+        campo: { cheioKm: RECORTE.raioCheioKm, zeroKm: RECORTE.raioZeroKm,
+          construido: true } },
+      { nome: 'Centralis', wx: REF_SITES[2].wx, wz: REF_SITES[2].wz }]
+      .map(c => c.campo ? c : { ...c, campo: {
+        cheioKm: RECORTE.raioCheioKm, zeroKm: RECORTE.raioZeroKm,
+        construido: false } }),
     amostrar: sampleTMap, cor: corTerrenoBase,
     estado: () => {
       // A pe, quem anda e o centro (avatar.wx fica no pouso) e o rumo
