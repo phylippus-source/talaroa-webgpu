@@ -964,6 +964,7 @@ function updateFps(now) {
 
 function aplicarQualidade(nivel, origem) {
   S.qualidade = nivel; pintarBotoesQualidade();
+  if (typeof document !== 'undefined' && document.body) document.body.classList.toggle('q-baixo', nivel === 'baixo'); // D4-8 vinheta
   if (origem === 'manual') {
     salvarQualidade({ manual: nivel, tetoAuto: null, ts: 0 });
     // Geometria so muda no reload, mas a camera nao precisa voltar pra
@@ -6600,6 +6601,7 @@ if (qualEl) ['baixo','medio','alto'].forEach(nivel => {
   qualEl.appendChild(b);
 });
 pintarBotoesQualidade();
+document.body.classList.toggle('q-baixo', S.qualidade === 'baixo'); // D4-8 vinheta inicial
 // Clique devolve o foco pro jogo (blur): sem isso Espaco/Enter
 // seguintes re-disparavam o ultimo botao tocado em vez de jogar.
 const ligarBotao = (id, fn) => {

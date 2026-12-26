@@ -12,6 +12,12 @@
     :root { --mar:rgba(9,32,44,.82); --latao:#d9b36a; --latao2:#8a6a32; --pergaminho:#f3e6c4; }
     body { font-family:Georgia,'Times New Roman',serif; color:var(--pergaminho); -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; }
     #canvas { display:block; touch-action:none; width:100dvw; height:100dvh; }
+    /* D4-8: vinheta CSS so no Baixo (sem pos/shader no G52): escurece
+       as bordas e concentra o olho no centro, como o pos faz no PC. */
+    #vinheta { display:none; position:fixed; inset:0; z-index:5; pointer-events:none;
+      background:radial-gradient(ellipse at center, transparent 58%, rgba(4,10,16,.38) 100%); }
+    body.q-baixo #vinheta { display:block; }
+    body.sem-hud #vinheta { display:none; }
     .placa { background:var(--mar); border:1px solid var(--latao); box-shadow:0 0 0 3px var(--mar),0 0 0 4px var(--latao2),0 6px 18px rgba(0,0,0,.35); }
     #hud { pointer-events:none; box-sizing:border-box; position:absolute; top:calc(14px + env(safe-area-inset-top)); left:calc(14px + env(safe-area-inset-left)); max-width:min(360px,calc(100dvw - 236px)); padding:8px 12px; border-radius:10px; font-size:13px; line-height:1.4; }
     #hud b { display:block; font-size:17px; letter-spacing:3px; color:var(--latao); }
@@ -97,6 +103,7 @@
 </head>
 <body>
     <canvas id="canvas"></canvas>
+    <div id="vinheta" aria-hidden="true"></div>
     <div id="hud" class="placa"><b>TALAROA</b><span id="hudText"></span> <span id="fps">· — FPS</span><span id="qAviso" aria-live="polite"></span><span id="objetivo">◆ Carga do Estado em Mandlav</span>
         <div id="teclas">Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voar · <kbd>Q</kbd> sobe · <kbd>E</kbd> desce · <kbd>Shift</kbd> rápido · <kbd>F</kbd> Flash · <kbd>1</kbd>–<kbd>8</kbd> vistas · <kbd>0</kbd> geral · <kbd>T</kbd> construir · <kbd>,</kbd><kbd>.</kbd> época · <kbd>M</kbd> som · <kbd>N</kbd> dia/noite · <kbd>V</kbd> mapa · <kbd>G</kbd> avatar · <kbd>Enter</kbd> pegar/entregar · <kbd>H</kbd> ocultar</div></div>
     <div id="qualidade" class="placa" role="group" aria-label="Qualidade gráfica"></div>
