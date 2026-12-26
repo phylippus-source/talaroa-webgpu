@@ -3711,6 +3711,15 @@ function initGL(note) {
       if (tipo === 0) { // arvore de varzea: tronco + copa dupla achatada
         // Copa em 4 lobulos organicos em camadas (sem bipiramide lisa unica)
         prisma(0, 0, 0.34, 0.24, 0, 3.8, 6, MADEIRA_ESC, 0);
+        // T3 (D3 Claude): galhos do tronco pros lobulos da copa
+        // (copa nao flutua mais num poste). +18 tri/arvore.
+        for (const [bx, by, bz] of [[1.35,5.9,0.75],[-1.15,5.4,-0.65],
+            [0.15,6.7,-0.2]]) {
+          const A = [[0.16,3,0],[-0.08,3,0.14],[-0.08,3,-0.14]];
+          for (let k = 0; k < 3; k++) { const a = A[k], b = A[(k+1)%3];
+            face([b, a, [bx+a[0]*0.35, by, bz+a[2]*0.35],
+              [bx+b[0]*0.35, by, bz+b[2]*0.35]], MADEIRA_ESC, 0); }
+        }
         bipiramide(0, 5.1, 0, 2.75, 1.55, 2.6, 0, [0.15,0.29,0.14], 0);
         bipiramide(1.35, 6.2, 0.75, 1.85, 1.15, 1.75, Math.PI/5, [0.20,0.36,0.16], 0);
         bipiramide(-1.15, 5.7, -0.65, 1.75, 1.1, 1.65, Math.PI/3, [0.17,0.32,0.15], 0);
