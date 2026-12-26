@@ -1,0 +1,26 @@
+# Disparo manual. WebGL2 FORCADO (?webgl) em GPU por software: pega quebra,
+# nao prova FPS, beleza nem WebGPU. Falhou: para, sem retentativa.
+name: fotos-motor2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fotos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save playwright@1.63.0
+        working-directory: source
+      - run: npx playwright install --with-deps chromium
+        working-directory: source
+      - run: node source/fotos_motor2.mjs . fotos
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fotos-motor2
+          path: fotos
