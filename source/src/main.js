@@ -2227,7 +2227,7 @@ function initGL(note) {
     vec3 dir = vd / max(dist, 0.001);
     float dens = 0.00038 * mix(1.0, 0.35, smoothstep(0.0, 55.0, wpos.y));
     dens *= exp(-uCamPos.y * 0.0006);
-    dens *= 1.0 + uRecorte.y * 36.0; // veu do meio da troca: esconde a mudanca de escala
+    dens *= 1.0 + uRecorte.y * 14.0; // era 36: lavava a aproximacao (prints 26/12) // veu do meio da troca: esconde a mudanca de escala
     float f = 1.0 - exp(-dist * dens);
     f *= smoothstep(uNevoaFaixa.x, uNevoaFaixa.y, dist); // faixa = faixaNevoa(S.dist)
     f = min(f, 0.92);
@@ -3701,7 +3701,7 @@ function initGL(note) {
     }
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
-    float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.82;
+    float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.62;
     // N1 (D3 Claude): nevoa azulada por canal — longe azula antes de
     // fechar, silhueta separa do fundo em vez de virar cor de horizonte.
     vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.86));
@@ -3808,7 +3808,7 @@ function initGL(note) {
   vec4 saidaLocal(vec3 col, vec3 vpos){
     float distCam=length(vpos-uCamLocal);
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
-    float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.82;
+    float f=smoothstep(uNevoaLocal.x,uNevoaLocal.y,distCam)*0.62;
     // N1 (D3 Claude): nevoa azulada por canal — longe azula antes de
     // fechar, silhueta separa do fundo em vez de virar cor de horizonte.
     vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.86));
@@ -5213,9 +5213,9 @@ function initGL(note) {
     vec3 dir=vd/max(dist,0.001);
     // Espelho de nevoaFundoKuralis (kuralis.js): borda casa com o chao
     // local enevoado, longe fecha sem apagar a silhueta.
-    float f=0.35+0.37*(1.0-exp(-max(dist-600.0,0.0)/8000.0));
-    vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.72));
-    vec3 col=mix(vcol,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f3);
+    float f=0.18+0.37*(1.0-exp(-max(dist-600.0,0.0)/8000.0));
+    vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.55));
+    vec3 col=mix(vcol,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0))*vec3(0.52,0.70,0.74),f3);
     if(uGrade>0.5) col=grade(col);
     o=vec4(col,1.0);
   }`);
@@ -5236,7 +5236,7 @@ function initGL(note) {
       const alt = Math.max(sm.alt, 0) - datumRecorteM;
       const y = alt * exageroFundoKuralis(r) - (a === 0 ? 3 : 0);
       const c = corTerrenoBase(sm.alt, sm.moist, sm.river, w.wx, w.wz, sm.rota);
-      pos.push(x, y, z); col.push(c[0] * 0.85, c[1] * 0.85, c[2] * 0.85); // fundo 15% mais escuro que o ceu
+      const cf = corFundoKuralis(c); pos.push(x, y, z); col.push(cf[0], cf[1], cf[2]); // azul-verde escuro, nunca branco
       if (a > 0 && i < SEG) {
         const b0 = (a - 1) * (SEG + 1) + i, b1 = a * (SEG + 1) + i;
         idx.push(b0, b1, b0 + 1, b0 + 1, b1, b1 + 1);
@@ -5276,7 +5276,7 @@ function initGL(note) {
     // a nevoa fechava a 240 m com chao ate 780 m; agora abre 1,5x e
     // fecha no minimo a 420 m.
     const fbNevoa = faixaNevoaLocalM(S.recorte.distLocalM);
-    const faixaLocal = [fbNevoa[0] * 1.5, Math.max(fbNevoa[1], 420)];
+    const faixaLocal = [Math.max(fbNevoa[0] * 2.2, 70), Math.max(fbNevoa[1] * 1.6, 700)]; // prints 26/12: aproximacao lavada
     prepararSombraLocal(tinta, alvoFbo); // Medio/Alto; Baixo: forca=0
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D,

@@ -39,14 +39,20 @@ const paletaCasaKuralis = hash =>
 // a 20 km some sem ele); entra suave p/ nao levantar parede na emenda.
 const ANEIS_FUNDO_KURALIS = [550, 800, 1200, 1800, 2700, 4000, 6000,
   9000, 13500, 20000, 30000, 45000];
-const EXAGERO_FUNDO_KURALIS = 2.6;
+const EXAGERO_FUNDO_KURALIS = 1.35; // quase real no recorte; 12x so no mapa longe
 const exageroFundoKuralis = raioM => 1 + (EXAGERO_FUNDO_KURALIS - 1) *
   Math.min(1, Math.max(0, (raioM - 600) / 2400));
-// Nevoa do fundo por distancia: 0,35 na borda ate 0,72 longe.
-// Correcao 26/12: 0,78-0,93 pintava a serra da cor do ceu (invisivel
-// na foto alvo). Espelho no shader fundoProg (main.js).
-const nevoaFundoKuralis = distM => 0.35 + 0.37 *
+// Nevoa do fundo por distancia: 0,18 na borda ate 0,55 longe.
+// Correcoes 26/12: 0,78-0,93 apagava a serra; 0,35-0,72 + cor clara
+// do terreno deixava a serra BRANCA (prints do autor). Fundo agora
+// azul-verde escuro sob nevoa leve. Espelho no shader fundoProg.
+const nevoaFundoKuralis = distM => 0.18 + 0.37 *
   (1 - Math.exp(-Math.max(0, distM - 600) / 8000));
+// Cor do fundo: azul-verde enevoado, sempre mais escuro que o ceu.
+// Teto por canal mata o branco de neve/rocha clara do corTerrenoBase
+// em altitude (Kuralis e barlavento umido, nao tem neve).
+const corFundoKuralis = c => [Math.min(c[0], 0.55) * 0.48,
+  Math.min(c[1], 0.62) * 0.66, Math.min(c[2], 0.62) * 0.62];
 // Item 6 luz: calor do sol no barlavento umido (tom 0..1) — sol
 // dourado sem lavar o bioma seco. Espelho em GLSL_LUZ_LOCAL.
 const calorSolKuralis = tom => {

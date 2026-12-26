@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const src = fs.readFileSync(new URL('src/kuralis.js', import.meta.url), 'utf-8');
 const puro = src.slice(src.indexOf('KURALIS_PURO_INICIO'), src.indexOf('// KURALIS_PURO_FIM'));
 const C = vm.runInNewContext('//' + puro +
-  ';({ FOTO_ALVO_KURALIS, ENTRADA_KURALIS, olharPrimeiraPessoa, especieArvoreKuralis, paletaCasaKuralis, ANEIS_FUNDO_KURALIS, exageroFundoKuralis, nevoaFundoKuralis, calorSolKuralis })');
+  ';({ FOTO_ALVO_KURALIS, ENTRADA_KURALIS, olharPrimeiraPessoa, especieArvoreKuralis, paletaCasaKuralis, ANEIS_FUNDO_KURALIS, exageroFundoKuralis, nevoaFundoKuralis, corFundoKuralis, calorSolKuralis })');
 test('foto alvo fixa: praca, 14h, recorte pleno', () => {
   assert.equal(C.FOTO_ALVO_KURALIS.hora, 14);
   assert.equal(C.FOTO_ALVO_KURALIS.dist, 14);
@@ -25,10 +25,10 @@ test('fundo: aneis crescem, exagero e nevoa monotonos com teto', () => {
   for (let i = 1; i < C.ANEIS_FUNDO_KURALIS.length; i++)
     assert.ok(C.ANEIS_FUNDO_KURALIS[i] > C.ANEIS_FUNDO_KURALIS[i - 1]);
   assert.equal(C.exageroFundoKuralis(550), 1);
-  assert.ok(Math.abs(C.exageroFundoKuralis(30000) - 2.6) < 1e-9);
+  assert.ok(Math.abs(C.exageroFundoKuralis(30000) - 1.35) < 1e-9); // quase real
   assert.ok(C.nevoaFundoKuralis(600) < C.nevoaFundoKuralis(20000));
-  assert.ok(C.nevoaFundoKuralis(45000) <= 0.72);
-  assert.ok(C.nevoaFundoKuralis(600) <= 0.36); // serra legivel, nao cor do ceu
+  assert.ok(C.nevoaFundoKuralis(45000) <= 0.55);
+  assert.ok(C.nevoaFundoKuralis(600) <= 0.20); // serra legivel, nao cor do ceu
 });
 test('luz: sol esquenta com o tom sem estourar', () => {
   const seco = C.calorSolKuralis(0), umido = C.calorSolKuralis(1);
@@ -43,4 +43,10 @@ test('entrada 1a pessoa: avenida sul, olho 1,7 m, olhar p/ norte', () => {
   const f = C.olharPrimeiraPessoa(0, 0);
   assert.ok(Math.abs(f[0]) < 1e-9 && Math.abs(f[2] + 1) < 1e-9); // norte
   assert.ok(C.olharPrimeiraPessoa(0, 0.3)[1] > 0); // pitchOlho sobe
+});
+
+test('fundo nunca branco: azul-verde escuro mesmo com neve clara', () => {
+  const c = C.corFundoKuralis([0.95, 0.97, 1.0]);
+  assert.ok(c.every(v => v < 0.45));
+  assert.ok(c[1] > c[0] && c[2] > c[0]); // verde-azulado, nao cinza
 });
