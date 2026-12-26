@@ -2,6 +2,7 @@
 // Monta pagina de teste com source/ SEM o wrapper async (p/ enxergar S);
 // o index.html publicado so e checado por abrir sem erro.
 // Precisa do pacote playwright + Chrome/Chromium. FPS NAO e medido (GPU por software).
+// Caso desktop: 1920x1080 Alto travado (sem queda automatica) + painel Medio x Alto.
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
@@ -93,6 +94,101 @@ await caso('jogo', async () => {
   ok('recorte 1:1 abre', t > 0.85 && r.dp > 5, `t=${t.toFixed(2)} brilho=${r.m} desvio=${r.dp}`);
   ok('sem erro em jogo', !erros.length, erros[0]?.slice(0, 200) || '');
   await page.close();
+});
+// Desktop Alto (auditoria 26/12): sem travar a queda automatica, "Alto OK"
+// pode ter sido Medio. Trava qCooldownAte e exige qualidade no fim.
+async function abrirDesktop(q) {
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 },
+    deviceScaleFactor: 1, hasTouch: false });
+  const erros = [];
+  page.on('pageerror', e => erros.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') erros.push(m.text()); });
+  await page.goto(alvo + q, { timeout: 180000 });
+  await page.waitForFunction(() => typeof S !== 'undefined' && S.ready, null, { timeout: 180000 });
+  await page.evaluate(() => { S.qCooldownAte = Infinity; }); // trava queda automatica
+  await page.waitForTimeout(3000);
+  return { page, erros };
+}
+await caso('desktop alto', async () => {
+  const { page, erros } = await abrirDesktop('?qualidade=alto&hora=14');
+  const est = await page.evaluate(() => {
+    const gl = document.getElementById('canvas').getContext('webgl2');
+    return { q: S.qualidade, pos: QUAL[S.qualidade].pos,
+      sombra: QUAL[S.qualidade].sombraMapa, glErro: gl ? gl.getError() : -1 };
+  });
+  ok('desktop pos+sombra 2048+gl limpo', est.pos && est.sombra === 2048 && est.glErro === 0,
+    JSON.stringify(est));
+  const sobre = await page.evaluate(() => {
+    const ids = ['hud', 'joystick', 'up', 'down', 'avatar', 'qualidade'];
+    const rs = ids.map(id => [id, document.getElementById(id)?.getBoundingClientRect()])
+      .filter(([, r]) => r && r.width > 0);
+    const fora = rs.filter(([, r]) => r.left < -1 || r.top < -1 ||
+      r.right > innerWidth + 1 || r.bottom > innerHeight + 1).map(([id]) => id);
+    const cruzam = [];
+    for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
+      const a = rs[i][1], b = rs[j][1];
+      if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+        cruzam.push(rs[i][0] + 'x' + rs[j][0]);
+    }
+    return { fora, cruzam };
+  });
+  ok('desktop HUD sem sobreposicao', !sobre.fora.length && !sobre.cruzam.length,
+    JSON.stringify(sobre));
+  await luz(page, 'desktop_alto_14');
+  // embarca e voa: lateral (A/D e setas) nao pode fazer a camera seguir
+  await page.click('#avatar'); await page.waitForTimeout(4000);
+  await page.keyboard.down('w'); await page.waitForTimeout(3000); await page.keyboard.up('w');
+  for (const tecla of ['a', 'ArrowLeft']) {
+    const yaw0 = await page.evaluate(() => S.yaw);
+    await page.keyboard.down(tecla); await page.waitForTimeout(3000);
+    await page.keyboard.up(tecla);
+    const yaw1 = await page.evaluate(() => S.yaw);
+    ok('lateral ' + tecla + ' camera nao segue', Math.abs(yaw1 - yaw0) < 0.05,
+      `yaw ${yaw0.toFixed(2)}->${yaw1.toFixed(2)}`);
+  }
+  // mouse segurado parado 3 s: camera nao mexe (dedo parado nao trava)
+  const yaw0 = await page.evaluate(() => S.yaw);
+  await page.mouse.move(960, 540); await page.mouse.down();
+  await page.waitForTimeout(3000); await page.mouse.up();
+  const yaw1 = await page.evaluate(() => S.yaw);
+  ok('mouse parado 3s camera nao mexe', Math.abs(yaw1 - yaw0) < 0.05,
+    `yaw ${yaw0.toFixed(2)}->${yaw1.toFixed(2)}`);
+  // roda do mouse: zoom muda dist; descer em Kuralis abre recorte
+  const d0 = await page.evaluate(() => S.distTarget);
+  await page.mouse.wheel(0, -600); await page.waitForTimeout(1500);
+  const d1 = await page.evaluate(() => S.distTarget);
+  ok('roda do mouse zoom', Math.abs(d1 - d0) > 0.5, `dist ${d0.toFixed(0)}->${d1.toFixed(0)}`);
+  await page.evaluate(() => { S.avatar.ativo = false; S.centerX = ANCORA_RECORTE.wx;
+    S.centerZ = ANCORA_RECORTE.wz; S.distTarget = S.dist = 12; });
+  await page.waitForTimeout(8000);
+  const t = await page.evaluate(() => S.recorte.t);
+  ok('descer em Kuralis abre recorte', t > 0.85, `t=${t.toFixed(2)}`);
+  const fim = await page.evaluate(() => S.qualidade);
+  ok('desktop termina em alto', fim === 'alto', 'qualidade=' + fim);
+  ok('desktop sem erro', !erros.length, erros[0]?.slice(0, 200) || '');
+  await page.close();
+  // painel Medio x Alto, 14h e 23h (poucos tokens: 1 imagem)
+  const prints = [];
+  for (const [q, h] of [['medio', 14], ['alto', 14], ['medio', 23], ['alto', 23]]) {
+    const { page: pg } = await abrirDesktop(`?qualidade=${q}&hora=${h}`);
+    const png = await pg.screenshot({ timeout: 180000 });
+    prints.push(png.toString('base64'));
+    await pg.close();
+  }
+  const painel = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  const dataUrl = await painel.evaluate(async imgs => {
+    const c = document.createElement('canvas'); c.width = 960; c.height = 540;
+    const x = c.getContext('2d');
+    for (let i = 0; i < 4; i++) {
+      const im = new Image(); im.src = 'data:image/png;base64,' + imgs[i]; await im.decode();
+      x.drawImage(im, (i % 2) * 480, Math.floor(i / 2) * 270, 480, 270);
+    }
+    return c.toDataURL('image/png');
+  }, prints);
+  fs.writeFileSync(path.join(out, 'painel_medio_alto.png'),
+    Buffer.from(dataUrl.split(',')[1], 'base64'));
+  await painel.close();
+  ok('painel medio x alto gerado', true, 'painel_medio_alto.png');
 });
 await browser.close();
 console.log(falhas ? `${falhas} FALHA(S)` : 'TUDO OK');
