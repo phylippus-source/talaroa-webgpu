@@ -4274,7 +4274,7 @@ function initGL(note) {
   // chunks de slot (centro = celula do slot). planos=null desliga o
   // frustum (so fade radial); margem extra p/ blob (raio+deslocamento).
   const trechosReuso = [];
-  function trechosVisiveis(inst, planos, margem = 0) {
+  function trechosVisiveis(inst, planos, margem = 0, corteRadial = true) {
     trechosReuso.length = 0;
     if (!inst.trechos) { // cercas fundidas: 1 instancia, sem trecho
       trechosReuso.push([0, inst.n]);
@@ -4285,7 +4285,7 @@ function initGL(note) {
       if (!n) return;
       const r = raio + margem;
       // Alem do fade radial (alfa 0 a 780 m do centro): pixel nenhum.
-      if (Math.hypot(cx - cl.x, cz - cl.z) - r > 790) return;
+      if (corteRadial && Math.hypot(cx - cl.x, cz - cl.z) - r > 790) return;
       if (planos && !esferaVisivel(planos, cx, cy, cz, r)) return;
       trechosReuso.push([inicio, n]);
     };
@@ -4446,16 +4446,22 @@ function initGL(note) {
     gl.enableVertexAttribArray(3); gl.enableVertexAttribArray(4);
     gl.vertexAttribDivisor(3, 1); gl.vertexAttribDivisor(4, 1);
     gl.uniform4f(blobU.centroRaio, 0, 0, 0, 0);
+    const planosBlob = planosFrustum(mvp);
     for (const [inst, raio, alt] of [[casaLocalInst, 4.6, 5.0],
         [instArvore, 2.9, 7.7], [instAgro, 6.0, 9.0]]) {
       if (!inst.n) continue;
       gl.uniform1f(blobU.raioBase, raio);
       gl.uniform1f(blobU.altBase, alt);
-      gl.bindBuffer(gl.ARRAY_BUFFER, inst.i1);
-      gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, inst.i2);
-      gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 0, 0);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, inst.n);
+      // Margem 28 m: raio do blob x escala + deslocamento contra o
+      // sol; sem corte radial (blob nao tem fade no shader).
+      for (const [inicio, n] of
+          trechosVisiveis(inst, planosBlob, 28, false)) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, inst.i1);
+        gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, inicio * 16);
+        gl.bindBuffer(gl.ARRAY_BUFFER, inst.i2);
+        gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 0, inicio * 16);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+      }
     }
     if (S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
       const local = mundoParaLocal(S.centerX, S.centerZ);
@@ -4622,6 +4628,9 @@ function initGL(note) {
     gl.viewport(0, 0, tam, tam);
     gl.disable(gl.BLEND); gl.depthMask(true); gl.depthFunc(gl.LESS);
     gl.clear(gl.DEPTH_BUFFER_BIT);
+    // Culling por trecho no depth: frustum ortogonal da luz (+-raio);
+    // caster fora da caixa nao escreve no mapa de qualquer jeito.
+    const planosLuz = planosFrustum(luz);
     gl.useProgram(depthPropProg);
     gl.uniformMatrix4fv(depthPropU.mvp, false, luz);
     gl.uniform1f(depthPropU.epoca, S.epoca);
@@ -4629,17 +4638,24 @@ function initGL(note) {
         [malhaArvore, instArvore], [malhaAgro, instAgro],
         [malhaMobA, instMobA], [malhaMobB, instMobB]]) {
       if (!inst.n) continue;
-      ligarMalhaLocal(malha, inst);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, malha.verts, inst.n);
+      for (const [inicio, n] of trechosVisiveis(inst, planosLuz, 0, false)) {
+        ligarMalhaLocal(malha, inst, inicio);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, malha.verts, n);
+      }
     }
     gl.useProgram(depthCasaProg);
     gl.uniformMatrix4fv(depthCasaU.mvp, false, luz);
     gl.uniform1f(depthCasaU.epoca, S.epoca);
-    ligarMalhaLocal({ bufs: [casaVbo, casaUvbo, casaNbo, casaModbo],
-      comps: [3, 2, 3, 1], verts: casaPos.length / 3 }, casaLocalInst);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, casaIbo);
-    gl.drawElementsInstanced(gl.TRIANGLES, casaIdx.length,
-      gl.UNSIGNED_SHORT, 0, casaLocalInst.n);
+    for (const [inicio, n] of
+        trechosVisiveis(casaLocalInst, planosLuz, 0, false)) {
+      ligarMalhaLocal({ bufs: [casaVbo, casaUvbo, casaNbo, casaModbo],
+        comps: [3, 2, 3, 1], verts: casaPos.length / 3 }, casaLocalInst,
+        inicio);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, casaIbo);
+      gl.drawElementsInstanced(gl.TRIANGLES, casaIdx.length,
+        gl.UNSIGNED_SHORT, 0, n);
+    }
     if (S.avatar.ativo && S.avatar.modo === 'pe' && S.recorte.t > 0.85) {
       const local = mundoParaLocal(S.centerX, S.centerZ);
       const y = alturaChaoLocalM(local.x, local.z, datumRecorteM);
