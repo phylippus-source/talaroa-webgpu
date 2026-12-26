@@ -3657,10 +3657,19 @@ function initGL(note) {
       float fresW=0.04+0.96*fvW*fvW*fvW*fvW;
       vec3 reflexoCeu=mix(uCeuBaixo,uCeuAlto,0.35);
       col=mix(col,reflexoCeu*mix(0.35,1.0,uSolForca+uNoite*0.35),fresW*0.52*aguaLocal);
+      // Fatia Kuralis item 4: reflexo falso barato — faixas verticais
+      // escuras de mata/casa tremendo na correnteza + fio de corrente
+      // clara descendo o canal. Sem FBO, so seno e detailTex.
+      float faixaRefl=0.5+0.5*sin(p.x*2.6+sin(p.y*1.8+uTempo*0.7)*1.6);
+      col*=1.0-0.30*smoothstep(0.62,0.92,faixaRefl)*aguaLocal
+        *mix(0.35,1.0,uSolForca)*fadeOnda;
+      float corrente=0.5+0.5*sin((p.x+p.y)*3.4-uTempo*2.6+tMic.r*5.0);
+      col+=vec3(0.10,0.14,0.13)*smoothstep(0.78,0.97,corrente)
+        *aguaLocal*fadeOnda*uSolForca;
       vec3 Hw=Vw+uSolDir; Hw/=max(length(Hw),1e-4);
       float ndhW=max(dot(Nw,Hw),1e-4);
       float g2=ndhW*ndhW; float g4=g2*g2; float g16=g4*g4; g16=g16*g16;
-      col+=vec3(1.0,0.90,0.72)*uSolTinta*uSolForca*g16*g16*1.25*aguaLocal;
+      col+=vec3(1.0,0.90,0.72)*uSolTinta*uSolForca*g16*g16*1.65*aguaLocal;
       float espumaL=smoothstep(0.66,0.92,0.5+0.5*o1)*(1.0-smoothstep(0.75,1.0,aguaLocal));
       col=mix(col,vec3(0.84,0.92,0.93)*uAmbiente,espumaL*0.32*aguaLocal*(1.0-mTanque));
     }
