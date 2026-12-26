@@ -1,90 +1,74 @@
 # Dificuldades recorrentes — Talaroa-explorer
 
-Reescrito em 26/12/2026 (topo de referência `a399f20`). Primeiro o que vale
-hoje; o histórico vem no fim, marcado, sem apagar nada.
+Reescrito em 26/12/2026 (topo de referência `496adac`). Primeiro o que vale
+hoje; histórico no fim, marcado.
 
 ## Estado atual
 
-- Ilha temporária em forma de folha, 0,908 km², mar em volta, rio central,
-  só Kuralis em favo hexagonal, sem zepelim.
-- Motor novo em `motor2/`: three.js 0.188.0 `WebGPURenderer` com fallback
-  WebGL2, AgX, assets CC0 do Poly Haven carregados em runtime.
-- Alvo: PC com RTX 3060 Ti. Moto G52 fora. HUD e comandos antigos restaurados.
-- Atlas, cânone e país de 550.000 km² intactos (`?ilha=grande`).
+- Ilha temporária folha 0,908 km² (< Paquetá), mar cercando, rio central em
+  vasos, só Kuralis, quadras/ruas hexagonais em favo, sem grade, sem zepelim.
+- Motor novo padrão `motor2/`: three.js WebGPURenderer + fallback WebGL2,
+  AgX, sombras PCF, assets CC0 Poly Haven em runtime, alvo PC RTX 3060 Ti.
+  G52 esquecido como alvo por decisão do autor: gráficos não satisfaziam.
+- HUD/comandos do motor antigo restaurados sobre o motor novo.
+- Atlas/cânone/país 550.000 km² intactos; legado `?ilha=grande`/`?legado=1`.
+
+## Teste automático: resolvido em parte
+
+- Navegador embutido do Kura travou no motor2. Não usar.
+- Smoke headless funciona: `source/smoke_motor2.mjs`, Chromium próprio via
+  Playwright + SwiftShader, lane WebGL2 forçada (`?webgl`), vistas 1–8,
+  screenshot + estatística de imagem, sinal `window.__motor2`.
+- Prova: abre, HUD na tela, backend declarado, imagem não chapada, sem erro.
+- Não prova: FPS, beleza, WebGPU real, driver 3060 Ti. Print do autor decide.
+- Sem assets Poly Haven é fallback: chão marrom chapado, árvore esfera
+  facetada. Não julgar visual final pelo smoke offline.
+
+## Distância visual honesta — estamos muito longe
+
+Referências: ambientação/visual Far Cry 4 (só visual, nunca mecânica),
+estratégia visual StarKnightt/island, atmosfera Abyssal Garden.
+Autor, 26/12/2026: estamos muito longe disso. Não fingir proximidade.
+
+O que falta, em ordem de leitura da cena:
+1. **Camadas**: FC4/StarKnightt leem primeiro plano/meio/fundo contínuos.
+   Aqui fundo, névoa e silhueta ainda brigam; encosta pelada além do draw.
+2. **Vegetação**: camadas reais (chão, sub-bosque, copa média/alta, far
+   canopy shell) vs instâncias repetidas/esfera no fallback.
+3. **Chão/material**: splat macro+micro, umidade, margem molhada, detalhe
+   perto; aqui textura única/chapada em vários ângulos.
+4. **Luz/atmosfera**: névoa colorida pelo céu + height fog, AO/contato,
+   sombra suave, quente/frio, AgX sem estourar; parcial, sem coesão.
+5. **Água**: rio/mar com reflexo, margem, correnteza e leitura turquesa
+   sem virar tinta; ainda fita/plano em vários ângulos.
+6. **Casas/objetos**: Besiege legível com material e contato; risco maquete.
+7. **Céu/horizonte**: perspectiva aérea contínua; pêndulo névoa×silhueta
+   continua, agora em three.js.
+
+Estratégia StarKnightt que transfere: far canopy shell, céu com perspectiva
+aérea, AgX, AO/contato, splat, camadas vegetação, foto alvo determinística.
+Não transfere: escala 1,7×1,1 km dele, CDLOD/oceano FFT como escopo, alvo
+desktop sem cânone. Técnica sim, copiar projeto/engine de novo não.
 
 ## Dificuldades abertas
 
-1. **Navegador embutido do Kura (Muse) travou** carregando o `motor2` e foi
-   fechado pelo autor. Não usar para este motor. (relato)
-2. **Smoke antigo sem ambiente:** faltam playwright e Chrome no Kura em várias
-   entregas; `source/smoke_talaroa.mjs` não rodou lá. Ele é do motor antigo.
-3. **Headless via enxame** sem resultado após cerca de 14 minutos. (relato)
-4. **Verde não é visual.** `test_motor2.mjs` só procura texto no código. Print
-   do autor no PC é a aprovação. Quem cria não revisa; cada erro vira teste.
-5. **Assets em runtime:** o glTF do Poly Haven referencia texturas irmãs e
-   pode falhar remoto. Toda captura precisa listar requisições que falharam.
-6. **Palmeira CC0** não encontrada no Poly Haven nem no ambientCG. Megascans/Fab
-   ficam fora (licença em repositório público).
-7. **WebGPU varia** por aparelho e navegador; o fallback WebGL2 tem de ser
-   testado à parte.
-8. **Captura não é determinística:** só existe `?hora=`. Faltam `?vista=`,
-   `?webgl=1` e um sinal de "cena pronta". Exigem código: aguardam aprovação.
-9. **Tokens:** em 23/12 uma sessão gastou tudo depurando harness. Uma
-   tentativa, com tempo limite; falhou, reporta e para.
+- Assets CC0 runtime: glTF referencia texturas irmãs, pode falhar remoto;
+  palmeira CC0 não achada Poly Haven/ambientCG; Megascans/Fab fora por
+  licença em repo público. Hospedar conjunto ou `.glb` único pendente.
+- WebGPU irregular; fallback WebGL2 testado à parte, beleza só no PC.
+- HUD legado sobre motor novo: painel pode cobrir minimapa em 1280×720
+  (achado captura Claude, confirmar); área preta rua causa não verificada.
+- Favo hexagonal × colisão/posições/rio: sobreposição é defeito recorrente.
+- Ilha temporária × cânone: não apagar país/atlas, não canonizar folha.
+- Tokens auditor externo: harness infinito queimou janela em 23/12; smoke
+  pronto existe, proibido reinventar/depurar ambiente por horas.
+- Verde não é visual; quem cria não revisa; cada erro vira teste fixo.
 
-### Achados da captura de 26/12 (GPU simulada, WebGL2 forçado, sem Poly Haven)
+## Como usar
 
-- A rota funciona: primeira foto em cerca de 33 s, 1 a 2 FPS (não vale como FPS).
-- Em 1280x720 o painel do HUD cobre o topo do minimapa.
-- Área preta à direita na entrada: causa não verificada (assets ausentes).
-
-## Como testar
-
-| Opção | Gráfico | Custo | Preparo | Prova | Não prova |
-|---|---|---|---|---|---|
-| Print no PC do autor | GPU real; WebGPU se o navegador tiver | zero | nenhum | beleza, FPS | não é automático |
-| Script Playwright rodado pelo autor, janela visível | GPU real | zero | instalar Node e playwright no PC | fotos repetíveis, FPS | outros aparelhos; não testado |
-| GitHub Actions, runner padrão | WebGL2 por software | grátis em repo público | 1 workflow + 1 script | carga, erros, assets, HUD, geometria | beleza, FPS, WebGPU |
-| Playwright local (Kura ou Claude) | WebGL2 por software | zero | playwright + Chrome | idem; no Claude, sem assets | idem |
-| Google Colab com T4 | GPU de servidor | camada grátis; limites não verificados | notebook + driver/flags | render em GPU | a 3060 Ti |
-| GitHub runner com GPU T4 | GPU de servidor | US$ 0,052/min | exige plano Team/Enterprise | render em GPU | a 3060 Ti |
-| RunPod ou similar | GPU de servidor | por segundo; preço de pod pequeno não verificado | conta e crédito | render em GPU | a 3060 Ti |
-| Browserbase / Browserless | GPU não verificada (Browserless: só Enterprise ou licença própria) | camada grátis, depois pago | conta e chave | navegação remota | GPU real no plano barato |
-| Playwright MCP | o da máquina onde roda | zero | `npx @playwright/mcp@latest` | só controla o navegador | não traz GPU |
-
-Cuidados:
-
-- WebGPU headless no Linux pode renderizar e sair **preto** na captura
-  (documentado pela ferramenta agent-browser). Capturar em WebGL2 ou com janela.
-- WebGL2 forçado sem mexer no jogo: o script esconde `navigator.gpu` antes da
-  página carregar (verificado em 26/12). Com código: `forceWebGL: true`.
-- Chrome sem GPU: `--use-angle=swiftshader --enable-unsafe-swiftshader
-  --ignore-gpu-blocklist`.
-- Runner próprio no PC do autor ligado a repositório público é risco de
-  segurança; não recomendado.
-
-### Rota principal (Kura, Linux): GitHub Actions
-
-1. Criar workflow de disparo manual, `ubuntu-latest`, `timeout-minutes: 10`.
-2. `npm i playwright` e `npx playwright install --with-deps chromium`.
-3. Abrir o link publicado `?v=<commit>`, 1920x1080, WebGL2 forçado, `?hora=14`
-   e `?hora=22`; teclas `1` e `0` para as vistas; espera fixa.
-4. Salvar PNGs e um `log.txt` (erros, requisições falhas, se é WebGL2) como artefato.
-5. Kura dispara e baixa com `gh`; autor ou Claude revisa as fotos.
-6. Falhou: copiar o erro e parar. Sem segunda rodada sem aprovação.
-
-Não verificado: se o conector do Kura pode criar arquivo de workflow.
-
-### Rota reserva (Claude): captura local
-
-1. Clonar o branch; servir a pasta por HTTP local.
-2. `npm pack three@0.188.0` e entregar esses arquivos no lugar do CDN.
-3. Chrome sem GPU, WebGL2 forçado, limite de 200 s, uma tentativa.
-4. Fotos + log. O Poly Haven é bloqueado nesse ambiente: não prova assets.
-
-### Aprovação final
-
-Print do autor no PC. As duas rotas só pegam quebra.
+Antes de mexer névoa/escala/relevo/vegetação, reler pêndulo e dizer onde
+estamos. Frame herói primeiro: entrada Kuralis 14h, noite favo 22h, folha
+inteira. Faz agora / disfarça com arte / V2. Decisão final do autor.
 
 ---
 
@@ -243,3 +227,4 @@ Registrar aqui cada novo vai-e-vem com data e motivo.
   (`criarMalha`/`desenharMalha`), testes do dirigível trocados por
   teste do passo a pé. `?ilha=grande`, atlas e guardrails intactos.
   Visual aguarda o olho do autor — não declarado pronto.
+
