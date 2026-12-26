@@ -35,4 +35,10 @@ t('relevo altura real 1:1, sem exagero 12x', () => {
   assert(w.includes('const ALT_TO_Y = 0.001;'), 'ALT_TO_Y nao e 1:1');
   assert(!w.includes('ALT_TO_Y = 0.012'), 'exagero 12x voltou');
 });
+t('patch escreve x, y e z (z fora de comentario: sem linha z=0)', () => {
+  assert(/^\s*patchVerts\[n\] = wx; patchVerts\[n \+ 2\] = wz;/m.test(src),
+    'atribuicao do z do patch sumiu ou caiu em comentario');
+  assert(!/patchVerts\[n \+ 2\] = wz;.*patchVerts|anti z-fighting patchVerts/.test(src),
+    'z do patch dentro de comentario de novo');
+});
 console.log(pass + ' testes de escala ok');

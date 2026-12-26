@@ -2761,7 +2761,8 @@ function initGL(note) {
       // D4-1 (Claude): sem o seno +-18 m do patch — periodo 3,7 km em
       // celula de ate 3,8 km (Baixo, dist 110) = ~1 amostra/onda = dente.
       const alt = s2.alt;
-      patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.001 + 0.002 * borda; // 1-3 m reais anti z-fighting patchVerts[n + 2] = wz;
+      patchVerts[n] = wx; patchVerts[n + 2] = wz;
+      patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.001 + 0.002 * borda; // 1-3 m reais anti z-fighting
       // MESMA cor base do mesh global (s2.alt, sem micro-relevo): sem
       // shade assado, mas bioma/rio/agua/mata/talhao identicos.
       let c = corTerrenoBase(s2.alt, s2.moist, s2.river, wx, wz, s2.rota), altCor = null;
