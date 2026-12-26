@@ -2484,7 +2484,11 @@ function initGL(note) {
       // Glitter solar seguro p/ Adreno: contido no rio (evita estouro branco no bloom das 14h).
       vec3 Hs=V+uSolDir; Hs/=max(length(Hs),1e-4);
       float ndh=max(dot(N,Hs),1e-4);
-      float brilhoSol=pow(ndh,260.0)*mix(0.48,1.55,mar)+pow(ndh,34.0)*mix(0.05,0.16,mar);
+      // Vista geral: glitter pow260 em onda periodica vira grade de
+      // elipses (print Alto 26/12). Longe fica so o brilho largo.
+      float glitterFade=1.0-smoothstep(220.0,520.0,dCam);
+      float brilhoSol=pow(ndh,260.0)*mix(0.48,1.55,mar)*glitterFade
+        +pow(ndh,34.0)*mix(0.05,0.16,mar)*(0.35+0.65*glitterFade);
       col+=vec3(1.0,0.89,0.68)*uSolTinta*uSolForca*min(brilhoSol,mix(0.55,2.0,mar))*pesoAgua;
       // Caminho da lua (lua = -solDir): prateado, somado pos-ambiente em luar.
       if(uNoite>0.01){
@@ -2512,6 +2516,12 @@ function initGL(note) {
                     *smoothstep(0.38,0.72,renda)*mar*(1.0-smoothstep(120.0,520.0,dCam));
         col=mix(col,vec3(0.94,0.98,1.0),espuma*0.82);
       }
+    }
+    // Ilha lavada na vista geral (print Alto): contraste de terra
+    // antes da nevoa, sem mexer forca/cor alvo do pendulo.
+    if(vmat.y>0.0 && ehRio<0.5){
+      float lumT=dot(col,vec3(0.2126,0.7152,0.0722));
+      col=mix(vec3(lumT),col,1.16)*0.96;
     }
     col=col*uAmbiente+luar; // tinta global pos-material, pre-nevoa
     col=nevoa(col,vpos);
@@ -3559,6 +3569,10 @@ function initGL(note) {
     // Quarteirao: variacao estavel por bloco de 64 m + grao fino contido.
     vec2 bloco=floor((p+32.0)/64.0);
     vec3 col=vcol*(0.90+0.20*hashR(bloco));
+    // Print Alto 26/12: base turquesa de agua rasa lia como rio no
+    // chao inteiro da vila. Recorte e terra firme: agua so canal/
+    // tanque explicitos abaixo; base de bioma aquatico vira varzea.
+    col=mix(col,vec3(0.30,0.44,0.20)*(0.90+0.20*hashR(bloco)),agua*0.94);
     col*=0.94+0.12*dMacro; // quebra repeticao do quarteirao
     col*=1.0+((dMicro-0.5)*0.14+(dFino-0.5)*0.08)*detalhe;
     // Fatia Kuralis item 1: grama de varzea manchada em matiz — placa
@@ -3679,6 +3693,9 @@ function initGL(note) {
     col=mix(col,vec3(0.72,0.66,0.54),
       raioDiag*(1.0-smoothstep(28.0,32.0,rPraca))*0.5);
     col*=1.0-0.15*(1.0-smoothstep(0.3,0.9,abs(rPraca-18.0)));
+    // Canal da grade passa no eixo da avenida (x=0): sem limpar,
+    // fresnel da agua viva pintava a terra batida de turquesa.
+    aguaLocal*=(1.0-rua)*smoothstep(28.0,34.0,rPraca);
     float bordaTanque=smoothstep(5.0,5.5,rPraca)*(1.0-smoothstep(6.0,6.6,rPraca));
     col=mix(col,vec3(0.62,0.58,0.50),bordaTanque*0.92);
     float mTanque=(1.0-smoothstep(5.0,5.4,rPraca));
@@ -3758,7 +3775,16 @@ function initGL(note) {
     // Noite: pocilga de luz quente na rua/avenida e fio quente no
     // canal/tanque (reflexo falso das janelas, sem FBO/luz nova).
     float luzRua=max(rua,avenida)*uJanela;
-    col+=vec3(0.55,0.32,0.13)*luzRua*0.16*(0.6+0.4*dMicro);
+    col+=vec3(0.55,0.32,0.13)*luzRua*0.30*(0.6+0.4*dMicro);
+    // Pocas dos postes da avenida (grade 32 m, lados +-8 m): rua
+    // preta com poste apagado no print noite Alto 26/12.
+    float dzPoste=mod(p.y+16.0,32.0)-16.0;
+    float dxPoste=min(abs(p.x-8.0),abs(p.x+8.0));
+    float poca=exp(-(dxPoste*dxPoste+dzPoste*dzPoste)/60.0);
+    float dzPosteX=mod(p.x+16.0,32.0)-16.0;
+    float dxPosteX=min(abs(p.y-8.0),abs(p.y+8.0));
+    poca=max(poca,exp(-(dxPosteX*dxPosteX+dzPosteX*dzPosteX)/60.0));
+    col+=vec3(0.85,0.52,0.20)*poca*avenida*uJanela*0.42;
     col+=vec3(0.85,0.48,0.18)*aguaLocal*uJanela*0.20;
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
@@ -4008,7 +4034,7 @@ function initGL(note) {
   layout(location=3) in vec4 inst; layout(location=4) in vec4 inst2; layout(location=5) in float aTipo;
   uniform mat4 mvp; uniform float uEpoca; uniform float uTempo;
   out vec3 vcol; out vec3 vnor; out vec3 vpos; out float vLocalY;
-  out float vCopa; out float vAlt; // T2 (D3): folha/luz da copa
+  out float vCopa; out float vAlt; out float vTipo; // T2 (D3): folha/luz da copa
   void main(){
     float c=cos(inst.w), sn=sin(inst.w);
     float tipo=inst2.y, hash=inst2.w;
@@ -4028,7 +4054,7 @@ function initGL(note) {
     vec3 rj=fract(sin(vec3(dot(pos,vec3(12.9,78.2,37.7)),
       dot(pos,vec3(39.3,11.1,83.1)),dot(pos,vec3(73.1,52.2,9.4)))
       +hash*40.0)*43758.5)-0.5;
-    vec3 pv=pos+copa*rj*vec3(0.9,0.6,0.9);
+    vec3 pv=pos+copa*rj*vec3(1.35,0.85,1.35); // quebra losango (print Alto)
     vec2 escArv=mix(vec2(1.0),
       vec2(0.8+0.45*fract(hash*5.7),0.85+0.35*fract(hash*9.1)),arv);
     // Fatia Kuralis item 3: 3 especies de barlavento na mesma malha
@@ -4054,11 +4080,11 @@ function initGL(note) {
       vcol=mix(vcol, vcol*vec3(0.72,1.02,0.62), esp1*0.55); // emergente fundo
       vcol=mix(vcol, vcol*vec3(1.30,1.18,0.52), esp2*0.60); // palmeira clara
     }
-    vpos=p; vLocalY=q.y; vCopa=copa; vAlt=pos.y;
+    vpos=p; vLocalY=q.y; vCopa=copa; vAlt=pos.y; vTipo=tipo;
     gl_Position=mvp*vec4(p,1.0);
   }`, `#version 300 es
   precision highp float; in vec3 vcol; in vec3 vnor; in vec3 vpos; in float vLocalY;
-  in float vCopa; in float vAlt;
+  in float vCopa; in float vAlt; in float vTipo;
   uniform float uGrade; out vec4 o;
   ${GLSL_HORIZONTE}${GLSL_LUZ_LOCAL}${GLSL_SOMBRA_LOCAL}${GLSL_GRADE}${GLSL_SAIDA_LOCAL}
   void main(){
@@ -4074,6 +4100,11 @@ function initGL(note) {
     vec3 corProp=(iluminarHemisferio(alb,n)*contatoAO(vLocalY)
       +alb*vec3(1.1,1.2,0.4)*trs*0.8)
       *(1.0-0.45*sombraLocal(vpos,n)*uSolForca);
+    // Luminaria do poste (tipo 3, caixa clara no topo) acende a
+    // noite: emissivo quente p/ bloom, sem luz nova (print 26/12).
+    float luminaria=step(2.5,vTipo)*(1.0-step(3.5,vTipo))
+      *smoothstep(5.15,5.35,vAlt)*step(0.6,vcol.r);
+    corProp=mix(corProp,vec3(1.0,0.68,0.32)*1.6,luminaria*uJanela);
     o=saidaLocal(corProp,vpos);
     if(o.a<0.004) discard;
     if(uGrade>0.5) o.rgb=grade(o.rgb);
@@ -5017,7 +5048,7 @@ function initGL(note) {
     vec3 rj=fract(sin(vec3(dot(pos,vec3(12.9,78.2,37.7)),
       dot(pos,vec3(39.3,11.1,83.1)),dot(pos,vec3(73.1,52.2,9.4)))
       +hash*40.0)*43758.5)-0.5;
-    vec3 pv=pos+copa*rj*vec3(0.9,0.6,0.9);
+    vec3 pv=pos+copa*rj*vec3(1.35,0.85,1.35); // quebra losango (print Alto)
     vec2 escArv=mix(vec2(1.0),
       vec2(0.8+0.45*fract(hash*5.7),0.85+0.35*fract(hash*9.1)),arv);
     vec3 q = vec3(pv.x * xz * escArv.x, pv.y * g * escArv.y,
@@ -5194,7 +5225,7 @@ function initGL(note) {
       - box * 0.5 + centro;
     vec2 quad = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1))
       * 2.0 - 1.0;
-    float raio = mix(0.06, 0.14, seed.w);
+    float raio = mix(0.015, 0.035, seed.w); // polen, nao bolha de 28 cm (print Alto)
     vec3 pos = p + (uRight * quad.x + uUp * quad.y) * raio;
     vuv = quad * 0.5 + 0.5;
     vDist = length(p - uCamLocal);
@@ -5206,12 +5237,12 @@ function initGL(note) {
   uniform float uSolForca; uniform float uTom; uniform float uAlfaPart;
   out vec4 o;
   void main(){
-    float a = 0.35 * uAlfaPart * uSolForca * (0.25 + 0.75 * uTom)
-      * (0.85 + 0.90 * vAlinh * vAlinh)
+    float a = 0.14 * uAlfaPart * uSolForca * (0.25 + 0.75 * uTom)
+      * (0.55 + 0.45 * vAlinh * vAlinh)
       * (1.0 - smoothstep(0.0, 0.5, length(vuv - 0.5)))
-      * smoothstep(1.2, 4.0, vDist);
+      * smoothstep(1.2, 4.0, vDist) * (1.0 - smoothstep(13.0, 18.0, vDist));
     if (a < 0.004) discard;
-    vec3 cor = mix(vec3(0.85, 0.78, 0.62), vec3(1.05, 0.82, 0.42), max(uTom, vAlinh));
+    vec3 cor = mix(vec3(0.72, 0.66, 0.52), vec3(0.88, 0.70, 0.38), max(uTom, vAlinh));
     o = vec4(cor, a);
   }`);
   const particulasU = {
@@ -5292,7 +5323,7 @@ function initGL(note) {
     vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.92));
     // Altitude azula/clareia (perspectiva aerea vertical): topo da
     // serra aproxima do ceu em vez de faixa verde chapada.
-    vec3 base=mix(vcol,uNevoaAlta,smoothstep(150.0,1600.0,vpos.y)*0.45);
+    vec3 base=mix(vcol*uAmbiente,uNevoaAlta,0.20+0.25*smoothstep(150.0,1600.0,vpos.y)); // noite: base escurece junto (sem parede verde-oliva)
     float sd=max(dot(dir,uSolDir),0.0); float sol=sd*sd*sd; sol*=sol; vec3 col=mix(base,corHorizonte(sol),f3);
     if(uGrade>0.5) col=grade(col);
     // Depth remapeado p/ colado no far: o fundo desenha ANTES do chao
@@ -5863,6 +5894,11 @@ function initGL(note) {
     const faixa = (c, raio, largura, cor) => {
       for (let k = 0; k < SEG; k++) {
         if (!c.construido && k % 3 === 2) continue; // tracejado
+        // Anel nao boia no mar (print vista geral): segmento com
+        // centro submerso some; fronteira le na terra da cidade.
+        const am = (k + 0.5) / SEG * Math.PI * 2;
+        if (sampleTMap(c.wx + Math.cos(am) * raio,
+            c.wz + Math.sin(am) * raio).alt < 2) continue;
         face([ponto(c, raio - largura / 2, k),
               ponto(c, raio - largura / 2, k + 1),
               ponto(c, raio + largura / 2, k + 1),
@@ -5875,6 +5911,8 @@ function initGL(note) {
       faixa(c, RECORTE.raioCheioKm, 1.1, cor); // fronteira do 1:1 cheio
       for (let k = 0; k < 12; k++) { // marcos radiais de 30 em 30 graus
         const a = k / 12 * Math.PI * 2;
+        if (sampleTMap(c.wx + Math.cos(a) * RECORTE.raioZeroKm,
+            c.wz + Math.sin(a) * RECORTE.raioZeroKm).alt < 2) continue;
         const dir = [Math.cos(a), Math.sin(a)], perp = [-dir[1], dir[0]];
         const canto = (r, lado) => {
           const wx = c.wx + dir[0] * r + perp[0] * lado;
@@ -6584,7 +6622,12 @@ function initGL(note) {
     if (typeof TalaroaGameHUD !== 'undefined') TalaroaGameHUD.tick(S.centerX, S.centerZ, now);
     if (typeof TalaroaMinimapa !== 'undefined') TalaroaMinimapa.tick(now);
     const qual = QUAL[S.qualidade]; // 1 lookup/frame, nao ~20
-    const dpr = Math.min(devicePixelRatio || 1, qual.dpr);
+    // Teto de pixels: Alto dpr 2 num monitor 1080p renderizava 4K
+    // com MSAA HDR+bloom+75k arvores = 1 FPS no print do autor.
+    const dprTeto = Math.sqrt(3400000 /
+      Math.max(1, innerWidth * innerHeight));
+    const dpr = Math.min(devicePixelRatio || 1, qual.dpr,
+      Math.max(1, dprTeto));
     const cw = Math.floor(innerWidth * dpr), ch = Math.floor(innerHeight * dpr);
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     gl.viewport(0, 0, canvas.width, canvas.height);

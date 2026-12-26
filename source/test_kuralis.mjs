@@ -120,3 +120,16 @@ test('height fog no shader: fator da mistura final depende de vpos.y', () => {
   assert.ok(dependeAlt(args[2]),
     `fator de nevoa sem altitude: ${args[2].trim()}`);
 });
+
+test('prints Alto 26/12: chao nao e agua, fundo noite escurece, polen pequeno', () => {
+  const main = fs.readFileSync(new URL('src/main.js', import.meta.url), 'utf-8');
+  const limpa = main.indexOf('aguaLocal*=(1.0-rua)');
+  const tanque = main.indexOf('aguaLocal=max(aguaLocal,mTanque');
+  assert.ok(limpa >= 0 && tanque > limpa, 'aguaLocal limpo sob rua antes do tanque');
+  assert.ok(main.includes('vcol*uAmbiente'), 'fundo multiplica ambiente (noite)');
+  assert.ok(main.includes('mix(0.015, 0.035, seed.w)'), 'polen pequeno');
+  assert.ok(main.includes('glitterFade'), 'mar longe sem pontilhado');
+  assert.ok(main.includes('luminaria*uJanela'), 'poste acende a noite');
+  const c = C.corFundoKuralis([0.17, 0.47, 0.21]);
+  assert.ok(c[0] >= 0.14 && c[1] - c[0] <= 0.18, 'fundo dessaturado: ' + c);
+});

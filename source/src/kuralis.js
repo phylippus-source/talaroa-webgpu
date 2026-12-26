@@ -66,8 +66,8 @@ const nevoaFundoKuralis = (distM, altM) => {
 // Cor do fundo: azul-verde enevoado, sempre mais escuro que o ceu.
 // Teto por canal mata o branco de neve/rocha clara do corTerrenoBase
 // em altitude (Kuralis e barlavento umido, nao tem neve).
-const corFundoKuralis = c => [Math.min(c[0], 0.55) * 0.42,
-  Math.min(c[1], 0.62) * 0.62, Math.min(c[2], 0.62) * 0.46]; // verde > azul: sem turquesa saturado
+const corFundoKuralis = c => [0.10 + Math.min(c[0], 0.55) * 0.38,
+  0.08 + Math.min(c[1], 0.62) * 0.52, 0.10 + Math.min(c[2], 0.62) * 0.42]; // levantada/dessaturada: silhueta sem parede verde solida (print Alto)
 // Altitude do fundo sem compressao: relevo 1:1 em todo o mapa
 // (26/12/2026, exagero 12x desfeito pelo autor). Identidade de
 // proposito — quem suaviza e a media em cruz dos aneis no main.js.

@@ -422,7 +422,7 @@ const TalaroaMinimapa = (function () {
         const km = Math.round(Math.hypot(c.wx - est.wx, c.wz - est.wz));
         const txt = ehGrande ? c.nome + ' · ' + km + ' km' : c.nome;
         ctx.font = 'bold ' + (ehGrande ? Math.max(12, W * 0.034)
-          : Math.max(8.5, W * 0.052)) + 'px Georgia,serif';
+          : Math.max(7.5, W * 0.042)) + 'px Georgia,serif';
         ctx.textAlign = lado > 0 ? 'left' : 'right';
         ctx.textBaseline = 'middle';
         ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,16,24,.85)';
@@ -445,7 +445,7 @@ const TalaroaMinimapa = (function () {
       const [, gy2] = px(0, km); ctx.moveTo(0, gy2); ctx.lineTo(W, gy2);
     }
     ctx.stroke();
-    if (ehGrande || !dedo()) {
+    if (ehGrande) { // minimapa 180px: marcos encavalavam (print Alto)
       const marco = (txt, wx, wz, cor) => {
         const [mx, my] = px(wx, wz);
         ctx.font = 'italic bold ' + (ehGrande ? Math.max(11, W * 0.028)
@@ -459,6 +459,8 @@ const TalaroaMinimapa = (function () {
       marco('Rio Talavai', 60, -95, '#bfe3ff');
       marco('OCEANO', -430, -430, 'rgba(210,235,255,.9)');
       marco('OCEANO', 430, 430, 'rgba(210,235,255,.9)');
+    }
+    if (ehGrande || !dedo()) {
       // Escala 100 km, canto inferior esquerdo.
       const escKm = [100, 50, 20, 10].find(k => k * u < W * 0.38) || 10;
       const esc = escKm * u, ex = W * 0.04, ey = W * 0.955;
@@ -578,9 +580,11 @@ const TalaroaMinimapa = (function () {
       ctx.fillStyle = '#cfd4d6'; ctx.fill(); ctx.stroke();
     }
     if (rotulos) {
-      rotulo(ctx, '★ Praça central', pcx + 36 * u, pcy - 10 * u, W, ehGrande);
-      rotulo(ctx, '◎ tanque', pcx + 36 * u, pcy + 14 * u, W, ehGrande);
-      rotulo(ctx, '▦ Armazém · galpão da fibra', ggx + 16 * u, ggy, W, ehGrande);
+      rotulo(ctx, '★ Praça', pcx + 36 * u, pcy - 10 * u, W, ehGrande);
+      if (ehGrande) {
+        rotulo(ctx, '◎ tanque', pcx + 36 * u, pcy + 14 * u, W, ehGrande);
+        rotulo(ctx, '▦ Armazém · galpão da fibra', ggx + 16 * u, ggy, W, ehGrande);
+      }
       if (ehGrande) {
         const [pomx, pomy] = px(-96, 96);
         rotulo(ctx, '♣ pomar', pomx, pomy, W, true, 'center');
@@ -637,7 +641,7 @@ const TalaroaMinimapa = (function () {
       ctx.moveTo(bx1 - t, my); ctx.lineTo(bx1 + t, my);
     }
     ctx.stroke();
-    if (rotulos)
+    if (rotulos && ehGrande) // pequena: moldura dourada ja diz
       rotulo(ctx, 'FRONTEIRA do 1:1 carregado · 3×3 · 1.536 m',
         W / 2, Math.max(W * 0.028, by0 - W * 0.022), W, ehGrande, 'center');
     // Jogador: halo + seta com rumo.
@@ -664,12 +668,14 @@ const TalaroaMinimapa = (function () {
       const borda = Math.round(distanciaBordaLocal(loc.x, loc.z, limite));
       const fmt = m => m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' km'
         : Math.round(m) + ' m';
-      const linha1 = 'Kuralis 1:1 · praça a ' + fmt(lei.distPracaM) +
-        ' · borda carregada a ' + fmt(Math.max(0, borda));
+      const linha1 = ehGrande
+        ? 'Kuralis 1:1 · praça a ' + fmt(lei.distPracaM) +
+          ' · borda carregada a ' + fmt(Math.max(0, borda))
+        : 'praça a ' + fmt(lei.distPracaM);
       const linha2 = lei.dentroCheio
         ? '1:1 cheio por mais ' + fmt(lei.restaCheioM) + ' (até 10 km da praça)'
         : 'saindo do 1:1: desfaz até 34 km da praça';
-      rotulo(ctx, linha1, W * 0.04, W * (ehGrande ? 0.045 : 0.07), W, ehGrande);
+      rotulo(ctx, linha1, W * 0.04, W * (ehGrande ? 0.045 : 0.055), W, ehGrande);
       if (ehGrande) rotulo(ctx, linha2, W * 0.04, W * 0.085, W, true);
     }
   }
