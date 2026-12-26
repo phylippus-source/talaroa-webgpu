@@ -757,10 +757,11 @@ const REF_SITES = [
 ];
 
 // --- Altura do chão (fonte única) ---
-// ALT_TO_Y: metros de altitude -> Y do render. Todo o main.js usa esta
-// constante; não voltar a espalhar o literal 0.012.
-const ALT_TO_Y = 0.012;
-const CAM_MARGIN_Y = 6; // ~500 m de folga sobre o relevo/água, na escala do render
+// ALT_TO_Y: metros de altitude -> Y do render (km). 0.001 = altura
+// REAL 1:1 (26/12/2026: Phylippus desfez o exagero 12x do D4 dele;
+// era 0.012). Todo o main.js usa esta constante.
+const ALT_TO_Y = 0.001;
+const CAM_MARGIN_Y = 0.5; // 500 m reais de folga sobre relevo/água
 
 // Altura da superfície em (wx, wz) km, no Y do render: o terreno, ou o nível
 // do mar onde alt < 0 (sobre água o chão é a superfície, não o fundo).
@@ -779,7 +780,7 @@ function cameraFloorY(wx, wz, margin = CAM_MARGIN_Y) {
 
 // --- Recorte 1:1: matemática de coordenadas/transição (frente 1, 23/12/2026) ---
 // Dois regimes, um ponto de verdade: o mapa-mundo (wx/wz em km, Y do render
-// = alt(m)*ALT_TO_Y, casa-símbolo ~6,6 km) e o recorte 1:1 (x/z em METROS
+// = alt(m)*ALT_TO_Y (1:1), casa real 7-9 m) e o recorte 1:1 (x/z em METROS
 // locais, casa ~8 m, rua e lote). A âncora é o centro da vila de Kuralis
 // (REF_SITES[4] + (10,14) km — o mesmo centro das casas/vistas/máscara da
 // fibra; REF_SITES[4] cru é o ponto da várzea, não o centro da vila).

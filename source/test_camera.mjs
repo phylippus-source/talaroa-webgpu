@@ -49,13 +49,13 @@ t('piso do terreno e suavização: sobe na hora, desce sem tremer, nunca sob o p
   // tMap zerado = mar: piso é só a margem
   assert.equal(C.groundHeight(0, 0), 0);
   assert(Math.abs(C.pisoCamera(0, 0, C.DIST_MIN) - C.margemPiso(C.DIST_MIN)) < 1e-9);
-  assert(C.margemPiso(C.DIST_MIN) > 0.28 && C.margemPiso(C.DIST_MIN) < 6,
+  assert(C.margemPiso(C.DIST_MIN) > 0.08 && C.margemPiso(C.DIST_MIN) <= 0.5,
     'margem perto cobre micro-relevo sem flutuar: ' + C.margemPiso(C.DIST_MIN));
-  assert.equal(C.margemPiso(1400), 6); // longe, margem de sempre
+  assert.equal(C.margemPiso(1400), 0.5); // longe, 500 m reais (relevo 1:1)
   // planalto sintético de 1000 m: piso acompanha o relevo em qualquer dist
   for (let i = 0; i < C.tMapData.length; i += 4) C.tMapData[i] = 1000;
   for (const d of [C.DIST_MIN, 56, 170, 950, 1400])
-    assert(Math.abs(C.pisoCamera(10, -20, d) - (12 + C.margemPiso(d))) < 1e-9,
+    assert(Math.abs(C.pisoCamera(10, -20, d) - (1 + C.margemPiso(d))) < 1e-9, // 1000 m = 1 km Y, sem 12x
       'piso a dist ' + d);
   assert.equal(C.suavizarCamY(null, 5, 8, 0.016), 8); // 1º frame já no piso
   assert.equal(C.suavizarCamY(5, 20, 8, 0.016), 20); // subida imediata
@@ -69,19 +69,19 @@ t('piso do terreno e suavização: sobe na hora, desce sem tremer, nunca sob o p
 
 t('inclinação 70°: penhasco bloqueia subida perto, serra e voo livres', () => {
   assert(Math.abs(C.TAN_70 - Math.tan(70 * Math.PI / 180)) < 1e-12);
-  // rampa sintética: alt cresce 600 m por texel (1,95 km) em +x
-  // -> gradiente visual ~3,7 Y/km = ~75° (acima de 70, bloqueia)
+  // rampa sintética: alt cresce 6000 m por texel (1,95 km) em +x
+  // -> gradiente real ~3,07 km/km = ~72° (acima de 70, bloqueia; relevo 1:1)
   for (let z = 0; z < 512; z++) for (let x = 0; x < 512; x++)
-    C.tMapData[(z * 512 + x) * 4] = (x - 200) * 600;
-  assert(C.bloqueiaSubida(100, 0, 1, 0, 12, 0.3), 'subida 75° perto devia bloquear');
+    C.tMapData[(z * 512 + x) * 4] = (x - 200) * 6000;
+  assert(C.bloqueiaSubida(100, 0, 1, 0, 12, 0.3), 'subida 72° perto devia bloquear');
   assert(!C.bloqueiaSubida(100, 0, -1, 0, 12, 0.3), 'descida é livre');
   assert(!C.bloqueiaSubida(100, 0, 0, 1, 12, 0.3), 'contorno é livre');
   assert(!C.bloqueiaSubida(100, 0, 1, 0, 950, 0.85), 'voo orbital longe não bloqueia');
   assert(!C.bloqueiaSubida(100, 0, 1, 0, 12, 1.2), 'orbital de cima não é 1ª pessoa');
-  // rampa de 300 m/texel (~61° visuais): abaixo de 70, sobe
+  // rampa de 3000 m/texel (~57° reais): abaixo de 70, sobe
   for (let z = 0; z < 512; z++) for (let x = 0; x < 512; x++)
-    C.tMapData[(z * 512 + x) * 4] = (x - 200) * 300;
-  assert(!C.bloqueiaSubida(100, 0, 1, 0, 12, 0.3), '61° devia subir');
+    C.tMapData[(z * 512 + x) * 4] = (x - 200) * 3000;
+  assert(!C.bloqueiaSubida(100, 0, 1, 0, 12, 0.3), '57° devia subir');
 });
 
 t('varredura: substeps proporcionais ao deslocamento, sem túnel', () => {
@@ -139,7 +139,7 @@ t('foco do dirigivel: alvo Y sobe com a altitude, transicao pelo caminho curto',
   for (let i = 0; i < C.tMapData.length; i += 4) C.tMapData[i] = 0;
   const baixo = C.yCentroDirigivel({ wx: 0, wz: 0, altM: 60 });
   const alto = C.yCentroDirigivel({ wx: 0, wz: 0, altM: 1800 });
-  assert(alto > baixo + 15, 'alvo nao acompanhou a subida: ' + baixo + ' -> ' + alto);
+  assert(alto > baixo + 1.7, 'alvo nao acompanhou a subida: ' + baixo + ' -> ' + alto);
   assert(Math.abs(C.diferencaAngular(0.1, Math.PI * 2 - 0.1) - 0.2) < 1e-9);
   assert(Math.abs(C.diferencaAngular(-3, 3) - (Math.PI * 2 - 6)) < 1e-9);
 });
@@ -147,11 +147,11 @@ t('foco do dirigivel: alvo Y sobe com a altitude, transicao pelo caminho curto',
 t('segmento camera-alvo: morro no meio levanta a camera, plano nao mexe', () => {
   for (let i = 0; i < C.tMapData.length; i += 4) C.tMapData[i] = 0;
   assert(C.pisoSegmentoCamera(-42, 0, 0, 0, 2, 42) < 2, 'plano levantou');
-  // morro de 1000 m (12 Y) no meio do caminho
+  // morro de 1000 m (1 Y real) no meio do caminho
   for (let z = 0; z < 512; z++) for (let x = 0; x < 512; x++)
     C.tMapData[(z * 512 + x) * 4] = Math.abs(x - 245) < 3 ? 1000 : 0;
   const piso = C.pisoSegmentoCamera(-42, 0, 0, 0, 2, 42);
-  assert(piso > 12, 'morro no meio nao levantou a camera: ' + piso);
+  assert(piso > 0.4, 'morro no meio nao levantou a camera: ' + piso);
   assert(piso <= 2 + 42, 'teto alvoY+dist: ' + piso);
 });
 

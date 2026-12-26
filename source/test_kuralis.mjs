@@ -25,7 +25,7 @@ test('fundo: aneis crescem, exagero e nevoa monotonos com teto', () => {
   for (let i = 1; i < C.ANEIS_FUNDO_KURALIS.length; i++)
     assert.ok(C.ANEIS_FUNDO_KURALIS[i] > C.ANEIS_FUNDO_KURALIS[i - 1]);
   assert.equal(C.exageroFundoKuralis(550), 1);
-  assert.ok(Math.abs(C.exageroFundoKuralis(30000) - 1.35) < 1e-9); // quase real
+  assert.equal(C.exageroFundoKuralis(30000), 1); // altura real 1:1, sem exagero
   assert.ok(C.nevoaFundoKuralis(600) < C.nevoaFundoKuralis(20000));
   assert.ok(C.nevoaFundoKuralis(45000) <= 0.55);
   assert.ok(C.nevoaFundoKuralis(600) <= 0.20); // serra legivel, nao cor do ceu
@@ -50,10 +50,10 @@ test('fundo nunca branco: azul-verde escuro mesmo com neve clara', () => {
   assert.ok(c.every(v => v < 0.45));
   assert.ok(c[1] > c[2] && c[2] > c[0]); // verde > azul, sem turquesa
 });
-test('inclinacao suave: entrada plena e altitude do fundo comprimida', () => {
+test('inclinacao suave: entrada plena e altitude do fundo real 1:1', () => {
   assert.equal(C.ENTRADA_KURALIS.dist, 12); // DIST_MIN: recorte pleno, sem transicao
   assert.ok(Math.abs(C.suavizarAltFundoKuralis(10) - 10) < 0.01); // perto: identidade
-  assert.ok(C.suavizarAltFundoKuralis(1000) < 600); // serra sem paredao
+  assert.equal(C.suavizarAltFundoKuralis(1000), 1000); // sem compressao/exagero
   assert.ok(C.suavizarAltFundoKuralis(2000) > C.suavizarAltFundoKuralis(1000)); // monotona
   assert.ok(C.suavizarAltFundoKuralis(-100) < 0);
 });

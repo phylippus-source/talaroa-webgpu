@@ -89,7 +89,7 @@ const clampPitch = p => clamp(isFinite(p) ? p : 0.85, PITCH_MIN, PITCH_MAX);
 // 0,06 (não 0,15) é de propósito: margem/dist = ângulo mínimo de olhar
 // pra baixo no plano — 0,15 travaria a vista a ~8,5° pra baixo e o pitch
 // de horizonte nunca apareceria; 0,06 deixa ~3,4°. Longe, 6 de sempre.
-const margemPiso = dist => clamp(clampDist(dist) * 0.06, 0.55, CAM_MARGIN_Y);
+const margemPiso = dist => clamp(clampDist(dist) * 0.06, 0.08, CAM_MARGIN_Y);
 // Piso da câmera amostrado ao redor (centro + 4 cardinais): numa encosta
 // o ponto exato da câmera pode estar no vão e o relevo vizinho enterrar
 // a vista. Raio cresce com a distância, teto 6 km.
@@ -269,8 +269,9 @@ const distForaRetangulo = (lx, lz, hx, hz) =>
 // Escala real do mapa (26/12/2026, pedido do Phylippus): objeto do
 // mapa-mundo em METROS reais sobre wx/wz em km — casa 7-9 m, arvore
 // 6-38 m, sem inflar p/ leitura; de longe some/vira ponto de cidade
-// (quem marca cidade e terreno/minimapa). Relevo segue exagero 12x
-// (decisao D4 dele) e dirigivel/deck seguem simbolo pilotavel 0,16 —
+// (quem marca cidade e terreno/minimapa). Relevo altura real 1:1
+// (exagero 12x do D4 desfeito por ele em 26/12/2026); dirigivel/deck
+// seguem simbolo pilotavel 0,16 —
 // excecao declarada, nao escala de casa/arvore. ESCALA_REAL_INICIO
 const M_PARA_KM = 0.001;
 const LARGURA_CASA_M = [[7.4,1.4],[7.0,1.2],[7.8,1.2],[7.2,1.4],[7.0,1.0]]; // [base,var] por tipo
@@ -710,8 +711,8 @@ function tintaDia(hora, tom) {
   const soma = dia + crep + noite || 1;
   const mistura = (cDia, cCrep, cNoite) => [0, 1, 2].map(i =>
     (cDia[i] * dia + cCrep[i] * crep + cNoite[i] * noite) / soma);
-  const baseHorizonte = [0.70 + 0.03 * tom, 0.84 + 0.02 * tom, 0.92 - 0.02 * tom];
-  const baseZenite = [0.12 + 0.03 * tom, 0.37 + 0.07 * tom, 0.79 - 0.02 * tom];
+  const baseHorizonte = [0.42 + 0.03 * tom, 0.62 + 0.02 * tom, 0.82 - 0.02 * tom]; // azul fundo: horizonte nao e brando (26/12)
+  const baseZenite = [0.05 + 0.03 * tom, 0.28 + 0.07 * tom, 0.72 - 0.02 * tom];
   const solForca = clamp(solY * 2.6 + 0.30, 0, 1);
   const lacunaEixoLen = Math.hypot(solDir[0], solDir[2]) || 1;
   return {
@@ -725,9 +726,9 @@ function tintaDia(hora, tom) {
     ambiente: mistura([1, 1, 1], [0.92, 0.70, 0.55], [0.16, 0.20, 0.30]),
     horizonte: mistura(baseHorizonte, [0.98, 0.55, 0.34], [0.05, 0.08, 0.15]),
     zenite: mistura(baseZenite, [0.30, 0.34, 0.62], [0.02, 0.035, 0.08]),
-    nevoaAlta: mistura([0.62, 0.76, 0.90], [0.55, 0.45, 0.62], [0.04, 0.065, 0.12]),
-    ceuBaixo: mistura([0.73, 0.86, 0.90], [0.95, 0.55, 0.36], [0.05, 0.09, 0.16]),
-    ceuAlto: mistura([0.20, 0.45, 0.78], [0.32, 0.36, 0.60], [0.02, 0.04, 0.09]),
+    nevoaAlta: mistura([0.36, 0.60, 0.72], [0.55, 0.45, 0.62], [0.04, 0.065, 0.12]),
+    ceuBaixo: mistura([0.45, 0.65, 0.82], [0.95, 0.55, 0.36], [0.05, 0.09, 0.16]),
+    ceuAlto: mistura([0.08, 0.32, 0.74], [0.32, 0.36, 0.60], [0.02, 0.04, 0.09]),
     solTinta: mistura([1, 1, 1], [1.05, 0.62, 0.38], [0.30, 0.35, 0.50]),
     // Feixe morre com sol baixo (lacunaCopa projeta por uSolDir.y: perto
     // de 0 o padrao explode) e acende dourado no crepusculo tardio.
@@ -2334,7 +2335,7 @@ function initGL(note) {
     bool agua=col.b>col.r+0.12 && col.b>col.g;
     // Só mar dentro do mapa: rio (vrio>0) e quad do oceano (+-4000, sem
     // vértice p/ deslocar) ficam parados; o fragmento dá normal/fluxo/glitter.
-    if(agua && aRio<0.08 && pos.y<0.10 && abs(pos.x)<520.0 && abs(pos.z)<520.0){
+    if(agua && aRio<0.08 && pos.y<0.008 && abs(pos.x)<520.0 && abs(pos.z)<520.0){
       float amp=mix(0.6,1.1,vento); // QUAL.vento: Baixo mar calmo, Alto mar vivo
       p+=ondaGerstner(pos.xz,vec2(-0.7071,-0.7071),0.20,0.050*amp,0.55,0.38);
       p+=ondaGerstner(pos.xz,vec2(-0.94,-0.34),0.37,0.022*amp,0.78,0.30);
@@ -2410,8 +2411,8 @@ function initGL(note) {
       col=mix(col,col*vec3(0.96,0.99,1.02),vmat.z*(1.0-detT)*0.5);
       if(uTerreno>0.75&&vmat.z>0.01) col+=vmat.z*pow(noise(vpos.xz*2.7),8.0)*0.10; // brilho de gelo Medio/Alto, so onde ha neve
     }
-    if(ehRio>0.005 || (ehMarCol && vpos.y<0.22)){
-      float mar=ehMarCol ? (1.0-smoothstep(0.08,0.22,vpos.y))*(1.0-ehRio) : 0.0;
+    if(ehRio>0.005 || (ehMarCol && vpos.y<0.018)){
+      float mar=ehMarCol ? (1.0-smoothstep(0.007,0.018,vpos.y))*(1.0-ehRio) : 0.0;
       float pesoAgua=clamp(mar+ehRio,0.0,1.0);
       float raso=clamp((vcol.g-0.32)/0.20,0.0,1.0);
       vec3 V=uCamPos-vpos; float dCam=length(V); V/=max(dCam,0.001);
@@ -2622,7 +2623,7 @@ function initGL(note) {
     float cs6=max(cosSol,0.0); cs6=cs6*cs6*cs6; vec3 horizonte=corHorizonte(cs6*cs6);
     float elev=clamp(dir.y,0.0,1.0);
     vec3 zeniteDia=mix(uZenite,vec3(0.16,0.44,0.84),clamp(uSolForca*0.72,0.0,0.72));
-    vec3 col=mix(horizonte,zeniteDia,pow(elev,0.52));
+    vec3 col=mix(horizonte,zeniteDia,pow(elev,0.38)); // gradiente forte
     if(dir.y>0.01){ // nuvens procedurais macias (dia: branco-dourado / noite: azul-escuro)
       // N2 (D3 Claude): nuvem da detailTex residente (4 taps no lugar
       // de 16 hashes sin), andando com uTempo e com barriga de sombra.
@@ -2691,7 +2692,7 @@ function initGL(note) {
     if (alt > 0) { altCor = corAltitude(c, alt, wx, wz); c = altCor.slice(0, 3); }
     const hx = at(Math.min(G, x + 1), z)[0] - at(Math.max(0, x - 1), z)[0];
     const hz = at(x, Math.min(G, z + 1))[0] - at(x, Math.max(0, z - 1))[0];
-    let nx = -hx * ALT_TO_Y, ny = 7.8, nz = -hz * ALT_TO_Y;
+    let nx = -hx * ALT_TO_Y, ny = 2000 / G, nz = -hz * ALT_TO_Y; // normal real 1:1
     const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
     const diff = Math.max(0, nx * -0.45 + ny * 0.8 + nz * -0.35);
     let shadow = 1;
@@ -2760,7 +2761,7 @@ function initGL(note) {
       // D4-1 (Claude): sem o seno +-18 m do patch — periodo 3,7 km em
       // celula de ate 3,8 km (Baixo, dist 110) = ~1 amostra/onda = dente.
       const alt = s2.alt;
-      patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.01 + 0.05 * borda; patchVerts[n + 2] = wz;
+      patchVerts[n] = wx; patchVerts[n + 1] = Math.max(alt, -40) * ALT_TO_Y + 0.001 + 0.002 * borda; // 1-3 m reais anti z-fighting patchVerts[n + 2] = wz;
       // MESMA cor base do mesh global (s2.alt, sem micro-relevo): sem
       // shade assado, mas bioma/rio/agua/mata/talhao identicos.
       let c = corTerrenoBase(s2.alt, s2.moist, s2.river, wx, wz, s2.rota), altCor = null;
@@ -3569,11 +3570,11 @@ function initGL(note) {
       float canal=1.0-smoothstep(1.0,1.7,min(dCanal.x,dCanal.y));
       float canalCentro=1.0-smoothstep(0.0,1.25,min(dCanal.x,dCanal.y));
       float margem=(1.0-smoothstep(1.7,2.6,min(dCanal.x,dCanal.y)))-canal;
-      col=mix(col,col*vec3(0.42,0.52,0.54),margem*forcaTalhao*0.90); // margem molhada
+      col=mix(col,col*vec3(0.45,0.52,0.48),margem*forcaTalhao*0.90); // margem molhada
       float lama=(1.0-smoothstep(1.55,2.05,min(dCanal.x,dCanal.y)))
         -canal; // fio de lama clara colado na agua
       col=mix(col,vec3(0.52,0.46,0.34),clamp(lama,0.0,1.0)*forcaTalhao*0.55);
-      vec3 corCanal=mix(vec3(0.14,0.40,0.38),vec3(0.03,0.16,0.22),canalCentro);
+      vec3 corCanal=mix(vec3(0.16,0.34,0.30),vec3(0.07,0.20,0.20),canalCentro); // sem azul saturado
       col=mix(col,corCanal,canal*forcaTalhao*0.96);
       aguaLocal=max(aguaLocal,canal*forcaTalhao);
     }

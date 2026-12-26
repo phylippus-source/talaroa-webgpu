@@ -30,4 +30,9 @@ t('sem impostor que infla casa/arvore do mapa', () => {
   assert(!src.includes('p.xz *= mix(1.0, 1.45, imp)'), 'impostor de arvore voltou');
   assert(src.includes('S.dist < 6 ? celulasArvores : []'), 'gate subpixel arvore sumiu');
 });
+t('relevo altura real 1:1, sem exagero 12x', () => {
+  const w = fs.readFileSync(new URL('./src/world.js', import.meta.url), 'utf8');
+  assert(w.includes('const ALT_TO_Y = 0.001;'), 'ALT_TO_Y nao e 1:1');
+  assert(!w.includes('ALT_TO_Y = 0.012'), 'exagero 12x voltou');
+});
 console.log(pass + ' testes de escala ok');

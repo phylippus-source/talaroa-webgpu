@@ -127,7 +127,8 @@ test('groundHeight/cameraFloorY: grade, bordas, água e Kura', () => {
   const kura = REF_SITES[0];
   const alt = sampleTMap(kura.wx, kura.wz).alt;
   assert(Math.abs(groundHeight(kura.wx, kura.wz) - Math.max(alt, 0) * ALT_TO_Y) < 1e-9);
-  assert(groundHeight(kura.wx, kura.wz) > 40, `Kura ${groundHeight(kura.wx, kura.wz)}`);
+  assert(groundHeight(kura.wx, kura.wz) > 4, // 4575 m reais = 4,575 km Y
+     `Kura ${groundHeight(kura.wx, kura.wz)}`);
   assert(groundHeight(9999, 9999) === groundHeight(499, 499));
   assert(Number.isFinite(groundHeight(9999, -9999)));
   assert(cameraFloorY(-490, -490) === CAM_MARGIN_Y);
@@ -149,7 +150,7 @@ test('groundHeight/cameraFloorY: grade, bordas, água e Kura', () => {
   assert(cameraFloorY(-499, -499) === CAM_MARGIN_Y, `oceano ${cameraFloorY(-499, -499)}`);
   assert(groundHeight(-499, -499) === 0, 'sobre água o chão é o nível do mar');
   const relevoY = Math.max(sampleTMap(kura.wx, kura.wz).alt, 0) * ALT_TO_Y;
-  assert(relevoY > 50, `relevo do Kura inesperado: ${relevoY}`);
+  assert(relevoY > 4 && relevoY < 4.7, `relevo do Kura 1:1 inesperado: ${relevoY}`);
   assert(cameraFloorY(kura.wx, kura.wz) > relevoY, 'floor não passa do pico renderizado');
   assert(Math.abs((cameraFloorY(kura.wx, kura.wz) - relevoY) - CAM_MARGIN_Y) < 1e-9,
     'margem sobre o Kura difere da margem sobre a água');

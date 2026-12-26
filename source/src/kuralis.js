@@ -39,7 +39,7 @@ const paletaCasaKuralis = hash =>
 // a 20 km some sem ele); entra suave p/ nao levantar parede na emenda.
 const ANEIS_FUNDO_KURALIS = [550, 800, 1200, 1800, 2700, 4000, 6000,
   9000, 13500, 20000, 30000, 45000];
-const EXAGERO_FUNDO_KURALIS = 1.35; // quase real no recorte; 12x so no mapa longe
+const EXAGERO_FUNDO_KURALIS = 1; // altura real 1:1 tambem no fundo (26/12/2026)
 const exageroFundoKuralis = raioM => 1 + (EXAGERO_FUNDO_KURALIS - 1) *
   Math.min(1, Math.max(0, (raioM - 600) / 2400));
 // Nevoa do fundo por distancia: 0,18 na borda ate 0,55 longe.
@@ -53,10 +53,10 @@ const nevoaFundoKuralis = distM => 0.18 + 0.37 *
 // em altitude (Kuralis e barlavento umido, nao tem neve).
 const corFundoKuralis = c => [Math.min(c[0], 0.55) * 0.42,
   Math.min(c[1], 0.62) * 0.62, Math.min(c[2], 0.62) * 0.46]; // verde > azul: sem turquesa saturado
-// Suaviza a altitude do fundo: compressao macia (tanh) — perto da
-// ancora quase identidade, serra alta perde o paredao sem sumir.
-// Print 26/12: inclinacao cortada em rampa unica atras de Kuralis.
-const suavizarAltFundoKuralis = alt => 600 * Math.tanh((alt || 0) / 600);
+// Altitude do fundo sem compressao: relevo 1:1 em todo o mapa
+// (26/12/2026, exagero 12x desfeito pelo autor). Identidade de
+// proposito — quem suaviza e a media em cruz dos aneis no main.js.
+const suavizarAltFundoKuralis = alt => alt || 0;
 // Item 6 luz: calor do sol no barlavento umido (tom 0..1) — sol
 // dourado sem lavar o bioma seco. Espelho em GLSL_LUZ_LOCAL.
 const calorSolKuralis = tom => {
