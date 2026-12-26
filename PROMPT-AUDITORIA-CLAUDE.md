@@ -43,9 +43,13 @@ subida/descida, órbita vs foco, enjoo/estabilidade no G52),
 mesmo formato do D3 (problema, evidência arquivo:linha, solução
 GLSL/JS, custo Baixo G52/Médio/Alto Ryzen, risco, aceite G52,
 dependência);
-(3) síntese final: ordem de execução de tudo que resta,
-descartados com o número que matou, riscos, não verificados
-sem executar, perguntas abertas pro autor. Tabela final. Pare
+(3) síntese final: ordem de execução de tudo que resta por
+impacto visual/custo no G52, descartados com o número que
+matou, riscos, não verificados sem executar, perguntas abertas
+pro autor. Tabela final. Meça tudo com número e método (tri,
+draws, taps, hashes, ms de boot, custo Baixo/Médio/Alto) e
+traga o visual Far Cry 4 que falta por bioma — só visual/
+atmosfera, nunca mecânica (detalhe no prompt). Pare
 no D4 — é o último checkpoint desta auditoria.
 --- FIM DA MENSAGEM CURTA D4 ---
 -->
@@ -467,6 +471,83 @@ Restrições sagradas — violar qualquer uma descarta a proposta inteira:
    prometido, nunca "testei e funciona": você não executa nada.
 </constraints>
 
+<o_que_voce_ainda_precisa_medir>
+Pedido explícito do autor (25/12/2026): o D4 fecha a auditoria
+MEDINDO, não opinando. Todo número contado ou estimado com
+método declarado (contagem estática no código ou estimativa
+instâncias × triângulos do mesh, taps por fragmento, hashes
+por pixel); nada de medição fingida em aparelho — você não
+executa. Para CADA item do D4 (7, 8, câmera) e para o resíduo
+que citar dos itens 1–6, entregue:
+- Triângulos e vértices por frame por nível (Baixo G52 / Médio
+  PC modesto / Alto Ryzen 5800X3D+32 GB+3060 Ti), antes e
+  depois da sua solução, com o teto de instâncias usado na
+  conta e a cena assumida (a pé Kuralis 14h, voo, noite).
+- Draw calls por passe (conteúdo, depth da sombra, céu, pós)
+  antes/depois; o culling por trecho já trocou vértice por
+  draw (~16→30–60 no recorte) — sua solução não pode piorar
+  isso sem dizer o número.
+- Custo de fragmento: taps de textura, hashes sin, pow, loops
+  por pixel e em que fração da tela (tela cheia × recorte ×
+  só água/copa), por nível; o que o Baixo pula, o que degrada
+  com graça, o que só o Alto ganha.
+- Memória: texturas/buffers novos (dimensão, formato, MB),
+  reusando detailTex/atlas existentes antes de propor novo.
+- Boot: ms estimados de geração de textura/malha na abertura
+  (detail_tex 256² ~81 ms e 512² ~278 ms locais já medidos
+  pelo enxame — some o seu por cima, não esconda).
+- JS por frame: alocações, loops por instância, reconstruções
+  (snap do sub-bosque, trechos) e quando disparam.
+- Câmera: constantes com unidade (lag em segundos, antecipação
+  em graus/metros, pitch/dist por regime) e custo ~zero
+  declarado, não omitido.
+- O QUE NÃO VERIFICOU sem executar: lista explícita do que só
+  o olho/FPS do autor no G52 decide (cor final, cintilação,
+  pop-in, enjoo, FPS real) — hipótese com critério de aceite,
+  nunca "pronto".
+Número sem método, ou custo "baixo" sem conta, invalida o item.
+</o_que_voce_ainda_precisa_medir>
+
+<visual_farcry4_que_ainda_falta>
+Pedido explícito do autor (25/12/2026): trazer o visual bonito
+do Far Cry 4 que ainda falta — VISUAL/ATMOSFERA apenas, nunca
+mecânica, sempre traduzido pelo bioma e relevo de Talaroa
+(selva genérica em todo canto está proibida), com atmosfera
+Abyssal Garden e objetos legíveis estilo Besiege. No D4:
+- Item 7 ÁGUA/REFLEXO em detalhe: canal, tanque e poça do
+  recorte com brilho de sol (glint), fresnel por ângulo,
+  ondulação animada barata, margem molhada escurecida, reflexo
+  falso de céu/copa sem render target novo no Baixo; água do
+  mapa/oceano e baía sem moiré; SEM religar o oceano global
+  dentro do recorte seco.
+- Item 8 PÓS/GRADAÇÃO em detalhe: curva de cor sobre o
+  grade/W_POST existente (split-toning sombra azulada × luz
+  quente, piso de sombra, saturação/contraste/gama com número
+  recalculado), vinheta contida, bloom só onde brilha de
+  verdade (sol na água, janela à noite), nitidez sem halo,
+  grão/véu atmosférico por hora — o acabamento que separa
+  protótipo de jogo profissional, sem lavar a noite nem
+  neonizar o verde.
+- RESÍDUO DOS ITENS 1–6 que siga longe do Far Cry 4: cite só
+  com número novo (paleta/luz, sub-bosque, casas, chão, névoa/
+  céu, árvores) e diga em qual bioma o resíduo aparece.
+- POR BIOMA, o que falta pra ler bonito sem virar selva
+  genérica: barlavento/Kuralis = verde úmido, névoa quente,
+  copa dourada, água turquesa, geometria agroindustrial; arco
+  externo = mata de nuvens, névoa fria azul-verde; Talavai/
+  Tepuni = verde temperado claro/seco, terraços, rio largo;
+  Centralis/serrana = inverno seco, poeira dourada, céu duro;
+  Monte Kura SW = neve/rocha escura/geleira, luz fria, vapor
+  geotérmico; NE Porto Marciano = mangue/delta/lama; Suralis
+  = savana seca dourada, sem selva; Mandlav = costa de baía
+  fechada. Para cada um: 1–3 mudanças visuais executáveis com
+  custo por nível, ou declare "nada a propor sem screenshot".
+- SÍNTESE FINAL ordena TUDO que resta por impacto visual por
+  custo no G52 (não por gosto): item, impacto, custo Baixo,
+  custo Alto, risco, ordem — e o que fica de fora, com o
+  número que matou.
+</visual_farcry4_que_ainda_falta>
+
 <checkpoints>
 Um checkpoint por mensagem, nesta ordem, parando ao fim de cada um.
 Esforço Alto no máximo, Extra proibido, teto ~1.200 palavras por
@@ -487,9 +568,12 @@ checkpoint. Cada checkpoint autossuficiente; o mais valioso primeiro:
   dirigível, embarque yaw/pitch/dist 42), revise e proponha
   lag suave, antecipação de curva, enquadramento
   subida/descida, órbita vs foco, enjoo/estabilidade no G52 — +
-  síntese final: ordem de execução de tudo que resta,
-  descartados com o número que matou, riscos, não verificados
-  sem executar, perguntas abertas pro autor. Pare no D4.
+  síntese final: ordem de execução de tudo que resta por
+  impacto visual/custo no G52, descartados com o número que
+  matou, riscos, não verificados sem executar, perguntas
+  abertas pro autor. Meça conforme <o_que_voce_ainda_precisa_medir>
+  e traga o visual conforme <visual_farcry4_que_ainda_falta>.
+  Pare no D4.
 </checkpoints>
 
 <finding_format>
