@@ -580,9 +580,9 @@ function passoPe(a, entrada, dt) {
 
 // Qualidade (molde Abyssal Garden): Baixo=Moto G52, Medio=PC modesto, Alto=PC forte.
 const QUAL = {
-  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:40, luz:0.5, terreno:0.7, sombraMapa:0, sombraRaio:0, particulas:64 },
-  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:90, luz:0.8, terreno:0.9, sombraMapa:1024, sombraRaio:140, particulas:128 },
-  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:148, luz:1.0, terreno:1.0, sombraMapa:2048, sombraRaio:220, particulas:256 }
+  baixo: { rotulo:'Baixo', G:256, arvores:12000, dpr:1.25, pos:false, nuvens:90,  passaros:80,  pluma:90, patch:32, patchDist:380, lodPiso:0.15, lodPerto:420, lodLonge:1050, lodSome:1950, sombraPassos:8, vento:0.3, casas:40, luz:0.5, terreno:0.7, sombraMapa:0, sombraRaio:0, particulas:64, msaa:0 },
+  medio: { rotulo:'Médio', G:320, arvores:30000, dpr:1.5,  pos:true,  nuvens:180, passaros:160, pluma:90, patch:64, patchDist:520, lodPiso:0.25, lodPerto:520, lodLonge:1250, lodSome:2150, sombraPassos:16, vento:0.7, casas:90, luz:0.8, terreno:0.9, sombraMapa:1024, sombraRaio:140, particulas:128, msaa:4 },
+  alto:  { rotulo:'Alto',  G:448, arvores:75000, dpr:2,    pos:true,  nuvens:270, passaros:240, pluma:90, patch:96, patchDist:700, lodPiso:0.40, lodPerto:650, lodLonge:1500, lodSome:2350, sombraPassos:24, vento:1.0, casas:148, luz:1.0, terreno:1.0, sombraMapa:2048, sombraRaio:220, particulas:256, msaa:4 }
 };
 const QORDEM = { baixo:0, medio:1, alto:2 };
 const QKEY = 'talaroa:qualidade:v1';
@@ -6123,11 +6123,23 @@ function initGL(note) {
     quad();
   }
   let fbo = null, fboTex = null, fboDepth = null, fboW = 0, fboH = 0, fboOk = false, fboHdr = false;
-  function ensureFbo(w, h) {
-    if (fbo && fboW === w && fboH === h) return fboOk; // GPU recusou: nao fingir ok nos quadros seguintes
+  // D4-7 (Claude): MSAA no Medio/Alto. A cena desenha num FBO
+  // multisample (cor+depth renderbuffer) e resolve por blit p/ a
+  // textura do pos antes do bloom — antialias do canvas nao vale
+  // aqui porque o pos le textura, nao o framebuffer padrao.
+  // Baixo (pos:false) nem entra: G52 nao paga MSAA.
+  let fboMsaa = null, msaaCor = null, msaaDepth = null, fboSamples = 0;
+  const fboCena = () => fboMsaa || fbo;
+  function ensureFbo(w, h, samples) {
+    const quer = Math.min(samples || 0, gl.getParameter(gl.MAX_SAMPLES) || 0);
+    if (fbo && fboW === w && fboH === h && fboSamples === quer) return fboOk; // GPU recusou: nao fingir ok nos quadros seguintes
     if (fbo) gl.deleteFramebuffer(fbo);
     if (fboTex) gl.deleteTexture(fboTex);
     if (fboDepth) gl.deleteRenderbuffer(fboDepth);
+    if (fboMsaa) gl.deleteFramebuffer(fboMsaa);
+    if (msaaCor) gl.deleteRenderbuffer(msaaCor);
+    if (msaaDepth) gl.deleteRenderbuffer(msaaDepth);
+    fboMsaa = msaaCor = msaaDepth = null; fboSamples = quer;
     fboTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, fboTex);
     const hdr = gl.getExtension('EXT_color_buffer_float') && gl.getExtension('OES_texture_float_linear');
     fboHdr = !!hdr;
@@ -6142,10 +6154,33 @@ function initGL(note) {
     fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, fboDepth);
-    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    let ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    if (ok && quer > 1) {
+      msaaCor = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, msaaCor);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, quer, hdr ? gl.RGBA16F : gl.RGBA8, w, h);
+      msaaDepth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, msaaDepth);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, quer, gl.DEPTH_COMPONENT24, w, h);
+      fboMsaa = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fboMsaa);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, msaaCor);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, msaaDepth);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        // GPU sem MSAA neste formato: cena direto na textura, sem fingir.
+        gl.deleteFramebuffer(fboMsaa); gl.deleteRenderbuffer(msaaCor);
+        gl.deleteRenderbuffer(msaaDepth);
+        fboMsaa = msaaCor = msaaDepth = null; fboSamples = 0;
+      }
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     fboW = w; fboH = h;
     return (fboOk = ok);
+  }
+  function resolverMsaa() {
+    if (!fboMsaa) return;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fboMsaa);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbo);
+    gl.blitFramebuffer(0, 0, fboW, fboH, 0, 0, fboW, fboH,
+      gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   // Frustum culling por esfera (planos do MVP): celula de arvore, pluma,
   // nuvem, passaro, vila e dirigivel fora da vista nem viram draw call —
@@ -6199,8 +6234,8 @@ function initGL(note) {
     const cw = Math.floor(innerWidth * dpr), ch = Math.floor(innerHeight * dpr);
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     gl.viewport(0, 0, canvas.width, canvas.height);
-    const usePost = qual.pos && ensureFbo(canvas.width, canvas.height);
-    if (usePost) gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    const usePost = qual.pos && ensureFbo(canvas.width, canvas.height, qual.msaa);
+    if (usePost) gl.bindFramebuffer(gl.FRAMEBUFFER, fboCena());
     gl.enable(gl.DEPTH_TEST);
     const gGrade = usePost ? 0 : 1; // grade uma vez so: cena (Baixo) ou pos
     const tom = tomUmido(S.centerX, S.centerZ); // tom quente-umido segue o centro (fatia de Kuralis)
@@ -6384,9 +6419,9 @@ function initGL(note) {
     }
     gl.uniform1f(treeU.alpha, 1); gl.disable(gl.BLEND);
     } // fim do mapa-mundo (pulado no recorte pleno)
-    desenharRecorte(canvas.width / canvas.height, gGrade, tinta, tempoSeg, usePost ? fbo : null); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
+    desenharRecorte(canvas.width / canvas.height, gGrade, tinta, tempoSeg, usePost ? fboCena() : null); // frente 2/3: chão 1:1 + centro autoral por cima do mapa
     if (recortePleno) desenharCeu(); // ceu apos o recorte opaco: preenche alem da borda do chao
-    if (usePost) desenharBloom(); // C1-7: bright+blur/Kawase+composicao
+    if (usePost) { resolverMsaa(); desenharBloom(); } // D4-7 resolve + C1-7 bloom
   }
   requestAnimationFrame(frame);
 }

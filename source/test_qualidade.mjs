@@ -16,7 +16,8 @@ t('detectarQualidade (6 casos) e níveis crescem em custo',()=>{
   toque=false;mem=undefined;cores=16;assert.equal(detectarQualidade(),'alto'); // Firefox sem deviceMemory
   assert(QUAL.baixo.G<QUAL.medio.G&&QUAL.medio.G<QUAL.alto.G);
   assert(QUAL.baixo.arvores<QUAL.medio.arvores&&QUAL.medio.arvores<QUAL.alto.arvores);
-  assert.equal(QUAL.baixo.pos,false);assert.equal(QUAL.alto.dpr,2)});
+  assert.equal(QUAL.baixo.pos,false);assert.equal(QUAL.alto.dpr,2);
+  assert.equal(QUAL.baixo.msaa,0);assert(QUAL.medio.msaa>=4&&QUAL.alto.msaa>=4)});
 // --- Queda automática: extrai o juiz real (QUAL..avaliarQueda) com stubs ---
 const trechoJuiz = src.slice(src.indexOf('const QUAL'), src.indexOf('function showError'));
 function novoJuiz(nivel, search = '') { // nivel inicial via detectarQualidade (ou URL)
