@@ -45,25 +45,51 @@ const TalaroaMinimapa = (function () {
   // Sombra de relevo (serras leem sem 3D): luz do noroeste, fator
   // multiplicativo da cor a partir do gradiente de altitude (m/km).
   const sombraRelevo = (gx, gz) =>
-    Math.max(0.55, Math.min(1.35, 1 - (gx + gz) * 0.006));
+    Math.max(0.42, Math.min(1.45, 1 - (gx + gz) * 0.011));
   // Cor do pixel do mapa-base: cor do terreno (bioma/rio/oceano) com
   // sombra de relevo em terra, rio reforcado (linha fina some em
   // 3,25 km/px sem reforco) e costa escurecida na transicao alt<0.
-  function corPixel(amostra, corBase, gx, gz, vizinhoTerra) {
-    let [r, g, b] = corBase;
-    if (amostra.alt >= 0) {
+  // Paleta cartografica PROPRIA do mapa 2D (26/12/2026, defeito
+  // relatado: sem rio/mar/serra/borda legiveis). corTerrenoBase e
+  // pre-grade (ACES empurra exposicao no 3D); crua no canvas fica
+  // apagada, mar teal e terra verde com a mesma luminancia somem no
+  // mini de 180/48 px. Aqui: mar azul por profundidade, plataforma
+  // clara, costa com borda, terra hipsometrica (verde->amarelo->
+  // marrom->cinza->neve) com sombra de relevo forte, rio azul vivo.
+  const RAMPA_TERRA = [ // [alt m, r,g,b]
+    [0, 0.55, 0.72, 0.38], [200, 0.38, 0.62, 0.30],
+    [600, 0.55, 0.62, 0.32], [1200, 0.72, 0.60, 0.36],
+    [2000, 0.62, 0.48, 0.34], [3000, 0.55, 0.50, 0.48],
+    [4000, 0.85, 0.87, 0.90], [4700, 0.97, 0.98, 1.0]];
+  function corAltitudeMapa(alt) {
+    for (let i = 1; i < RAMPA_TERRA.length; i++) {
+      if (alt <= RAMPA_TERRA[i][0]) {
+        const [a0, r0, g0, b0] = RAMPA_TERRA[i - 1];
+        const [a1, r1, g1, b1] = RAMPA_TERRA[i];
+        const k = (alt - a0) / (a1 - a0);
+        return [r0 + (r1 - r0) * k, g0 + (g1 - g0) * k, b0 + (b1 - b0) * k];
+      }
+    }
+    return RAMPA_TERRA[RAMPA_TERRA.length - 1].slice(1);
+  }
+  function corPixel(amostra, corBase, gx, gz, vizinhoTerra, vizinhoMar) {
+    let r, g, b;
+    if (amostra.alt < 0) { // mar: raso claro -> fundo azul-marinho
+      const d = Math.min(1, -amostra.alt / 900);
+      r = 0.30 - 0.24 * d; g = 0.62 - 0.34 * d; b = 0.85 - 0.25 * d;
+      if (vizinhoTerra) { r = 0.62; g = 0.85; b = 0.92; } // plataforma/borda
+    } else {
+      [r, g, b] = corAltitudeMapa(amostra.alt);
+      // Bioma entra so como tempero (umidade escurece a mata).
       const s = sombraRelevo(gx, gz);
       r *= s; g *= s; b *= s;
-      if (amostra.river > 0.35) { r = 0.10; g = 0.34; b = 0.68; }
-      else if (amostra.river > 0.18) {
-        const k = (amostra.river - 0.18) / 0.17 * 0.7;
-        r += (0.10 - r) * k; g += (0.34 - g) * k; b += (0.68 - b) * k;
+      if (vizinhoMar) { r = 0.93; g = 0.82; b = 0.55; } // areia da costa
+      if (amostra.river > 0.30) { r = 0.08; g = 0.38; b = 0.92; }
+      else if (amostra.river > 0.15) {
+        const k = (amostra.river - 0.15) / 0.15 * 0.85;
+        r += (0.08 - r) * k; g += (0.38 - g) * k; b += (0.92 - b) * k;
       }
-      if (amostra.alt > 2400) { // rocha/neve das serras altas
-        const k = Math.min(1, (amostra.alt - 2400) / 1600);
-        r += (0.92 - r) * k; g += (0.93 - g) * k; b += (0.95 - b) * k;
-      }
-    } else if (vizinhoTerra) { r *= 0.55; g *= 0.62; b *= 0.66; } // costa
+    }
     const c255 = v => Math.max(0, Math.min(255, Math.round(v * 255)));
     return [c255(r), c255(g), c255(b)];
   }
@@ -192,8 +218,30 @@ const TalaroaMinimapa = (function () {
         alt[y * BASE_PX + Math.max(0, x - 1)] >= 0 ||
         alt[Math.min(BASE_PX - 1, y + 1) * BASE_PX + x] >= 0 ||
         alt[Math.max(0, y - 1) * BASE_PX + x] >= 0);
-      const [r, g, b] = corPixel(a,
-        corEm((x + 0.5) / BASE_PX, (y + 0.5) / BASE_PX), gx, gz, vizinhoTerra);
+      const vizinhoMar = a.alt >= 0 && (
+        alt[y * BASE_PX + Math.min(BASE_PX - 1, x + 1)] < 0 ||
+        alt[y * BASE_PX + Math.max(0, x - 1)] < 0 ||
+        alt[Math.min(BASE_PX - 1, y + 1) * BASE_PX + x] < 0 ||
+        alt[Math.max(0, y - 1) * BASE_PX + x] < 0);
+      // Rio dilatado: maximo 3x3 — fio de 1 px some no mini.
+      let rio = a.river;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = Math.max(0, Math.min(BASE_PX - 1, x + dx));
+        const ny = Math.max(0, Math.min(BASE_PX - 1, y + dy));
+        rio = Math.max(rio, amostras[ny * BASE_PX + nx].river);
+      }
+      let [r, g, b] = corPixel({ alt: a.alt, river: rio },
+        corEm((x + 0.5) / BASE_PX, (y + 0.5) / BASE_PX), gx, gz,
+        vizinhoTerra, vizinhoMar);
+      // Curva de nivel a cada 500 m: serra le como mapa, nao mancha.
+      if (a.alt >= 500 && rio <= 0.30) {
+        const faixa = Math.floor(a.alt / 500);
+        const viz = alt[y * BASE_PX + Math.min(BASE_PX - 1, x + 1)];
+        if (Math.floor(Math.max(0, viz) / 500) !== faixa) {
+          r = Math.round(r * 0.55); g = Math.round(g * 0.55);
+          b = Math.round(b * 0.55);
+        }
+      }
       img.data[i * 4] = r; img.data[i * 4 + 1] = g;
       img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = 255;
     }
@@ -282,6 +330,41 @@ const TalaroaMinimapa = (function () {
         ctx.fillText(txt, tx, ty);
       }
     }
+    // Referencias 2D: graticula de 100 km, marcos nomeados, escala
+    // e moldura — sem isto o mapa e mancha sem borda (defeito 26/12).
+    ctx.strokeStyle = 'rgba(243,230,196,.18)';
+    ctx.lineWidth = Math.max(1, W * 0.0015);
+    ctx.beginPath();
+    for (let km = -500; km <= 500; km += 100) {
+      const [gx2] = px(km, 0); ctx.moveTo(gx2, 0); ctx.lineTo(gx2, W);
+      const [, gy2] = px(0, km); ctx.moveTo(0, gy2); ctx.lineTo(W, gy2);
+    }
+    ctx.stroke();
+    if (ehGrande || !dedo()) {
+      const marco = (txt, wx, wz, cor) => {
+        const [mx, my] = px(wx, wz);
+        ctx.font = 'italic bold ' + (ehGrande ? Math.max(11, W * 0.028)
+          : Math.max(8, W * 0.045)) + 'px Georgia,serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,16,24,.8)';
+        ctx.strokeText(txt, mx, my);
+        ctx.fillStyle = cor; ctx.fillText(txt, mx, my);
+      };
+      marco('Monte Kura', -180, 235, '#ffffff');
+      marco('Rio Talavai', 60, -95, '#bfe3ff');
+      marco('OCEANO', -430, -430, 'rgba(210,235,255,.9)');
+      marco('OCEANO', 430, 430, 'rgba(210,235,255,.9)');
+      // Escala 100 km, canto inferior esquerdo.
+      const esc = 100 * u, ex = W * 0.04, ey = W * 0.955;
+      ctx.fillStyle = '#f3e6c4'; ctx.fillRect(ex, ey, esc / 2, Math.max(3, W * 0.008));
+      ctx.fillStyle = '#5a3d14'; ctx.fillRect(ex + esc / 2, ey, esc / 2, Math.max(3, W * 0.008));
+      ctx.strokeStyle = '#f3e6c4'; ctx.lineWidth = 1;
+      ctx.strokeRect(ex, ey, esc, Math.max(3, W * 0.008));
+      rotulo(ctx, '100 km', ex + esc / 2, ey - W * 0.026, W, ehGrande, 'center');
+    }
+    ctx.strokeStyle = 'rgba(90,61,20,.9)';
+    ctx.lineWidth = Math.max(2, W * 0.006);
+    ctx.strokeRect(0, 0, W, W); // moldura/borda do mapa
     desenharSeta(ctx, jx, jy, est.rumo,
       Math.max(6, W * (ehGrande ? 0.026 : 0.05)), W);
     // Norte fixo.
@@ -614,7 +697,7 @@ const TalaroaMinimapa = (function () {
   return { mount, tick, abrir, alternar: () => abrir(!aberto),
     fechar: () => abrir(false), estaAberto: () => aberto,
     _puro: { EXT, mundoParaFracao, fracaoParaMundo, cidadePerto,
-      sombraRelevo, corPixel, areaCruzada, posicaoMini,
+      sombraRelevo, corPixel, corAltitudeMapa, areaCruzada, posicaoMini,
       LOCAL, limiteLocal, localParaFracao, distanciaBordaLocal,
       leituraLocal, modoMapa } };
 })();

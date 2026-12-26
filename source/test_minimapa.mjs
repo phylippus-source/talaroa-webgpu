@@ -33,16 +33,23 @@ t('toque escolhe a cidade perto e ignora toque no oceano', () => {
 t('sombra de relevo: encosta p/ luz clareia, oposta escurece, com teto', () => {
   assert(M.sombraRelevo(-50, -50) > 1);
   assert(M.sombraRelevo(50, 50) < 1);
-  assert.equal(M.sombraRelevo(-1e6, -1e6), 1.35);
-  assert.equal(M.sombraRelevo(1e6, 1e6), 0.55);
+  assert.equal(M.sombraRelevo(-1e6, -1e6), 1.45);
+  assert.equal(M.sombraRelevo(1e6, 1e6), 0.42);
 });
 
 t('cor do pixel: rio vira azul, costa escurece, neve no alto', () => {
   const rio = M.corPixel({ alt: 100, river: 0.9 }, [0.2, 0.5, 0.2], 0, 0, false);
   assert(rio[2] > rio[0] + 80, 'rio azul ' + rio);
-  const mar = M.corPixel({ alt: -100, river: 0 }, [0.1, 0.5, 0.58], 0, 0, false);
-  const costa = M.corPixel({ alt: -100, river: 0 }, [0.1, 0.5, 0.58], 0, 0, true);
-  assert(costa[1] < mar[1], 'costa mais escura que o mar aberto');
+  const mar = M.corPixel({ alt: -800, river: 0 }, [0.1, 0.5, 0.58], 0, 0, false);
+  assert(mar[2] > mar[0] + 80 && mar[2] > mar[1], 'mar azul-marinho ' + mar);
+  const plataforma = M.corPixel({ alt: -20, river: 0 }, [0.1, 0.5, 0.58], 0, 0, true);
+  assert(plataforma[1] > mar[1] + 60, 'plataforma/borda clara ' + plataforma);
+  const areia = M.corPixel({ alt: 10, river: 0 }, [0.2, 0.5, 0.2], 0, 0, false, true);
+  assert(areia[0] > areia[2] + 60, 'costa areia ' + areia);
+  const serra = M.corPixel({ alt: 2200, river: 0 }, [0.2, 0.5, 0.2], 0, 0, false);
+  const varzea = M.corPixel({ alt: 150, river: 0 }, [0.2, 0.5, 0.2], 0, 0, false);
+  assert(serra[0] > varzea[0] && serra[1] < varzea[1],
+    'serra marrom vs varzea verde ' + serra + ' ' + varzea);
   const neve = M.corPixel({ alt: 4700, river: 0 }, [0.4, 0.4, 0.4], 0, 0, false);
   assert(neve[0] > 220 && neve[2] > 220, 'neve ' + neve);
 });
