@@ -1300,8 +1300,9 @@ function ajustarPortosTerra() {
       for (let k = 0; k < nAng; k++) {
         const t = k / nAng * Math.PI * 2;
         const x = p.wx + Math.cos(t) * r, z = p.wz + Math.sin(t) * r;
-        const alt = sampleTMap(x, z).alt;
-        if (alt < 10 || alt > 420) continue;
+        const sPorto = sampleTMap(x, z);
+        const alt = sPorto.alt;
+        if (alt < 10 || alt > 420 || sPorto.river > 0.20) continue;
         let cercado = true;
         for (let j = 0; j < 8 && cercado; j++) {
           const u = j / 8 * Math.PI * 2;
@@ -2197,19 +2198,19 @@ function initGL(note) {
   const vs = `#version 300 es
   layout(location=0) in vec3 pos; layout(location=1) in vec3 col;
   layout(location=2) in vec4 aMat; // (declive, alt m, neve, foz) — world.js, igual nos 2 meshes
+  layout(location=3) in float aRio; // mascara/profundidade do rio (0..1) em qualquer altitude
   uniform mat4 mvp; uniform float time; uniform float vento;
-  out vec3 vcol; out vec3 vpos; out vec4 vmat;
+  out vec3 vcol; out vec3 vpos; out vec4 vmat; out float vrio;
   vec3 ondaGerstner(vec2 xz, vec2 dir, float k, float amp, float vel, float q){
     float fase=k*dot(dir,xz)-vel*time;
     return vec3(q*amp*dir.x*cos(fase), amp*sin(fase), q*amp*dir.y*cos(fase));
   }
   void main(){
-    vcol=col; vmat=aMat; vec3 p=pos;
+    vcol=col; vmat=aMat; vrio=aRio; vec3 p=pos;
     bool agua=col.b>col.r+0.12 && col.b>col.g;
-    // Só mar dentro do mapa: rio (y>=0,34) e quad do oceano (+-4000, sem
-    // vértice p/ deslocar) ficam parados; o fragmento dá normal/glitter
-    // p/ todos. Areia não é água: a linha d'água respira contra a praia.
-    if(agua && pos.y<0.10 && abs(pos.x)<520.0 && abs(pos.z)<520.0){
+    // Só mar dentro do mapa: rio (vrio>0) e quad do oceano (+-4000, sem
+    // vértice p/ deslocar) ficam parados; o fragmento dá normal/fluxo/glitter.
+    if(agua && aRio<0.08 && pos.y<0.10 && abs(pos.x)<520.0 && abs(pos.z)<520.0){
       float amp=mix(0.6,1.1,vento); // QUAL.vento: Baixo mar calmo, Alto mar vivo
       p+=ondaGerstner(pos.xz,vec2(-0.7071,-0.7071),0.20,0.050*amp,0.55,0.38);
       p+=ondaGerstner(pos.xz,vec2(-0.94,-0.34),0.37,0.022*amp,0.78,0.30);
@@ -2217,7 +2218,7 @@ function initGL(note) {
     vpos=p; gl_Position=mvp*vec4(p,1.0);
   }`;
   const fs = `#version 300 es
-  precision highp float; in vec3 vcol; in vec3 vpos; in vec4 vmat; uniform sampler2D detail; uniform float time; uniform float vento; uniform float uGrade; uniform float uTerreno; out vec4 o;
+  precision highp float; in vec3 vcol; in vec3 vpos; in vec4 vmat; in float vrio; uniform sampler2D detail; uniform float time; uniform float vento; uniform float uGrade; uniform float uTerreno; out vec4 o;
   ${GLSL_NEVOA}${GLSL_GRADE}
   float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
@@ -2237,49 +2238,9 @@ function initGL(note) {
     float det=texture(detail,vpos.xz*0.004).a*0.45+texture(detail,vpos.xz*0.03).b*0.35+texture(detail,vpos.xz*0.22).b*0.2; // G1: .r/.g=normal, ruido=.a/.b
     vec3 col=vcol*(0.92+0.16*det);
     vec3 luar=vec3(0.0);
-    if(vcol.b>vcol.r+0.12 && vcol.b>vcol.g){
-      float mar=1.0-smoothstep(0.08,0.22,vpos.y); // 1=mar, 0=rio (rio nasce alt>=28)
-      // Profundidade pela cor do bioma (world.js): canal verde alto =
-      // turquesa raso de Kuralis, baixo = azul profundo; foz barrenta e
-      // baía teal de Mandlav caem no meio sozinhos, sem máscara nova.
-      float raso=clamp((vcol.g-0.32)/0.20,0.0,1.0);
-      vec3 V=uCamPos-vpos; float dCam=length(V); V/=max(dCam,0.001);
-      float marFade=clamp(135.0/max(dCam,1.0),0.06,1.0); // longe: corta moire em todas as ondas
-      float chopFade=marFade*marFade;
-      float forca=mix(0.6,1.1,vento)*mix(0.30,1.0,mar); // rio: ondulação mansa
-      vec3 onda=derivadaOnda(vpos.xz,vec2(-0.7071,-0.7071),0.20,0.10*marFade,0.55,0.34)
-              + derivadaOnda(vpos.xz,vec2(-0.94,-0.34),0.55,0.13*marFade,0.95,0.28)
-              + derivadaOnda(vpos.xz,vec2(-0.34,-0.94),1.35,0.15*chopFade,1.55,0.22);
-      if(vento>0.5) onda+=derivadaOnda(vpos.xz,vec2(-0.83,-0.55),3.10,0.12*chopFade,2.40,0.16);
-      vec2 slope=onda.xy*forca;
-      float crista=clamp(onda.z,0.0,1.15);
-      vec3 N=normalize(vec3(-slope.x,1.0,-slope.y));
-      col*=0.97+0.20*(max(dot(N,uSolDir),0.0)-max(uSolDir.y,0.0)); // face p/ o sol acende (ref = elevacao atual)
-      // Fresnel: de cima vê o turquesa do fundo, rasante espelha o céu.
-      float fv=1.0-max(dot(N,V),0.0); float fres=0.03+0.97*fv*fv*fv*fv*fv; // pow(x,5) sem SFU
-      vec3 ceu=mix(uCeuBaixo,uCeuAlto,clamp(N.y*0.5,0.0,1.0)); // fresnel espelha o ceu da hora
-      col=mix(col,ceu,clamp(fres*0.65,0.0,0.65)*mar);
-      // Glitter: especular fechado (faísca) + véu largo (caminho do sol).
-      float ndh=max(dot(N,normalize(V+uSolDir)),0.0);
-      col+=vec3(1.0,0.88,0.66)*uSolTinta*uSolForca*(pow(ndh,260.0)*1.6+pow(ndh,36.0)*0.16)*mix(0.35,1.0,mar);
-      // Caminho da lua (lua = -solDir): prateado, somado pos-ambiente
-      // em luar p/ nao apagar no azul da noite.
-      if(uNoite>0.01){
-        float ndhL=max(dot(N,normalize(V-uSolDir)),0.0);
-        luar=vec3(0.75,0.82,0.95)*uNoite*(pow(ndhL,260.0)*0.9+pow(ndhL,36.0)*0.10)*mix(0.35,1.0,mar);
-      }
-      // Espuma em renda: banda que viaja p/ a margem no espaço do raso
-      // (contorno paralelo à costa em qualquer porto, sem SDF), quebra
-      // na crista do Gerstner, tudo recortado pela renda de noise+detalhe.
-      float renda=noise(vpos.xz*0.85+vec2(time*0.22))*0.65
-                 +texture(detail,vpos.xz*0.045+vec2(time*0.006)).b*0.35;
-      float banda=0.5+0.5*sin(time*0.85-raso*16.0+renda*5.0);
-      float margem=smoothstep(0.68,0.96,raso)*smoothstep(0.35,0.85,banda);
-      float quebra=smoothstep(0.78,1.05,crista)*(0.25+0.75*raso);
-      float espuma=clamp(margem*0.95+quebra*0.75,0.0,1.0)
-                  *smoothstep(0.38,0.72,renda)*mar*(1.0-smoothstep(120.0,520.0,dCam));
-      col=mix(col,vec3(0.94,0.98,1.0),espuma*0.82);
-    } else if(vmat.y>0.0){
+    float ehRio=smoothstep(0.08,0.26,vrio)*(1.0-smoothstep(0.42,0.68,vmat.x));
+    bool ehMarCol=vcol.b>vcol.r+0.12 && vcol.b>vcol.g;
+    if(vmat.y>0.0 && ehRio<0.999){
       // Material de paisagem por pixel (espelho de mascarasTerreno):
       // rocha exposta por declive, areia/molhado por altura sobre a
       // agua, neve ja misturada no canto (altitude+declive+face S/SW
@@ -2292,6 +2253,7 @@ function initGL(note) {
       float a=vmat.y+(detT-0.5)*7.0;
       float mRocha=smoothstep(0.26,0.55,d)*0.78*smoothstep(8.0,60.0,vmat.y)*(1.0-vmat.z*0.85);
       float mMolhado=(1.0-smoothstep(1.5,9.0,a))*smoothstep(-2.0,0.5,a);
+      float mMolhadoRio=smoothstep(0.03,0.20,vrio)*(1.0-ehRio);
       float mAreia=(1.0-smoothstep(20.0,52.0,a))*smoothstep(2.0,10.0,a)*0.55*(1.0-vmat.w*0.35);
       float lum=dot(vcol,vec3(0.2126,0.7152,0.0722));
       float escala=clamp(lum/0.38,0.30,1.02); // teto ~1: areia/neve ja claras nao estouram
@@ -2306,13 +2268,92 @@ function initGL(note) {
       float estrato=0.94+0.10*sin(vmat.y*0.045+detT*3.0);
       vec3 corRocha=mix(vec3(0.48,0.40,0.32),vec3(0.45,0.42,0.40),smoothstep(1700.0,2600.0,vmat.y))*escala*estrato;
       col=mix(col,corRocha*grao,mRocha);
-      // Margem molhada: escurece e esfria a areia/lama junto a linha
-      // d'agua (a espuma do item 1 respira do outro lado dela).
-      col=mix(col,col*vec3(0.58,0.66,0.72),mMolhado*0.85);
+      // Margem molhada: escurece e esfria a areia/pedra na linha d'agua e beira de rio.
+      col=mix(col,col*vec3(0.52,0.60,0.64),max(mMolhado*0.85,mMolhadoRio*0.90));
       // Neve: sombra azulada nos graos baixos do detalhe, sem empurrar
       // b-r p/ a faixa da agua no canto (deteccao ja foi em vcol).
       col=mix(col,col*vec3(0.96,0.99,1.02),vmat.z*(1.0-detT)*0.5);
       if(uTerreno>0.75&&vmat.z>0.01) col+=vmat.z*pow(noise(vpos.xz*2.7),8.0)*0.10; // brilho de gelo Medio/Alto, so onde ha neve
+    }
+    if(ehRio>0.005 || (ehMarCol && vpos.y<0.22)){
+      float mar=ehMarCol ? (1.0-smoothstep(0.08,0.22,vpos.y))*(1.0-ehRio) : 0.0;
+      float pesoAgua=clamp(mar+ehRio,0.0,1.0);
+      float raso=clamp((vcol.g-0.32)/0.20,0.0,1.0);
+      vec3 V=uCamPos-vpos; float dCam=length(V); V/=max(dCam,0.001);
+      float marFade=clamp(135.0/max(dCam,1.0),0.06,1.0); // longe: corta moire em todas as ondas
+      float chopFade=marFade*marFade;
+      vec2 fluxo=vec2(0.7071,-0.7071); // correnteza NE rumo a Barra do Talavai
+      vec2 perp=vec2(0.7071,0.7071);
+      float forca=mix(0.6,1.1,vento)*mix(0.70,1.0,mar);
+      vec3 ondaRio=vec3(0.0);
+      vec3 ondaMar=vec3(0.0);
+      if(ehRio>0.005){
+        // Far Cry 4: agua esmeralda-jade profunda (zero ciano estourado, zero cisalhamento).
+        float prof=smoothstep(0.18,0.88,vrio);
+        float caustica=1.0;
+        if(uTerreno>0.75 && prof<0.92 && dCam<260.0){
+          vec2 uvC=vpos.xz*0.42-fluxo*(time*0.55);
+          caustica=0.92+0.16*noise(uvC)*(1.0-prof)*(1.0-smoothstep(120.0,260.0,dCam));
+        }
+        vec3 corRasa=vec3(0.08,0.31,0.28)*caustica;
+        vec3 corFunda=vec3(0.015,0.11,0.17);
+        vec3 corRio=mix(corRasa,corFunda,prof);
+        corRio=mix(corRio,vec3(0.07,0.20,0.19),vmat.w*0.58);
+        col=mix(col,corRio,ehRio);
+        float dRio=smoothstep(0.10,0.26,vmat.x)*(1.0-smoothstep(0.32,0.50,vmat.x));
+        float agRio=(1.0+dRio*0.65)*marFade;
+        ondaRio=derivadaOnda(vpos.xz,fluxo,0.30,0.11*agRio,1.45,0.42)
+               +derivadaOnda(vpos.xz,vec2(0.922,-0.387),0.82,0.11*agRio*marFade,2.05,0.34);
+        if(vento>0.5) ondaRio+=derivadaOnda(vpos.xz,vec2(0.354,-0.935),1.65,0.09*chopFade,2.65,0.24);
+      }
+      if(mar>0.005){
+        ondaMar=derivadaOnda(vpos.xz,vec2(-0.7071,-0.7071),0.20,0.10*marFade,0.55,0.34)
+               +derivadaOnda(vpos.xz,vec2(-0.94,-0.34),0.55,0.13*marFade,0.95,0.28)
+               +derivadaOnda(vpos.xz,vec2(-0.34,-0.94),1.35,0.15*chopFade,1.55,0.22);
+        if(vento>0.5) ondaMar+=derivadaOnda(vpos.xz,vec2(-0.83,-0.55),3.10,0.12*chopFade,2.40,0.16);
+      }
+      vec3 onda=mix(ondaRio,ondaMar,mar/max(pesoAgua,1e-4));
+      vec2 slope=onda.xy*forca;
+      float crista=clamp(onda.z,0.0,1.15);
+      vec3 N=normalize(vec3(-slope.x,1.0,-slope.y));
+      col*=mix(1.0,0.97+0.20*(max(dot(N,uSolDir),0.0)-max(uSolDir.y,0.0)),pesoAgua);
+      // Fresnel: contido no rio e atenuado a noite (evita halo ciano neon).
+      float fv=1.0-max(dot(N,V),0.0); float fres=0.03+0.97*fv*fv*fv*fv*fv;
+      vec3 ceu=mix(uCeuBaixo,uCeuAlto,clamp(N.y*0.5,0.0,1.0));
+      float fresRio=clamp(fres*mix(0.24,0.44,uSolForca),0.0,0.44)*ehRio;
+      float fresMar=clamp(fres*0.65,0.0,0.65)*mar;
+      col=mix(col,ceu,clamp(fresRio+fresMar,0.0,0.65));
+      // Glitter solar seguro p/ Adreno: contido no rio (evita estouro branco no bloom das 14h).
+      vec3 Hs=V+uSolDir; Hs/=max(length(Hs),1e-4);
+      float ndh=max(dot(N,Hs),1e-4);
+      float brilhoSol=pow(ndh,260.0)*mix(0.48,1.55,mar)+pow(ndh,34.0)*mix(0.05,0.16,mar);
+      col+=vec3(1.0,0.89,0.68)*uSolTinta*uSolForca*min(brilhoSol,mix(0.55,2.0,mar))*pesoAgua;
+      // Caminho da lua (lua = -solDir): prateado, somado pos-ambiente em luar.
+      if(uNoite>0.01){
+        vec3 Hl=V-uSolDir; Hl/=max(length(Hl),1e-4);
+        float ndhL=max(dot(N,Hl),1e-4);
+        luar=vec3(0.75,0.82,0.95)*uNoite*(pow(ndhL,260.0)*0.85+pow(ndhL,34.0)*0.10)*mix(0.55,1.0,mar)*pesoAgua;
+      }
+      if(ehRio>0.005){
+        // Espuma fina so em corredeiras suaves e bordas (sem pintar paredao de branco).
+        float profR=smoothstep(0.20,0.88,vrio);
+        float corr=smoothstep(0.10,0.24,vmat.x)*(1.0-smoothstep(0.32,0.50,vmat.x))*profR;
+        float margemRio=smoothstep(0.18,0.30,vrio)*(1.0-smoothstep(0.30,0.46,vrio));
+        float estria=noise(vec2(dot(vpos.xz,perp)*0.65,dot(vpos.xz,fluxo)*0.16-time*1.15));
+        float espumaRio=clamp((corr*0.65+margemRio*0.32)*smoothstep(0.56,0.86,estria),0.0,0.46)
+          *ehRio*(1.0-smoothstep(120.0,420.0,dCam));
+        col=mix(col,vec3(0.76,0.88,0.87),espumaRio*mix(0.35,1.0,uSolForca));
+      }
+      if(mar>0.005){
+        float renda=noise(vpos.xz*0.85+vec2(time*0.22))*0.65
+                   +texture(detail,vpos.xz*0.045+vec2(time*0.006)).b*0.35;
+        float banda=0.5+0.5*sin(time*0.85-raso*16.0+renda*5.0);
+        float margem=smoothstep(0.68,0.96,raso)*smoothstep(0.35,0.85,banda);
+        float quebra=smoothstep(0.78,1.05,crista)*(0.25+0.75*raso);
+        float espuma=clamp(margem*0.95+quebra*0.75,0.0,1.0)
+                    *smoothstep(0.38,0.72,renda)*mar*(1.0-smoothstep(120.0,520.0,dCam));
+        col=mix(col,vec3(0.94,0.98,1.0),espuma*0.82);
+      }
     }
     col=col*uAmbiente+luar; // tinta global pos-material, pre-nevoa
     col=nevoa(col,vpos);
@@ -2498,7 +2539,7 @@ function initGL(note) {
     solDir: gl.getUniformLocation(skyProg, 'uSolDir'), tom: gl.getUniformLocation(skyProg, 'uTom'),
     ...locsTinta(skyProg) };
   const Q = QUAL[S.qualidade];
-  const G = Q.G, verts = [], cols = [], mats = [], idx = [];
+  const G = Q.G, verts = [], cols = [], mats = [], rios = [], idx = [];
   const at = (x, z) => { const gx = Math.min(511, Math.floor(x / G * 512)), gz = Math.min(511, Math.floor(z / G * 512)); const i = (gz * 512 + gx) * 4;
     return [tMapData[i], tMapData[i + 1], tMapData[i + 2]]; };
   for (let z = 0; z <= G; z++) for (let x = 0; x <= G; x++) {
@@ -2533,6 +2574,7 @@ function initGL(note) {
     // aMat do material por pixel: mesma fonte no patch (declive/neve do
     // corAltitude, altitude crua, peso da foz) — mascara igual nos dois.
     mats.push(altCor ? altCor[5] : 0, alt, altCor ? altCor[4] : 0, pesoFoz(wx, wz));
+    rios.push(alt < 0 ? 0 : river);
   }
   for (let z = 0; z < G; z++) for (let x = 0; x < G; x++) {
     const a = z * (G + 1) + x, b = a + 1, c2 = a + G + 1, d = c2 + 1;
@@ -2541,24 +2583,25 @@ function initGL(note) {
   function buffer(data, type) { const b = gl.createBuffer();
     gl.bindBuffer(type || gl.ARRAY_BUFFER, b); gl.bufferData(type || gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; }
   const vbo = buffer(new Float32Array(verts)), cbo = buffer(new Float32Array(cols));
-  const mbo = buffer(new Float32Array(mats));
+  const mbo = buffer(new Float32Array(mats)), rbo = buffer(new Float32Array(rios));
   const ibo = buffer(new Uint32Array(idx), gl.ELEMENT_ARRAY_BUFFER);
   const PATCH = Q.patch;
   const patchVerts = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
   const patchCols = new Float32Array((PATCH + 1) * (PATCH + 1) * 3);
   const patchMats = new Float32Array((PATCH + 1) * (PATCH + 1) * 4);
+  const patchRios = new Float32Array((PATCH + 1) * (PATCH + 1));
   const patchIdx = [];
   for (let z = 0; z < PATCH; z++) for (let x = 0; x < PATCH; x++) {
     const a = z * (PATCH + 1) + x, b = a + 1, c2 = a + PATCH + 1, d = c2 + 1;
     patchIdx.push(a, c2, b, b, c2, d);
   }
-  const patchVbo = buffer(patchVerts), patchCbo = buffer(patchCols), patchMbo = buffer(patchMats);
+  const patchVbo = buffer(patchVerts), patchCbo = buffer(patchCols), patchMbo = buffer(patchMats), patchRbo = buffer(patchRios);
   const patchIbo = buffer(new Uint32Array(patchIdx), gl.ELEMENT_ARRAY_BUFFER);
   let patchCx = 1e9, patchCz = 1e9, patchSize = 0;
   function updatePatch(size) {
     if (Math.abs(S.centerX - patchCx) < Math.max(size * 0.08, 1.2) && Math.abs(S.centerZ - patchCz) < Math.max(size * 0.08, 1.2) && Math.abs(size - patchSize) < Math.max(size * 0.15, 2)) return; // piso absoluto: perto, sem recomputar quase todo frame
     patchCx = S.centerX; patchCz = S.centerZ; patchSize = size;
-    let n = 0, m = 0;
+    let n = 0, m = 0, ri = 0;
     for (let z = 0; z <= PATCH; z++) for (let x = 0; x <= PATCH; x++) {
       const wx = S.centerX + (x / PATCH - 0.5) * size, wz = S.centerZ + (z / PATCH - 0.5) * size;
       const s2 = sampleTMap(wx, wz);
@@ -2577,13 +2620,15 @@ function initGL(note) {
       // aMat identico ao global (s2.alt cru, sem micro-relevo/offset).
       patchMats[m] = altCor ? altCor[5] : 0; patchMats[m + 1] = s2.alt;
       patchMats[m + 2] = altCor ? altCor[4] : 0; patchMats[m + 3] = pesoFoz(wx, wz);
-      n += 3; m += 4;
+      patchRios[ri] = s2.alt < 0 ? 0 : s2.river;
+      n += 3; m += 4; ri += 1;
     }
     // bufferSubData: buffers ja nasceram no tamanho cheio; bufferData
     // realocava na GPU a cada movimento do patch.
     gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, patchVerts);
     gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, patchCols);
     gl.bindBuffer(gl.ARRAY_BUFFER, patchMbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, patchMats);
+    gl.bindBuffer(gl.ARRAY_BUFFER, patchRbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, patchRios);
   }
   // Quad do oceano abaixo do fundo clampado do mesh (-40 m = -0,48 Y):
   // antes a -0,25 ele escondia tudo abaixo de ~-21 m e o gradiente
@@ -2595,6 +2640,7 @@ function initGL(note) {
   const oceanCols = new Float32Array([0.08, 0.32, 0.55, 0.08, 0.32, 0.55, 0.08, 0.32, 0.55, 0.08, 0.32, 0.55]);
   const oceanVbo = buffer(oceanVerts), oceanCbo = buffer(oceanCols);
   const oceanMbo = buffer(new Float32Array([0, -50, 0, 0, 0, -50, 0, 0, 0, -50, 0, 0, 0, -50, 0, 0])); // alt<0: material de terra nao liga
+  const oceanRbo = buffer(new Float32Array([0, 0, 0, 0]));
   // Cone bipiramide INDEXADO: mesmos 18 triangulos de sempre, mas 20
   // vertices unicos em vez de 54 — o vertex shader (atan/sin/hash por
   // vertice) roda ~1/3 das vezes por instancia via cache pos-transform.
@@ -2636,7 +2682,7 @@ function initGL(note) {
     const gx = Math.floor(rnd() * 512), gz = Math.floor(rnd() * 512);
     const i = (gz * 512 + gx) * 4;
     const alt = tMapData[i], moist = tMapData[i + 1];
-    if (alt < 20 || alt > 1900 || moist < 0.32 || rnd() > moist) continue;
+    if (alt < 20 || alt > 1900 || moist < 0.32 || tMapData[i + 2] > 0.16 || rnd() > moist) continue;
     const wx = (gx / 512 - 0.5) * 1000, wz = (gz / 512 - 0.5) * 1000;
     let size, col, species;
     if (alt < 120 && moist > 0.55) { species = 1; size = 2.2 + rnd(); col = [0.07, 0.40, 0.22]; }
@@ -3351,9 +3397,11 @@ function initGL(note) {
       col=mix(col,corMata,mata*0.75); mataFator=mata;
       vec2 dCanal=abs(mod(p+16.0,32.0)-16.0);
       float canal=1.0-smoothstep(1.0,1.7,min(dCanal.x,dCanal.y));
+      float canalCentro=1.0-smoothstep(0.0,1.25,min(dCanal.x,dCanal.y));
       float margem=(1.0-smoothstep(1.7,2.6,min(dCanal.x,dCanal.y)))-canal;
-      col=mix(col,col*vec3(0.62,0.68,0.70),margem*forcaTalhao*0.82); // margem molhada
-      col=mix(col,vec3(0.08,0.26,0.30),canal*forcaTalhao*0.95);
+      col=mix(col,col*vec3(0.54,0.62,0.64),margem*forcaTalhao*0.86); // margem umida escura
+      vec3 corCanal=mix(vec3(0.14,0.40,0.38),vec3(0.03,0.16,0.22),canalCentro);
+      col=mix(col,corCanal,canal*forcaTalhao*0.96);
       aguaLocal=max(aguaLocal,canal*forcaTalhao);
     }
     // Centro autoral Kuralis (frente 3): patios agroindustriais e horta
@@ -3472,16 +3520,19 @@ function initGL(note) {
     // fresnel de ceu e glint de sol, zero FBO novo.
     if(aguaLocal>0.01){
       vec3 Vw=normalize(uCamLocal-vpos);
-      float o1=sin(p.x*1.7+uTempo*1.1)*0.5+sin(p.y*2.3-uTempo*0.9)*0.5;
-      float o2=(tMic.r-0.5)*0.6+o1*0.25;
-      vec3 Nw=normalize(vec3(o2*0.22,1.0,cos(p.x*1.4-p.y*1.9+uTempo*1.3)*0.16));
+      float o1=sin((p.x-uTempo*1.45)*1.7)*0.5+sin((p.y+uTempo*1.15)*2.3)*0.5;
+      float o2=(tMic.r-0.5)*0.6+o1*0.30;
+      vec3 Nw=normalize(vec3(o2*0.26,1.0,cos((p.x-p.y)*1.5-uTempo*1.6)*0.20));
       float fvW=1.0-max(dot(Nw,Vw),0.0);
       float fresW=0.04+0.96*fvW*fvW*fvW*fvW;
       vec3 reflexoCeu=mix(uCeuBaixo,uCeuAlto,0.35);
-      col=mix(col,reflexoCeu*mix(0.35,1.0,uSolForca+uNoite*0.35),fresW*0.58*aguaLocal);
-      float ndhW=max(dot(Nw,normalize(Vw+uSolDir)),0.0);
+      col=mix(col,reflexoCeu*mix(0.35,1.0,uSolForca+uNoite*0.35),fresW*0.52*aguaLocal);
+      vec3 Hw=Vw+uSolDir; Hw/=max(length(Hw),1e-4);
+      float ndhW=max(dot(Nw,Hw),1e-4);
       float g2=ndhW*ndhW; float g4=g2*g2; float g16=g4*g4; g16=g16*g16;
-      col+=vec3(1.0,0.90,0.72)*uSolTinta*uSolForca*g16*g16*1.15*aguaLocal;
+      col+=vec3(1.0,0.90,0.72)*uSolTinta*uSolForca*g16*g16*1.25*aguaLocal;
+      float espumaL=smoothstep(0.66,0.92,0.5+0.5*o1)*(1.0-smoothstep(0.75,1.0,aguaLocal));
+      col=mix(col,vec3(0.84,0.92,0.93)*uAmbiente,espumaL*0.32*aguaLocal*(1.0-mTanque));
     }
     // Nevoa em metros + veu da troca (esconde a materializacao do chao).
     vec3 dir=(vpos-uCamLocal)/max(distCam,0.001);
@@ -6078,23 +6129,29 @@ function initGL(note) {
     gl.vertexAttribDivisor(1, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, mbo); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(2, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, rbo); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(3, 0);
     if (S.dist < qual.patchDist) {
       updatePatch(tamanhoPatch(S.dist));
       gl.bindBuffer(gl.ARRAY_BUFFER, patchVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, patchCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, patchMbo); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, patchRbo); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, patchIbo);
       gl.drawElements(gl.TRIANGLES, patchIdx.length, gl.UNSIGNED_INT, 0);
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, mbo); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, rbo); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, oceanVbo); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, oceanCbo); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, oceanMbo); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, oceanRbo); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disableVertexAttribArray(3);
     gl.useProgram(treeProg);
     gl.uniformMatrix4fv(treeU.mvp, false, m);
     gl.uniform1f(treeU.time, now / 1000);

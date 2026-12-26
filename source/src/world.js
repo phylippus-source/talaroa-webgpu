@@ -124,11 +124,7 @@ function generateWorld(cfg = GEO) {
             tMapData[i + 1] = moist;
 
             let river = 0;
-            if (_hmImg) {
-                // On the real Nano Banana heightmap, do NOT stamp the old procedural river lines
-                // across mountain cliffs — only allow water subtly in true very-low basins/deltas.
-                river = alt >= 0 && alt < 18 ? (1 - alt / 18) * 0.65 : 0;
-            } else {
+            if (!_hmImg) {
                 let vRift = -15 + 28 * Math.sin(u * 0.009) + 12 * Math.sin(u * 0.023 + 1.7);
                 let sig = 2.5 + 6 * smoothstep(0, 520, u);
                 let edge = smoothstep(-260, -240, u) * smoothstep(530, 500, u);
@@ -145,6 +141,108 @@ function generateWorld(cfg = GEO) {
             tMapData[i + 2] = river;
 
             tMapData[i] = alt;
+        }
+    }
+
+    if (_hmImg) {
+        // Real heightmap: extract connected carved valley channels (Talavai & main delta)
+        // across valley altitudes (g=10 is already ~20 m, so alt<18 missed the whole river).
+        // Prunes isolated cliff pools/specks via BFS and caps carving to avoid canyon walls.
+        const cand = new Float32Array(TMAP * TMAP);
+        const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+        const rads = [2, 4, 7];
+        for (let z = 4; z < TMAP - 4; z++) {
+            for (let x = 4; x < TMAP - 4; x++) {
+                const idx = z * TMAP + x;
+                const a = altMap[idx];
+                if (a < 0) continue; // ocean
+                const gv = _hmImg[idx];
+                const wxk = ((x + 0.5) / TMAP - 0.5) * WORLD_KM;
+                const wzk = ((z + 0.5) / TMAP - 0.5) * WORLD_KM;
+                const foz = pesoFoz(wxk, wzk);
+                let rDelta = 0;
+                if (gv <= 16 && foz > 0.12) {
+                    rDelta = smoothstep(17, 10, gv) * 0.95 * smoothstep(0.12, 0.35, foz);
+                }
+                let best = 0;
+                for (let d = 0; d < 4; d++) {
+                    const dx = dirs[d][0], dy = dirs[d][1];
+                    for (let ri = 0; ri < 3; ri++) {
+                        const rad = rads[ri];
+                        const xx1 = x + dx * rad, yy1 = z + dy * rad;
+                        const xx2 = x - dx * rad, yy2 = z - dy * rad;
+                        if (xx1 < 0 || xx1 >= TMAP || yy1 < 0 || yy1 >= TMAP ||
+                            xx2 < 0 || xx2 >= TMAP || yy2 < 0 || yy2 >= TMAP) continue;
+                        const p1 = _hmImg[yy1 * TMAP + xx1];
+                        const p2 = _hmImg[yy2 * TMAP + xx2];
+                        if (p1 > 8 && p2 > 8) {
+                            const rise = Math.min(p1 - gv, p2 - gv);
+                            if (rise > best) best = rise;
+                        }
+                    }
+                }
+                const altFade = 1 - smoothstep(560, 860, a);
+                const thrLo = gv <= 28 ? 4.0 : 7.5;
+                const rTrench = smoothstep(thrLo, thrLo + 12.0, best) * altFade;
+                cand[idx] = Math.max(rDelta, rTrench);
+            }
+        }
+        // Connected-component pruning: keep only real river systems (>= 100 texels)
+        const vis = new Uint8Array(TMAP * TMAP);
+        const clean = new Float32Array(TMAP * TMAP);
+        const queue = new Int32Array(TMAP * TMAP);
+        const comp = new Int32Array(TMAP * TMAP);
+        for (let i = 0; i < TMAP * TMAP; i++) {
+            if (vis[i] || cand[i] <= 0.18) continue;
+            let qHead = 0, qTail = 0, cLen = 0;
+            queue[qTail++] = i;
+            vis[i] = 1;
+            while (qHead < qTail) {
+                const cur = queue[qHead++];
+                comp[cLen++] = cur;
+                const cx = cur % TMAP, cz = (cur - cx) / TMAP;
+                for (let dy = -1; dy <= 1; dy++) {
+                    const nz = cz + dy;
+                    if (nz < 0 || nz >= TMAP) continue;
+                    for (let dx = -1; dx <= 1; dx++) {
+                        if (dx === 0 && dy === 0) continue;
+                        const nx = cx + dx;
+                        if (nx < 0 || nx >= TMAP) continue;
+                        const ni = nz * TMAP + nx;
+                        if (!vis[ni] && cand[ni] > 0.18) {
+                            vis[ni] = 1;
+                            queue[qTail++] = ni;
+                        }
+                    }
+                }
+            }
+            if (cLen >= 100) {
+                for (let k = 0; k < cLen; k++) clean[comp[k]] = cand[comp[k]];
+            }
+        }
+        // Soften banks, boost riparian moisture only on dry banks, and carve gentle riverbed depth
+        // without crossing the 28 m beach threshold or creating sheer vertical notches.
+        for (let z = 1; z < TMAP - 1; z++) {
+            for (let x = 1; x < TMAP - 1; x++) {
+                const idx = z * TMAP + x;
+                const origAlt = altMap[idx];
+                if (origAlt < 0) continue;
+                const c = clean[idx];
+                const mxN = Math.max(clean[idx - 1], clean[idx + 1], clean[idx - TMAP], clean[idx + TMAP]);
+                const avg = (c * 2 + clean[idx - 1] + clean[idx + 1] + clean[idx - TMAP] + clean[idx + TMAP]) / 6;
+                const altClamp = 1 - smoothstep(680, 920, origAlt);
+                const r = Math.min(1, Math.max(c, mxN * 0.45, avg * 1.1)) * altClamp;
+                tMapData[idx * 4 + 2] = r;
+                if (r > 0.05 && r <= 0.25) {
+                    tMapData[idx * 4 + 1] = Math.min(1, tMapData[idx * 4 + 1] + r * 0.20);
+                }
+                if (r > 0.18 && origAlt > 14) {
+                    const floorAlt = origAlt >= 28 ? 28 : 6;
+                    const carved = Math.max(floorAlt, origAlt - Math.min(28, r * r * 30));
+                    altMap[idx] = carved;
+                    tMapData[idx * 4] = carved;
+                }
+            }
         }
     }
 
@@ -226,9 +324,14 @@ function corTerrenoBase(alt, moist, river, wx, wz) {
         }
         return c;
     }
-    if (alt < 28) { // praia de diorama, areia clara em Kuralis, lama na foz
+    if (alt < 28) { // praia de diorama, areia clara em Kuralis, lama na foz; rio contínuo até o mar
         let c = misturaCor([0.96, 0.80, 0.52], [0.89, 0.82, 0.64], kur * 0.5);
-        return misturaCor(c, [0.34, 0.27, 0.18], foz * 0.75);
+        c = misturaCor(c, [0.34, 0.27, 0.18], foz * 0.75);
+        if (river > 0.18) {
+            const r = Math.min(1, (river - 0.18) / 0.4);
+            c = misturaCor(c, misturaCor([0.08, 0.31, 0.28], [0.09, 0.24, 0.22], foz * 0.7), r);
+        }
+        return c;
     }
     const k = clamp((moist - 0.25) / 0.5, 0, 1);
     // Grama base: seca oliva -> úmida verde rico (pré-compensada p/ grade).
