@@ -26,7 +26,12 @@ const TalaroaGameHUD = (function () {
         color: var(--pergaminho); cursor: pointer; white-space: nowrap;
         display: flex; gap: 8px; align-items: center; pointer-events: auto;
       }
-      @media (max-width: 600px) { #jogoHud { max-width: calc(100dvw - 210px); overflow: hidden; text-overflow: ellipsis; } }
+      @media (max-width: 600px) { #jogoHud { max-width: calc(100dvw - 210px); overflow: hidden; text-overflow: ellipsis; }
+        /* Avatar ativo: botao de carga (left 132, bottom 14) cruza a placa
+           centrada e cobre "Sitios 0/8" (print 26/12). Placa sobe acima
+           da fileira de botoes; toast/diario sobem junto. */
+        body.avatar-ativo #jogoHud { bottom: calc(70px + env(safe-area-inset-bottom)); }
+        body.avatar-ativo #jogoToast, body.avatar-ativo #jogoDrawer { bottom: calc(114px + env(safe-area-inset-bottom)); } }
       #jogoSites { color: var(--latao); font-weight: bold; }
       #jogoNearest { opacity: 0.85; font: 11px monospace; }
       #jogoToast {
