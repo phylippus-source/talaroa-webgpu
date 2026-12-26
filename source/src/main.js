@@ -2129,8 +2129,8 @@ function initGL(note) {
     vec3 bounce = mix(vec3(0.28, 0.24, 0.16), vec3(0.20, 0.26, 0.14), uTom)
       * (1.0 - hemi) * uSolForca * 0.55;
     // Item 6: sol dourado do barlavento (espelho calorSolKuralis)
-    vec3 sol = vec3(1.18 + 0.10 * uTom, 0.98 - 0.02 * uTom,
-      0.72 - 0.14 * uTom) * uSolTinta * ndl * 1.08;
+    vec3 sol = vec3(1.20 + 0.14 * uTom, 0.98 - 0.04 * uTom,
+      0.70 - 0.22 * uTom) * uSolTinta * ndl * 1.08;
     vec3 crep = uSolTinta * vec3(0.22, 0.14, 0.06) * uSolForca
       * (1.0 - smoothstep(0.15, 0.60, uSolDir.y)); // crepusculo quente (F1)
     vec3 luar = vec3(0.68, 0.78, 0.96) * ndlLua;
@@ -5101,7 +5101,7 @@ function initGL(note) {
   out vec4 o;
   void main(){
     float a = 0.35 * uAlfaPart * uSolForca * (0.25 + 0.75 * uTom)
-      * (0.55 + 0.90 * vAlinh * vAlinh)
+      * (0.85 + 0.90 * vAlinh * vAlinh)
       * (1.0 - smoothstep(0.0, 0.5, length(vuv - 0.5)))
       * smoothstep(1.2, 4.0, vDist);
     if (a < 0.004) discard;
@@ -5178,8 +5178,8 @@ function initGL(note) {
     vec3 dir=vd/max(dist,0.001);
     // Espelho de nevoaFundoKuralis (kuralis.js): borda casa com o chao
     // local enevoado, longe fecha sem apagar a silhueta.
-    float f=0.78+0.15*(1.0-exp(-max(dist-600.0,0.0)/8000.0));
-    vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.93));
+    float f=0.35+0.37*(1.0-exp(-max(dist-600.0,0.0)/8000.0));
+    vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.72));
     vec3 col=mix(vcol,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f3);
     if(uGrade>0.5) col=grade(col);
     o=vec4(col,1.0);
@@ -5201,7 +5201,7 @@ function initGL(note) {
       const alt = Math.max(sm.alt, 0) - datumRecorteM;
       const y = alt * exageroFundoKuralis(r) - (a === 0 ? 3 : 0);
       const c = corTerrenoBase(sm.alt, sm.moist, sm.river, w.wx, w.wz, sm.rota);
-      pos.push(x, y, z); col.push(c[0], c[1], c[2]);
+      pos.push(x, y, z); col.push(c[0] * 0.85, c[1] * 0.85, c[2] * 0.85); // fundo 15% mais escuro que o ceu
       if (a > 0 && i < SEG) {
         const b0 = (a - 1) * (SEG + 1) + i, b1 = a * (SEG + 1) + i;
         idx.push(b0, b1, b0 + 1, b0 + 1, b1, b1 + 1);
