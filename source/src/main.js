@@ -3780,15 +3780,40 @@ function initGL(note) {
   const capsEntorno = ENTORNO_CAPS[nivelSnapshotRecorte]
     || ENTORNO_CAPS.baixo;
   const slotsEntorno = orcRecorte.celulas;
+  // Culling por trecho (25/12, ideia instancia agrupada): autoral
+  // ordenado por quadrante de 128 m (4x4 na celula) + 1 trecho por
+  // slot de entorno (512 m). Draw por subfaixa via offset do atributo
+  // instanciado (WebGL2 nao tem baseInstance); esfera conservadora
+  // (meia-diagonal + margem de altura/extensao) — so pula trecho 100%
+  // fora do frustum ou alem do fade radial 780 m: imagem identica.
+  const quadTrecho = p => {
+    const qx = Math.min(3, Math.max(0, Math.floor((p.x + 256) / 128)));
+    const qz = Math.min(3, Math.max(0, Math.floor((p.z + 256) / 128)));
+    return qz * 4 + qx;
+  };
+  const trechosAutorais = listaOrd => {
+    const trechos = [];
+    listaOrd.forEach((p, k) => {
+      const q = quadTrecho(p), ult = trechos[trechos.length - 1];
+      if (ult && ult.q === q) ult.n++;
+      else { const cx = (q % 4) * 128 - 192,
+          cz = Math.floor(q / 4) * 128 - 192;
+        trechos.push({ q, inicio: k, n: 1, cx, cz, raio: 118,
+          cy: alturaChaoLocalM(cx, cz, datumRecorteM) + 8 }); }
+    });
+    return trechos;
+  };
   const instanciasProp = (lista, afunda, capChunk) => {
     const cap = lista.length + slotsEntorno * capChunk;
     const i1 = new Float32Array(cap * 4), i2 = new Float32Array(cap * 4);
-    lista.forEach((p, k) => {
+    const ord = [...lista].sort((a, b) => quadTrecho(a) - quadTrecho(b));
+    ord.forEach((p, k) => {
       i1.set([p.x, alturaAutoral(p.x, p.z, afunda), p.z, p.rot], k * 4);
       i2.set([p.escala, p.tipo, p.tom, p.hash], k * 4);
     });
     return { i1: buffer(i1), i2: buffer(i2), n: cap,
-      nAutoral: lista.length, afunda, capChunk };
+      nAutoral: lista.length, afunda, capChunk,
+      trechos: trechosAutorais(ord) };
   };
   // Casas: hash escolhido p/ realizar o anexo da zona (varianteAnexo e
   // a mesma conta do shader), estagio variado. Vale p/ autoral e entorno.
@@ -3804,9 +3829,12 @@ function initGL(note) {
   const casaLocalInst = (() => {
     const cap = layoutAutoral.casas.length + slotsEntorno * capsEntorno.casas;
     const i1 = new Float32Array(cap * 4), i2 = new Float32Array(cap * 4);
-    layoutAutoral.casas.forEach((c, k) => preencherCasa(c, i1, i2, k));
+    const ord = [...layoutAutoral.casas]
+      .sort((a, b) => quadTrecho(a) - quadTrecho(b));
+    ord.forEach((c, k) => preencherCasa(c, i1, i2, k));
     return { i1: buffer(i1), i2: buffer(i2), n: cap,
-      nAutoral: layoutAutoral.casas.length, capChunk: capsEntorno.casas };
+      nAutoral: layoutAutoral.casas.length, capChunk: capsEntorno.casas,
+      trechos: trechosAutorais(ord) };
   })();
   const malhaArvore = malhaProp([0]), malhaAgro = malhaProp([1, 2]);
   const malhaMobA = malhaProp([3, 4, 7]), malhaMobB = malhaProp([5, 6]);
@@ -4242,7 +4270,39 @@ function initGL(note) {
     }
     return false;
   }
-  function ligarMalhaLocal(malha, inst) {
+  // Trechos visiveis de um buffer de instancias: quadrantes autorais +
+  // chunks de slot (centro = celula do slot). planos=null desliga o
+  // frustum (so fade radial); margem extra p/ blob (raio+deslocamento).
+  const trechosReuso = [];
+  function trechosVisiveis(inst, planos, margem = 0) {
+    trechosReuso.length = 0;
+    if (!inst.trechos) { // cercas fundidas: 1 instancia, sem trecho
+      trechosReuso.push([0, inst.n]);
+      return trechosReuso;
+    }
+    const cl = S.recorte.centroLocal;
+    const testa = (inicio, n, cx, cy, cz, raio) => {
+      if (!n) return;
+      const r = raio + margem;
+      // Alem do fade radial (alfa 0 a 780 m do centro): pixel nenhum.
+      if (Math.hypot(cx - cl.x, cz - cl.z) - r > 790) return;
+      if (planos && !esferaVisivel(planos, cx, cy, cz, r)) return;
+      trechosReuso.push([inicio, n]);
+    };
+    for (const t of inst.trechos)
+      testa(t.inicio, t.n, t.cx, t.cy, t.cz, t.raio);
+    if (inst.capChunk) for (let s = 0; s < slotsEntorno; s++) {
+      const slot = recSlots[s];
+      if (!slot.chave) continue; // chunk colapsado (escala 0)
+      const cx = slot.cx * RECORTE.celulaM, cz = slot.cz * RECORTE.celulaM;
+      if (slot.cyTrecho == null)
+        slot.cyTrecho = alturaChaoLocalM(cx, cz, datumRecorteM) + 8;
+      testa(inst.nAutoral + s * inst.capChunk, inst.capChunk,
+        cx, slot.cyTrecho, cz, 385);
+    }
+    return trechosReuso;
+  }
+  function ligarMalhaLocal(malha, inst, inicio = 0) {
     const bufs = [malha.bufs[0], malha.bufs[1], malha.bufs[2],
       inst.i1, inst.i2, malha.bufs[3]];
     const comps = [malha.comps[0], malha.comps[1], malha.comps[2], 4, 4,
@@ -4250,7 +4310,8 @@ function initGL(note) {
     for (let a = 0; a < 6; a++) {
       gl.bindBuffer(gl.ARRAY_BUFFER, bufs[a]);
       gl.enableVertexAttribArray(a);
-      gl.vertexAttribPointer(a, comps[a], gl.FLOAT, false, 0, 0);
+      gl.vertexAttribPointer(a, comps[a], gl.FLOAT, false, 0,
+        a === 3 || a === 4 ? inicio * 16 : 0);
       gl.vertexAttribDivisor(a, a === 3 || a === 4 ? 1 : 0);
     }
   }
@@ -4270,27 +4331,34 @@ function initGL(note) {
       setTinta(U, tinta); setSombra(U);
       gl.uniform1f(U.epoca, S.epoca);
     };
+    const planos = planosFrustum(mvp);
     comum(propProg, propU);
     gl.uniform1f(propU.tempo, tempo);
     for (const [malha, inst] of [[malhaCercas, malhaCercas.inst],
         [malhaArvore, instArvore], [malhaAgro, instAgro],
         [malhaMobA, instMobA], [malhaMobB, instMobB]]) {
       if (!inst.n) continue;
-      ligarMalhaLocal(malha, inst);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, malha.verts, inst.n);
+      for (const [inicio, n] of trechosVisiveis(inst, planos)) {
+        ligarMalhaLocal(malha, inst, inicio);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, malha.verts, n);
+      }
     }
     comum(casaLocalProg, casaLocalU);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
     gl.uniform1i(casaLocalU.atlas, 2);
     gl.uniform1f(casaLocalU.qual, QORDEM[S.qualidade]);
-    ligarMalhaLocal({ bufs: [casaVbo, casaUvbo, casaNbo, casaModbo],
-      comps: [3, 2, 3, 1], verts: casaPos.length / 3 }, casaLocalInst);
     // Buffers sao os deduplicados (346 v); casaPos tem 504: drawArrays
     // com count 504 lia fora do buffer (INVALID_OPERATION, casa some).
     // Indexado igual a casa-simbolo do mapa.
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, casaIbo);
-    gl.drawElementsInstanced(gl.TRIANGLES, casaIdx.length,
-      gl.UNSIGNED_SHORT, 0, casaLocalInst.n);
+    for (const [inicio, n] of trechosVisiveis(casaLocalInst, planos)) {
+      ligarMalhaLocal({ bufs: [casaVbo, casaUvbo, casaNbo, casaModbo],
+        comps: [3, 2, 3, 1], verts: casaPos.length / 3 }, casaLocalInst,
+        inicio);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, casaIbo);
+      gl.drawElementsInstanced(gl.TRIANGLES, casaIdx.length,
+        gl.UNSIGNED_SHORT, 0, n);
+    }
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4);
     gl.disableVertexAttribArray(5);
     gl.vertexAttribDivisor(1, 0); gl.vertexAttribDivisor(2, 0);
