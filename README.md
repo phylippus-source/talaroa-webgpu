@@ -212,11 +212,12 @@ Em ordem aproximada de dor — repriorizar com números é parte da auditoria:
    texturas, render, controles, avatar, som e boot. Há plano de divisão
    em `ORGANIZACAO.md` (proposta, não executado). Audite o plano: ordem
    de corte segura, contratos entre módulos, o que **não** vale fatiar.
-6. **Vantapo e Vespera sem posição fina de cânone.** As âncoras atuais
-   são provisórias (caíam no mar / em montanha de 1.700 m); a plataforma
-   de pouso desliza pra terra firme mais próxima (Vantapo pousa ~64 km
-   da âncora). Isso é remendo de pouso, **não** decisão de cânone —
-   posição fina é do autor, item a item. Sinalize, não canonize.
+6. **Vantapo e Vespera definidas em 26/12/2026.** `Vantapo` ancorada na
+   ponta NE fora da foz do Talavai (`wx=298, wz=-436`, `alt=108 m`,
+   `river=0`, `r=0` no ajuste de pouso) e `Vespera` na costa seca O-NO
+   (`wx=-304, wz=-112`, `alt=30 m`, `river=0`; pouso desliza 4 km para
+   `(-300.1, -113)`, `alt=89 m`). Resta apenas o recorte 1:1 próprio das
+   duas cidades (item 7).
 7. **Escala urbana.** O cânone pede centro orgânico, **bairros
    hexagonais**, radiais/anéis e indústria/porto em grade — terra por
    função. Hoje isso não está resolvido em geometria jogável nem em

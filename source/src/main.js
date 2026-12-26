@@ -325,17 +325,17 @@ function pisoObstaculoLocal(dx, dz, rot, hx, hz, raio, baseY, topoY) {
 // portos-porta, hibrido Death Stranding: dirigivel na travessia longa
 // no mapa-mundo, a pe com carga no recorte 1:1. PORTOS deriva de
 // REF_SITES como VISTAS_FOCO/VILAS_CASA (world.js/heightmap intactos):
-// Mandlav e Suralis reusam o centro das vilas existentes; Vantapo (NE)
-// e Vespera (NW) ainda nao tem sitio/vila no codigo, entao pousam nas
-// ancoras geograficas mais proximas (Barra do Talavai e Enseada do
-// Poente) — posicao fina dos dois e pendencia de canone do autor, nao
-// fato novo. Fisica pura/testavel entre sentinelas, sem DOM/WebGL.
+// Mandlav e Suralis reusam o centro das vilas existentes; Vantapo (NE,
+// ponta nordeste fora da foz do Talavai) e Vespera (O-NO, costa seca)
+// usam as coordenadas aprovadas pelo autor em 26/12/2026 (Vantapo r=0,
+// Vespera desliza 4 km p/ terra firme via ajustarPortosTerra). Fisica
+// pura/testavel entre sentinelas, sem DOM/WebGL.
 // AVATAR_PURO_INICIO
 const PORTOS = [
   { nome: 'Mandlav', wx: REF_SITES[3].wx + 8, wz: REF_SITES[3].wz + 4 },
   { nome: 'Suralis', wx: REF_SITES[5].wx + 57, wz: REF_SITES[5].wz - 14 },
-  { nome: 'Vantapo', wx: REF_SITES[7].wx - 25, wz: REF_SITES[7].wz + 25 },
-  { nome: 'Vespera', wx: REF_SITES[6].wx, wz: REF_SITES[6].wz }
+  { nome: 'Vantapo', wx: 298, wz: -436 },
+  { nome: 'Vespera', wx: -304, wz: -112 }
 ];
 const CARGAS_ESTADO = [
   ['peças de turbina', 240], ['sementes', 180], ['medicamentos', 90],
