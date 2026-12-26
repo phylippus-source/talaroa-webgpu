@@ -42,12 +42,14 @@ const ANEIS_FUNDO_KURALIS = [550, 800, 1200, 1800, 2700, 4000, 6000,
 const EXAGERO_FUNDO_KURALIS = 1; // altura real 1:1 tambem no fundo (26/12/2026)
 const exageroFundoKuralis = raioM => 1 + (EXAGERO_FUNDO_KURALIS - 1) *
   Math.min(1, Math.max(0, (raioM - 600) / 2400));
-// Nevoa do fundo por distancia: 0,18 na borda ate 0,55 longe.
-// Correcoes 26/12: 0,78-0,93 apagava a serra; 0,35-0,72 + cor clara
-// do terreno deixava a serra BRANCA (prints do autor). Fundo agora
-// azul-verde escuro sob nevoa leve. Espelho no shader fundoProg.
-const nevoaFundoKuralis = distM => 0.18 + 0.37 *
-  (1 - Math.exp(-Math.max(0, distM - 600) / 8000));
+// Nevoa do fundo (perspectiva aerea): 0,18 na borda, ~0,55 a 9 km
+// (serra legivel), 0,88 longe derretendo na cor do horizonte do ceu
+// — sem parede verde solida com topo reto (print 26/12 07:47: faixa
+// verde gigante + horizonte branco). Alvo da nevoa e a MESMA
+// corHorizonte do ceu (sem escurecer), senao a silhueta nunca casa
+// com o ceu atras. Espelho no shader fundoProg.
+const nevoaFundoKuralis = distM => 0.18 + 0.70 *
+  (1 - Math.exp(-Math.max(0, distM - 600) / 14000));
 // Cor do fundo: azul-verde enevoado, sempre mais escuro que o ceu.
 // Teto por canal mata o branco de neve/rocha clara do corTerrenoBase
 // em altitude (Kuralis e barlavento umido, nao tem neve).

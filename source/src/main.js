@@ -2158,7 +2158,7 @@ function initGL(note) {
   uniform float uNoite; uniform float uJanela;
   vec3 corHorizonte(float sol){
     return mix(uHorizonte, vec3(1.00,0.85,0.62) * uSolTinta,
-      sol * mix(0.50, 0.75, uTom) * uSolForca);
+      sol * mix(0.38, 0.52, uTom) * uSolForca); // teto: horizonte nao estoura branco (print 07:47)
   }`;
   // Luz hemisférica local (auditoria Gemini C1-3): sol quente x sombra
   // azulada do ceu + bounce do chao, reusando uniforms da tinta (zero
@@ -2631,7 +2631,7 @@ function initGL(note) {
     float cs6=max(cosSol,0.0); cs6=cs6*cs6*cs6; vec3 horizonte=corHorizonte(cs6*cs6);
     float elev=clamp(dir.y,0.0,1.0);
     vec3 zeniteDia=mix(uZenite,vec3(0.16,0.44,0.84),clamp(uSolForca*0.72,0.0,0.72));
-    vec3 col=mix(horizonte,zeniteDia,pow(elev,0.38)); // gradiente forte
+    vec3 col=mix(horizonte,zeniteDia,pow(elev,0.55)); // faixa de horizonte estreita, sem lavado
     if(dir.y>0.01){ // nuvens procedurais macias (dia: branco-dourado / noite: azul-escuro)
       // N2 (D3 Claude): nuvem da detailTex residente (4 taps no lugar
       // de 16 hashes sin), andando com uTempo e com barriga de sombra.
@@ -2650,9 +2650,9 @@ function initGL(note) {
     // gradiente dourado baixo, zenite continua azul; noite nao acende.
     col+=vec3(0.16,0.09,0.02)*uTom*uSolForca*(1.0-smoothstep(0.0,0.20,dir.y))
       *(0.45+0.55*clamp(cosSol,0.0,1.0));
-    col=mix(col,horizonte*0.94,1.0-smoothstep(-0.08,0.0,dir.y)); // sob o horizonte casa com o mar enevoado
+    col=mix(col,uNevoaAlta*0.92,1.0-smoothstep(-0.08,0.0,dir.y)); // sob o horizonte: nevoa azul-verde, nunca faixa branca
     col+=vec3(1.0,0.82,0.52)*uSolTinta*uSolForca*(pow(max(cosSol,0.0),10.0)*0.14*mix(0.7,1.15,uTom)
-                             +pow(max(cosSol,0.0),90.0)*0.35); // halo largo + coroa
+                             +pow(max(cosSol,0.0),90.0)*0.35)*0.65; // halo contido: nao estoura o horizonte
     float disco=smoothstep(0.99955,0.99985,cosSol); // raio ~1,6 grau (diorama)
     col=mix(col,vec3(1.35,1.18,0.92)*uSolTinta,disco*0.92*uSolForca);
     if(uNoite>0.01){ // lua cheia oposta ao sol + estrelas, so noite funda
@@ -5270,9 +5270,12 @@ function initGL(note) {
     vec3 dir=vd/max(dist,0.001);
     // Espelho de nevoaFundoKuralis (kuralis.js): borda casa com o chao
     // local enevoado, longe fecha sem apagar a silhueta.
-    float f=0.18+0.37*(1.0-exp(-max(dist-600.0,0.0)/8000.0));
-    vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.55));
-    vec3 col=mix(vcol,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0))*vec3(0.60,0.70,0.66),f3);
+    float f=0.18+0.70*(1.0-exp(-max(dist-600.0,0.0)/14000.0));
+    vec3 f3=min(f*vec3(0.90,1.0,1.18),vec3(0.92));
+    // Altitude azula/clareia (perspectiva aerea vertical): topo da
+    // serra aproxima do ceu em vez de faixa verde chapada.
+    vec3 base=mix(vcol,uNevoaAlta,smoothstep(150.0,1600.0,vpos.y)*0.45);
+    vec3 col=mix(base,corHorizonte(pow(max(dot(dir,uSolDir),0.0),6.0)),f3);
     if(uGrade>0.5) col=grade(col);
     // Depth remapeado p/ colado no far: o fundo desenha ANTES do chao
     // local e nunca pinta por cima dele (near/far proprios tornavam o

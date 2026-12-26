@@ -27,7 +27,8 @@ test('fundo: aneis crescem, exagero e nevoa monotonos com teto', () => {
   assert.equal(C.exageroFundoKuralis(550), 1);
   assert.equal(C.exageroFundoKuralis(30000), 1); // altura real 1:1, sem exagero
   assert.ok(C.nevoaFundoKuralis(600) < C.nevoaFundoKuralis(20000));
-  assert.ok(C.nevoaFundoKuralis(45000) <= 0.55);
+  assert.ok(C.nevoaFundoKuralis(45000) >= 0.80); // longe derrete no ceu, sem parede verde
+  assert.ok(C.nevoaFundoKuralis(9000) < 0.65); // serra media ainda legivel
   assert.ok(C.nevoaFundoKuralis(600) <= 0.20); // serra legivel, nao cor do ceu
 });
 test('luz: sol esquenta com o tom sem estourar', () => {
