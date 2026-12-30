@@ -79,7 +79,10 @@ async function stats(png) {
     const d = x.getImageData(0, 0, 128, 72).data; const l = []; const cores = new Set();
     for (let i = 0; i < d.length; i += 4) { l.push(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]); cores.add((d[i] >> 4) + ',' + (d[i + 1] >> 4) + ',' + (d[i + 2] >> 4)); }
     const m = l.reduce((a, b) => a + b) / l.length;
-    return { brilho: Math.round(m), desvio: Math.round(Math.sqrt(l.reduce((a, b) => a + (b - m) ** 2, 0) / l.length)), cores: cores.size };
+    let verdes = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] + 12 && d[i + 1] > d[i + 2] + 6) verdes++;
+    return { brilho: Math.round(m), desvio: Math.round(Math.sqrt(l.reduce((a, b) => a + (b - m) ** 2, 0) / l.length)), cores: cores.size,
+      verde: Math.round(verdes / (d.length / 4) * 100) };
   }, png.toString('base64'));
 }
 
@@ -99,8 +102,13 @@ try {
     const png = await page.screenshot({ path: path.join(out, `vista-${v}.png`), timeout: 90000 });
     const s = await stats(png);
     const nome = await page.textContent('#hudText');
-    ok(`vista ${v} imagem nao chapada`, s.desvio > 8 && s.cores > 40, `${nome.split('—')[0].trim()} brilho=${s.brilho} desvio=${s.desvio} cores=${s.cores}`);
+    ok(`vista ${v} imagem nao chapada`, s.desvio > 8 && s.cores > 40, `${nome.split('—')[0].trim()} brilho=${s.brilho} desvio=${s.desvio} cores=${s.cores} verde=${s.verde}%`);
+    if (v === 6) ok('vista 6 verde da orla (palmeira/gramado/musgo renderizam)', s.verde >= 3, `verde=${s.verde}%`);
   }
+  const param = await page.evaluate(() => window.__motor2.parametrico);
+  ok('parametrico presente (palmeiras/gramado/rochas)',
+    param && param.palmeiras >= 60 && param.folhasPalmeira === param.palmeiras * 11
+      && param.gramado >= 5000 && param.rochas >= 300, JSON.stringify(param));
   ok('sem erro de pagina', !erros.length, erros[0]?.slice(0, 200) || '');
 } catch (e) {
   ok('smoke motor2', false, e.message.split('\n')[0].slice(0, 200));

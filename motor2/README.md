@@ -52,3 +52,13 @@ avatar/Flash/carga e vistas ja eram de toque. No PC nada muda:
 joystick nao aparece sem toque e WASD/mouse valem em qualquer
 qualidade. Atalho direto: `?qualidade=baixo` (some `&webgl` se o
 aparelho nao tiver WebGPU).
+
+Modelagem parametrica (30/12/2026, metodo de `habilidade-modelagem-codigo/`,
+inspirado no anime-pilot de Andrew Dizenzo): palmeiras inclinadas da orla
+(96, tronco curvo por fatias + 11 folhas em fita arqueada + cocos),
+gramado de laminas (7.000 tufos de 7 laminas, base escura e ponta clara)
+e rochas organicas com musgo (420, 3 variantes, costa/margem do rio/campo).
+Tudo por tabela de numeros em metros 1:1, sem asset novo e sem vento,
+instanciado e cortado por qualidade (Baixo 35%, Medio 65%, Alto 100%).
+Smoke confere contagem em `window.__motor2.parametrico` e verde da orla
+na vista 6; beleza segue decidida pelo print do autor no PC.

@@ -397,6 +397,218 @@ camada(geoTufo, new THREE.MeshStandardMaterial({ map: texturaFolha('grama'), alp
   juncos.count = i; juncos.receiveShadow = true; scene.add(juncos);
   vegetacaoCortavel.push({ mesh: juncos, total: i });
 }
+
+// ---- Modelagem parametrica (metodo habilidade-modelagem-codigo/) ----
+// Medida vira tabela de numeros, numero vira forma, sem asset novo:
+// palmeiras inclinadas da orla, gramado de laminas e rochas com musgo.
+// Escala 1:1 em metros, sem vento (decisao do autor), instanciado e
+// cortavel por qualidade como o resto da vegetacao.
+const PARAMETRICO = { palmeiras: 0, folhasPalmeira: 0, gramado: 0, rochas: 0 };
+const rndDe = (semente) => { let s = semente * 2654435761 >>> 0;
+  return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32; };
+// Palmeira: tronco curvo por fatias (altura, raio, inclinacao p/ o mar)
+// e folha em fita arqueada que cai na ponta, dobra em V no meio.
+const PALMEIRA = { altura: 9, inclinacao: 2.6, raioBase: 0.30, raioTopo: 0.16,
+  aneis: 9, lados: 7, folhas: 11, folhaComprimento: 3.6, folhaLargura: 0.46 };
+function geoTroncoPalmeira(P) {
+  const pos = [], cor = [], idx = [];
+  for (let i = 0; i <= P.aneis; i++) {
+    const t = i / P.aneis, cx = P.inclinacao * t * t, cy = P.altura * t;
+    const r = P.raioBase + (P.raioTopo - P.raioBase) * t;
+    const anel = i % 2 ? 0.82 : 1; // anel do tronco: faixa escura alternada
+    for (let j = 0; j < P.lados; j++) {
+      const a = j / P.lados * Math.PI * 2;
+      pos.push(cx + Math.cos(a) * r, cy, Math.sin(a) * r);
+      cor.push(0.52 * anel, 0.42 * anel, 0.32 * anel);
+    }
+  }
+  for (let i = 0; i < P.aneis; i++) for (let j = 0; j < P.lados; j++) {
+    const a = i * P.lados + j, b = i * P.lados + (j + 1) % P.lados;
+    idx.push(a, b, a + P.lados, b, b + P.lados, a + P.lados);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cor, 3));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function geoFolhaPalmeira(P) {
+  const seg = 7, pos = [], cor = [], idx = [];
+  for (let i = 0; i <= seg; i++) {
+    const t = i / seg, x = P.folhaComprimento * t;
+    const y = Math.sin(t * Math.PI * 0.72) * 0.85 - t * t * 1.35; // sobe e cai
+    const w = P.folhaLargura * (1 - t * 0.92) * Math.sin(Math.min(1, t * 3) * Math.PI / 2);
+    pos.push(x, y - w * 0.35, -w, x, y, 0, x, y - w * 0.35, w); // dobra em V
+    const claro = 0.75 + t * 0.45;
+    for (let k = 0; k < 3; k++) cor.push(0.16 * claro, 0.42 * claro, 0.18 * claro);
+  }
+  for (let i = 0; i < seg; i++) for (let k = 0; k < 2; k++) {
+    const a = i * 3 + k; idx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cor, 3));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+{
+  const rnd = rndDe(29), palmas = [];
+  let guarda = 0;
+  while (palmas.length < 96 && guarda++ < 6000) {
+    const a = rnd() * Math.PI * 2, f = 0.895 + rnd() * 0.05; // faixa da orla
+    const x = Math.cos(a) * 620 * f, z = Math.sin(a) * 430 * f, y = altura(x, z);
+    if (y < -0.4 || y > 2.2 || distRio(x, z) < 20 || distRota(x, z) < 22) continue;
+    if (palmas.some(([px, pz]) => Math.hypot(x - px, z - pz) < 10)) continue;
+    palmas.push([x, z, a + (rnd() - 0.5) * 0.7, 0.8 + rnd() * 0.45]); // inclinada p/ o mar
+  }
+  const matPalma = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1,
+    side: THREE.DoubleSide, envMapIntensity: 0.2 });
+  const troncos = new THREE.InstancedMesh(geoTroncoPalmeira(PALMEIRA), matPalma, palmas.length);
+  const folhas = new THREE.InstancedMesh(geoFolhaPalmeira(PALMEIRA), matPalma,
+    palmas.length * PALMEIRA.folhas);
+  const cocos = new THREE.InstancedMesh(new THREE.SphereGeometry(0.19, 8, 6),
+    new THREE.MeshStandardMaterial({ color: 0x6b7a2e, roughness: 0.9 }), palmas.length * 3);
+  const d = new THREE.Object3D(), cor = new THREE.Color();
+  palmas.forEach(([x, z, rumo, esc], i) => {
+    const y = altura(x, z) - 0.15;
+    d.position.set(x, y, z); d.rotation.set(0, -rumo, 0); d.scale.setScalar(esc);
+    d.updateMatrix(); troncos.setMatrixAt(i, d.matrix);
+    const topoX = x + Math.cos(rumo) * PALMEIRA.inclinacao * esc;
+    const topoZ = z + Math.sin(rumo) * PALMEIRA.inclinacao * esc;
+    const topoY = y + PALMEIRA.altura * esc;
+    for (let k = 0; k < PALMEIRA.folhas; k++) {
+      const az = k / PALMEIRA.folhas * Math.PI * 2 + (i % 7) * 0.31;
+      d.position.set(topoX, topoY, topoZ);
+      d.rotation.set(0, -az, -0.12 + (k % 3) * 0.16, 'YZX');
+      d.scale.setScalar(esc * (0.85 + (k % 4) * 0.11)); d.updateMatrix();
+      const fi = i * PALMEIRA.folhas + k;
+      folhas.setMatrixAt(fi, d.matrix);
+      cor.setHSL(0.31 + (k % 5) * 0.012, 0.55, 0.5 + (k % 3) * 0.07);
+      folhas.setColorAt(fi, cor);
+    }
+    for (let k = 0; k < 3; k++) {
+      d.position.set(topoX + Math.cos(k * 2.1 + i) * 0.3, topoY - 0.32,
+        topoZ + Math.sin(k * 2.1 + i) * 0.3);
+      d.rotation.set(0, 0, 0); d.scale.setScalar(esc); d.updateMatrix();
+      cocos.setMatrixAt(i * 3 + k, d.matrix);
+    }
+  });
+  for (const m of [troncos, folhas, cocos]) {
+    m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m);
+    vegetacaoCortavel.push({ mesh: m, total: m.count });
+  }
+  PARAMETRICO.palmeiras = palmas.length;
+  PARAMETRICO.folhasPalmeira = palmas.length * PALMEIRA.folhas;
+  contatosInstanciados(palmas.map(([x, z]) => [x, z, 1]), 3.4);
+}
+// Gramado: tufo de laminas (tabela: laminas, altura, largura, curva),
+// cor escura na base e clara na ponta, como a grama do video de referencia.
+const GRAMADO = { laminas: 7, altura: 0.58, largura: 0.055, curva: 0.22, tufos: 7000 };
+function geoTufoLaminas(G) {
+  const seg = 3, pos = [], cor = [], idx = []; let base = 0;
+  for (let b = 0; b < G.laminas; b++) {
+    const az = b / G.laminas * Math.PI * 2 + b * 0.7;
+    const dx = Math.cos(az), dz = Math.sin(az), px = -dz, pz = dx;
+    const alt = G.altura * (0.75 + (b % 3) * 0.18), afast = 0.09 + (b % 2) * 0.07;
+    for (let i = 0; i <= seg; i++) {
+      const t = i / seg, w = G.largura * (1 - t * 0.85);
+      const cx = dx * (afast + G.curva * t * t), cz = dz * (afast + G.curva * t * t);
+      pos.push(cx - px * w, alt * t, cz - pz * w, cx + px * w, alt * t, cz + pz * w);
+      const claro = 0.45 + t * 0.75; // base na sombra, ponta no sol de 17h
+      cor.push(0.13 * claro, 0.34 * claro, 0.12 * claro, 0.13 * claro, 0.34 * claro, 0.12 * claro);
+    }
+    for (let i = 0; i < seg; i++) { const a = base + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    base += (seg + 1) * 2;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cor, 3));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+{
+  const rnd = rndDe(31);
+  const gramado = new THREE.InstancedMesh(geoTufoLaminas(GRAMADO),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1,
+      side: THREE.DoubleSide, envMapIntensity: 0.15 }), GRAMADO.tufos);
+  const d = new THREE.Object3D(), cor = new THREE.Color();
+  let i = 0, guarda = 0;
+  while (i < GRAMADO.tufos && guarda++ < GRAMADO.tufos * 30) {
+    const a = rnd() * Math.PI * 2, r = 18 + Math.pow(rnd(), 1.7) * 540; // denso perto, ralo longe
+    const x = Math.cos(a) * r * 1.18, z = Math.sin(a) * r * 0.82;
+    if (!naFolha(x, z) || altura(x, z) < -1.2 || distRio(x, z) < 10 || distRota(x, z) < 3.4
+      || Math.hypot(x, z) < 30 || casasPos.some(([cx, cz]) => Math.hypot(x - cx, z - cz) < 7)) continue;
+    d.position.set(x, altura(x, z) + 0.42, z);
+    d.rotation.set(0, rnd() * Math.PI * 2, 0);
+    d.scale.setScalar(0.75 + rnd() * 0.8); d.updateMatrix();
+    gramado.setMatrixAt(i, d.matrix);
+    cor.setHSL(0.27 + rnd() * 0.06, 0.5, 0.55 + rnd() * 0.2); gramado.setColorAt(i, cor);
+    i++;
+  }
+  gramado.count = i; gramado.receiveShadow = true; gramado.computeBoundingSphere();
+  scene.add(gramado); vegetacaoCortavel.push({ mesh: gramado, total: i });
+  PARAMETRICO.gramado = i;
+}
+// Rochas organicas: icosaedro deslocado por ruido da direcao (mesma
+// direcao, mesmo deslocamento: nao racha), achatada, musgo no topo e
+// faixa molhada escura embaixo. Costa, margem do rio e campo.
+const ROCHA = { detalhe: 1, rugosidade: 0.34, achatamento: 0.68, variantes: 3, total: 420 };
+function geoRocha(variante) {
+  const g = new THREE.IcosahedronGeometry(1, ROCHA.detalhe);
+  const p = g.attributes.position, cor = new Float32Array(p.count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.set(p.getX(i), p.getY(i), p.getZ(i)).normalize();
+    const ruido = Math.sin(v.x * 5.1 + variante * 7.3) * Math.cos(v.y * 4.3 - variante * 3.1)
+      + Math.sin(v.z * 6.2 + v.x * 3.7 + variante) * 0.6;
+    const r = 1 + ruido * ROCHA.rugosidade * 0.5;
+    p.setXYZ(i, v.x * r, v.y * r * ROCHA.achatamento, v.z * r);
+    const musgo = Math.min(1, Math.max(0, (v.y - 0.25) * 1.8)) * (0.55 + 0.45 * Math.sin(v.x * 9 + variante));
+    const molhado = v.y < -0.35 ? 0.55 : 1;
+    cor.set([ (0.46 + (1 - musgo) * 0.08) * molhado + musgo * -0.22,
+              (0.44) * molhado + musgo * 0.14,
+              (0.40) * molhado + musgo * -0.2 ], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(cor, 3));
+  g.computeVertexNormals(); return g;
+}
+{
+  const rnd = rndDe(37), porVariante = [[], [], []];
+  let guarda = 0, postas = 0;
+  while (postas < ROCHA.total && guarda++ < ROCHA.total * 40) {
+    const sorteio = rnd(); let x, z, esc;
+    if (sorteio < 0.55) { // costa: pedra grande na linha da agua
+      const a = rnd() * Math.PI * 2, f = 0.93 + rnd() * 0.055;
+      x = Math.cos(a) * 620 * f; z = Math.sin(a) * 430 * f; esc = 1 + rnd() * 2.4;
+      if (distRio(x, z) < 14) continue;
+    } else if (sorteio < 0.85) { // margem do rio, fora da agua e da ponte
+      x = -580 + rnd() * 1160; if (Math.abs(x) < 10) continue;
+      z = rioZ(x) + (rnd() < 0.5 ? -1 : 1) * (9.5 + rnd() * 6.5); esc = 0.5 + rnd() * 1.3;
+      if (!naFolha(x, z)) continue;
+    } else { // campo, so em zona livre
+      const a = rnd() * Math.PI * 2, r = 70 + rnd() * 430;
+      x = Math.cos(a) * r * 1.18; z = Math.sin(a) * r * 0.82; esc = 0.6 + rnd() * 1.4;
+      if (!livreVegetacao(x, z, 9)) continue;
+    }
+    if (altura(x, z) < -2.3) continue;
+    porVariante[postas % ROCHA.variantes].push([x, z, esc, rnd() * Math.PI * 2]);
+    postas++;
+  }
+  const matRocha = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95,
+    flatShading: true, envMapIntensity: 0.25 });
+  const d = new THREE.Object3D(), contatos = [];
+  porVariante.forEach((lista, variante) => {
+    const m = new THREE.InstancedMesh(geoRocha(variante), matRocha, lista.length);
+    lista.forEach(([x, z, esc, rot], i) => {
+      d.position.set(x, altura(x, z) + esc * 0.18, z);
+      d.rotation.set(0, rot, 0); d.scale.set(esc, esc * (0.8 + (i % 3) * 0.18), esc);
+      d.updateMatrix(); m.setMatrixAt(i, d.matrix);
+      if (esc > 1.6) contatos.push([x, z, esc * 0.55]);
+    });
+    m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m);
+    vegetacaoCortavel.push({ mesh: m, total: lista.length });
+  });
+  PARAMETRICO.rochas = postas;
+  contatosInstanciados(contatos, 3.2);
+}
+
 // Arvores deterministicas: moldura do frame heroi, rua e anel da praca.
 const arvoresHeroi = [[-13, 178, 1.25], [14, 183, 1.15], [-9, 150, 1], [10, 126, 0.95],
   [-11, 96, 1.05], [11, 70, 0.9], [-24, 22, 1], [25, 18, 1], [-20, -24, 0.95], [21, -26, 1]];
@@ -705,7 +917,7 @@ $('minimapa').addEventListener('click',()=>alternarMapa(true));
 
 aplicarQualidade(qualidade);
 aplicarLuz17();
-window.__motor2={backend:renderer.backend.isWebGPUBackend?'WebGPU':'WebGL2',qualidade};
+window.__motor2={backend:renderer.backend.isWebGPUBackend?'WebGPU':'WebGL2',qualidade,parametrico:PARAMETRICO};
 let antes = performance.now(), mapaTimer = 0, frames=0, fpsTimer=performance.now();
 renderer.setAnimationLoop(() => {
   const agora = performance.now(), dt = Math.min(0.05, (agora - antes) / 1000); antes = agora;

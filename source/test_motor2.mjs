@@ -54,3 +54,14 @@ assert.match(js, /setPointerCapture/);
 assert.match(js, /alvo\.addScaledVector\(frente, -joyY \* v\)/);
 assert.match(js, /alvo\.addScaledVector\(lado, joyX \* v\)/);
 assert.match(js, /e\.pointerId !== olharId/, 'dedo do joystick nao gira camera');
+// Modelagem parametrica: palmeiras da orla, gramado de laminas, rochas
+// com musgo. Tabela de numeros, sem asset, sem vento, cortavel por qualidade.
+for (const marca of ['PALMEIRA = { altura: 9', 'geoTroncoPalmeira', 'geoFolhaPalmeira',
+  'inclinada p/ o mar', 'GRAMADO = { laminas: 7', 'geoTufoLaminas', 'base na sombra, ponta no sol',
+  'ROCHA = { detalhe: 1', 'geoRocha', 'musgo no topo', 'PARAMETRICO', 'parametrico:PARAMETRICO'])
+  assert.match(js, new RegExp(marca.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'parametrico: ' + marca);
+assert.match(js, /vegetacaoCortavel\.push\(\{ mesh: gramado, total: i \}\)/, 'gramado corta por qualidade');
+assert.doesNotMatch(js, /sway|windTime|ventoTempo/i, 'sem vento por decisao do autor');
+const smokeParametrico = readFileSync(new URL('./smoke_motor2.mjs', import.meta.url), 'utf8');
+assert.match(smokeParametrico, /parametrico/, 'smoke confere contagem parametrica');
+assert.match(smokeParametrico, /vista 6 verde da orla/, 'smoke renderiza palmeira/grama/rocha na ponta da folha');
