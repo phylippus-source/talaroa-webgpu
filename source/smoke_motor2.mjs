@@ -109,6 +109,9 @@ try {
   ok('parametrico presente (palmeiras/gramado/rochas)',
     param && param.palmeiras >= 60 && param.folhasPalmeira === param.palmeiras * 11
       && param.gramado >= 5000 && param.rochas >= 300, JSON.stringify(param));
+  ok('casas H1 renderizam (casa-varanda parametrica)',
+    param && param.casasH1 >= 20 && param.varandaL >= 1 && param.anexos >= 1,
+    `casasH1=${param?.casasH1} varandaL=${param?.varandaL} anexos=${param?.anexos}`);
   ok('sem erro de pagina', !erros.length, erros[0]?.slice(0, 200) || '');
 } catch (e) {
   ok('smoke motor2', false, e.message.split('\n')[0].slice(0, 200));

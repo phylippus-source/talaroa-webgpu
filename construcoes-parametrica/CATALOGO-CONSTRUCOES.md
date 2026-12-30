@@ -182,6 +182,10 @@ Variações: toldo, cor, nº de bancas.
 ## 6. Ordem sugerida de parametrização
 
 1. **H1 casa-varanda** — é a cara de Kuralis e testa pilotis+varanda+telhado.
+   ✅ Modelada no motor2 (aprovada pelo autor em 30/12/2026): pilotis de
+   basalto, varanda com banco/escada, duas águas com beiral de 1,2 m
+   cobrindo a varanda, pano e placa da pessoa; variações varanda em L e
+   anexo de fogão. Tabela `H1`/`H1_CORES` em `motor2/main.js`.
 2. **L1 lojinha + O1 oficina** — térreo vivo da praça.
 3. **E1/S1 módulo-pátio** — mesmo esqueleto, duas peles.
 4. **H2/H3** — densidade urbana.

@@ -65,3 +65,11 @@ assert.doesNotMatch(js, /sway|windTime|ventoTempo/i, 'sem vento por decisao do a
 const smokeParametrico = readFileSync(new URL('./smoke_motor2.mjs', import.meta.url), 'utf8');
 assert.match(smokeParametrico, /parametrico/, 'smoke confere contagem parametrica');
 assert.match(smokeParametrico, /vista 6 verde da orla/, 'smoke renderiza palmeira/grama/rocha na ponta da folha');
+// H1 casa-varanda (construcoes-parametrica ordem 1): pilotis, varanda,
+// duas aguas com beiral, pano/placa, variacao varanda em L e anexo.
+for (const marca of ['H1 = { largura: [7, 9]', 'pilotis: [0.8, 1.5]', 'beiral: 1.2',
+  'H1 casa-varanda', 'fundirPecas', 'pano na janela', 'varanda vira a esquina',
+  'anexo de fogao', 'duas aguas', 'CONSTRUCOES.casasH1', 'casasH1: CONSTRUCOES.casasH1'])
+  assert.match(js, new RegExp(marca.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'H1: ' + marca);
+assert.doesNotMatch(js, /ConeGeometry\(Math\.hypot\(w, d\)/, 'casa caixa+cone generica saiu');
+assert.match(smokeParametrico, /casas H1 renderizam/, 'smoke confere contagem H1');

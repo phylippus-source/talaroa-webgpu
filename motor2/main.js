@@ -289,25 +289,124 @@ aguaTanque.rotation.x = -Math.PI / 2; aguaTanque.position.y = yPraca + 2.25; sce
   for(const dx of [-13,13]){const silo=new THREE.Mesh(new THREE.CylinderGeometry(3,3,11,16),new THREE.MeshStandardMaterial({color:0xb8c4c4,roughness:.5,metalness:.35}));
   silo.position.set(GALPAO[0]+dx,gy+5.5,GALPAO[1]-4); silo.castShadow=true; scene.add(silo);}
 }
-// ---- Casas só em posição livre registrada ----
-const paleta = [0xf2e8d5, 0xd9a066, 0x7fb3a3, 0xe0c084, 0xc96f4a];
-const telhaMat = new THREE.MeshStandardMaterial({ color: 0xa8542f, roughness: 0.9, envMapIntensity: 0.45 });
-const janelaMat = new THREE.MeshStandardMaterial({
-  color: 0x2c4a55, roughness: 0.2,
-});
-function casa(x, z, rot) {
+// ---- H1 casa-varanda parametrica (construcoes-parametrica/, ordem 1) ----
+// Modulo igual, pele diferente: pilotis, varanda na frente, telhado de
+// duas aguas com beiral grande cobrindo a varanda, parede caiada de cor
+// mineral, pano colorido na janela e placa da pessoa. Tabela de numeros
+// nomeados; variacao por casa sorteada da tabela, sem asset. Cada casa
+// funde as pecas em 2 malhas de cor por vertice (corpo + telhado, p/
+// a epoca continuar levantando a casa), escala 1:1 em metros.
+const H1 = { largura: [7, 9], profundidade: [5.6, 7], alturaParede: 2.7,
+  pilotis: [0.8, 1.5], varanda: 1.8, beiral: 1.2, alturaTelhado: 2.0,
+  chanceVarandaL: 0.3, chanceAnexo: 0.25 };
+const H1_CORES = { // tinta mineral e cal de concha [PROPOSTA no catalogo]
+  parede: [0xf2e8d5, 0xe8d9b0, 0xd9a066, 0x7fb3a3, 0xe0c084, 0xc96f4a, 0x9db8c9],
+  telhado: [0xa8542f, 0xb8a06a, 0x5f7a6a, 0x8a4a34], // ceramica, palha, aluminio verde, ceramica escura
+  pano: [0xc93a3a, 0xe0a51f, 0x3a6ac9, 0x7a3ac9, 0x2e9e6b],
+  madeira: 0x7a5a38, madeiraEscura: 0x5a4028, basalto: 0x4c4a48, vidro: 0x2c4a55 };
+const CONSTRUCOES = { casasH1: 0, varandaL: 0, anexos: 0 };
+const matConstrucao = new THREE.MeshStandardMaterial({ vertexColors: true,
+  roughness: 0.88, envMapIntensity: 0.4, side: THREE.DoubleSide });
+// Funde pecas transformadas numa geometria so, cor por vertice.
+function fundirPecas(pecas) {
+  const pos = [], nor = [], cor = [], idx = []; let base = 0;
+  const m = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new THREE.Vector3();
+  for (const p of pecas) {
+    const g = p.geo.index ? p.geo.toNonIndexed() : p.geo;
+    m.makeRotationFromEuler(new THREE.Euler(p.rx || 0, p.ry || 0, p.rz || 0));
+    m.setPosition(p.x || 0, p.y || 0, p.z || 0); nm.getNormalMatrix(m);
+    const pa = g.attributes.position, na = g.attributes.normal, c = new THREE.Color(p.cor);
+    for (let i = 0; i < pa.count; i++) {
+      v.fromBufferAttribute(pa, i).applyMatrix4(m); pos.push(v.x, v.y, v.z);
+      v.fromBufferAttribute(na, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z);
+      cor.push(c.r, c.g, c.b);
+    }
+    for (let i = 0; i < pa.count; i++) idx.push(base + i);
+    base += pa.count;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cor, 3));
+  g.setIndex(idx); return g;
+}
+const caixaPeca = (pecas, w, h, d, cor, x, y, z, rx = 0, ry = 0, rz = 0) =>
+  pecas.push({ geo: new THREE.BoxGeometry(w, h, d), cor, x, y, z, rx, ry, rz });
+function casa(x, z, rot) { // H1 casa-varanda, frente = +z local
+  const entre = ([a, b]) => a + rng() * (b - a);
+  const escolhe = (lista) => lista[(rng() * lista.length) | 0];
+  const w = entre(H1.largura), d = entre(H1.profundidade);
+  const pil = entre(H1.pilotis), hp = H1.alturaParede, piso = pil + 0.18;
+  const corParede = escolhe(H1_CORES.parede), corTelhado = escolhe(H1_CORES.telhado);
+  const corPano = escolhe(H1_CORES.pano);
+  const varandaL = rng() < H1.chanceVarandaL, anexo = rng() < H1.chanceAnexo;
+  const corpoP = [], telhaP = [];
+  // Pilotis de basalto e piso de madeira elevado (terreo livre p/ viver).
+  for (const px of [-w / 2 + 0.5, 0, w / 2 - 0.5]) for (const pz of [-d / 2 + 0.5, d / 2 + H1.varanda - 0.4])
+    caixaPeca(corpoP, 0.34, pil, 0.34, H1_CORES.basalto, px, pil / 2, pz);
+  caixaPeca(corpoP, w + 0.3, 0.18, d + H1.varanda + 0.3, H1_CORES.madeira, 0, pil + 0.09, H1.varanda / 2);
+  // Parede caiada, porta e janelas com pano da pessoa.
+  caixaPeca(corpoP, w, hp, d, corParede, 0, piso + hp / 2, 0);
+  const portaX = (rng() - 0.5) * w * 0.4;
+  caixaPeca(corpoP, 0.95, 2.1, 0.1, H1_CORES.madeiraEscura, portaX, piso + 1.05, d / 2 + 0.05);
+  caixaPeca(corpoP, 0.5, 0.35, 0.06, corPano, portaX + 0.85, piso + 1.9, d / 2 + 0.06); // placa
+  for (const jx of [-w / 2 + 1.3, w / 2 - 1.3]) {
+    if (Math.abs(jx - portaX) < 1.4) continue;
+    caixaPeca(corpoP, 1.15, 1.25, 0.1, H1_CORES.vidro, jx, piso + 1.65, d / 2 + 0.05);
+    caixaPeca(corpoP, 1.15, 0.55, 0.12, corPano, jx, piso + 1.95, d / 2 + 0.06); // pano na janela
+  }
+  for (const sx of [-1, 1]) // janela lateral
+    caixaPeca(corpoP, 0.1, 1.1, 1.0, H1_CORES.vidro, sx * (w / 2 + 0.05), piso + 1.65, 0);
+  // Varanda: postes na borda, guarda-corpo, banco e escada.
+  const vz = d / 2 + H1.varanda - 0.25;
+  for (const px of [-w / 2 + 0.35, w / 2 - 0.35])
+    caixaPeca(corpoP, 0.18, hp + 0.55, 0.18, H1_CORES.madeiraEscura, px, piso + (hp + 0.55) / 2, vz);
+  caixaPeca(corpoP, w - 0.5, 0.09, 0.09, H1_CORES.madeira, 0, piso + 0.95, vz);
+  for (let i = 0; i < 7; i++) {
+    const bx = -w / 2 + 0.7 + i * (w - 1.4) / 6;
+    if (Math.abs(bx - portaX) < 0.8) continue; // vao da escada
+    caixaPeca(corpoP, 0.07, 0.95, 0.07, H1_CORES.madeira, bx, piso + 0.48, vz);
+  }
+  caixaPeca(corpoP, 1.8, 0.09, 0.42, H1_CORES.madeira, -w / 2 + 1.4, piso + 0.45, d / 2 + 0.55); // banco
+  for (let i = 0; i < 3; i++)
+    caixaPeca(corpoP, 1.1, 0.12, 0.34, H1_CORES.madeira, portaX, piso - 0.25 - i * (pil / 3), vz + 0.35 + i * 0.32);
+  if (varandaL) { // varanda vira a esquina: deck lateral + poste
+    caixaPeca(corpoP, H1.varanda, 0.18, d * 0.7, H1_CORES.madeira, w / 2 + H1.varanda / 2, pil + 0.09, d * 0.1);
+    caixaPeca(corpoP, 0.18, hp + 0.3, 0.18, H1_CORES.madeiraEscura, w / 2 + H1.varanda - 0.3, piso + (hp + 0.3) / 2, d * 0.4);
+    CONSTRUCOES.varandaL++;
+  }
+  if (anexo) { // anexo de fogao/lenha encostado atras, telha de uma agua
+    caixaPeca(corpoP, 2.2, 2.0, 1.8, corParede, -w / 2 + 1.4, 1.0, -d / 2 - 0.95);
+    caixaPeca(telhaP, 2.7, 0.12, 2.3, corTelhado, -w / 2 + 1.4, 2.25, -d / 2 - 0.95, 0.32);
+    caixaPeca(corpoP, 0.32, 1.1, 0.32, H1_CORES.basalto, -w / 2 + 0.8, 2.6, -d / 2 - 0.7); // chamine
+    CONSTRUCOES.anexos++;
+  }
+  // Telhado de duas aguas: cumeeira no eixo x, agua da frente longa
+  // cobrindo a varanda, beiral de 1,2 m dos lados e atras.
+  const eave = piso + hp, ht = H1.alturaTelhado;
+  const frenteZ = d / 2 + H1.varanda + 0.55, trasZ = -(d / 2 + H1.beiral);
+  for (const [zEave, sinal] of [[frenteZ, 1], [trasZ, -1]]) {
+    const corrida = Math.abs(zEave), comp = Math.hypot(corrida, ht);
+    const ang = Math.atan2(ht, corrida);
+    caixaPeca(telhaP, w + 2 * H1.beiral, 0.13, comp, corTelhado,
+      0, eave + ht / 2, zEave / 2, sinal * ang);
+  }
+  caixaPeca(telhaP, w + 2 * H1.beiral, 0.16, 0.3, H1_CORES.madeiraEscura, 0, eave + ht + 0.05, 0); // cumeeira
+  for (const sx of [-1, 1]) { // empena triangular na cor da parede
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([
+      sx * w / 2, eave, -d / 2, sx * w / 2, eave, d / 2, sx * w / 2, eave + ht, 0], 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([sx, 0, 0, sx, 0, 0, sx, 0, 0], 3));
+    telhaP.push({ geo: g, cor: corParede });
+  }
   const g = new THREE.Group();
-  const w = 7 + rng() * 2, d = 6 + rng() * 2, h = 3.4 + rng() * 1.2;
-  const corpo = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshStandardMaterial({ color: paleta[(rng() * paleta.length) | 0], roughness: 0.85, envMapIntensity: 0.45 }));
-  corpo.position.y = h / 2; corpo.castShadow = corpo.receiveShadow = true; g.add(corpo);
-  const telhado = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) / 2 + 0.5, 2.2, 4), telhaMat);
-  telhado.position.y = h + 1.1; telhado.rotation.y = Math.PI / 4; telhado.castShadow = true; g.add(telhado);
-  const janela = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 0.1), janelaMat);
-  janela.position.set(0, 1.8, d / 2 + 0.06); g.add(janela);
-  g.position.set(x, altura(x, z) + 0.45, z); g.rotation.y = rot;
-  scene.add(g); casasPos.push([x, z]);
-  casasReg.push({g,corpo,telhado,h,hash:((Math.sin(x*12.9898+z*78.233)*43758.5453)%1+1)%1});
+  const corpo = new THREE.Mesh(fundirPecas(corpoP), matConstrucao);
+  corpo.castShadow = corpo.receiveShadow = true; g.add(corpo);
+  const telhado = new THREE.Mesh(fundirPecas(telhaP), matConstrucao);
+  telhado.castShadow = telhado.receiveShadow = true; g.add(telhado);
+  g.position.set(x, altura(x, z) + 0.3, z); g.rotation.y = rot;
+  scene.add(g); casasPos.push([x, z]); CONSTRUCOES.casasH1++;
+  casasReg.push({g,corpo,telhado,h:eave,hash:((Math.sin(x*12.9898+z*78.233)*43758.5453)%1+1)%1});
 }
 for (const [cx, cz] of centros) {
   if (Math.hypot(cx, cz) < 45) continue;
@@ -403,7 +502,8 @@ camada(geoTufo, new THREE.MeshStandardMaterial({ map: texturaFolha('grama'), alp
 // palmeiras inclinadas da orla, gramado de laminas e rochas com musgo.
 // Escala 1:1 em metros, sem vento (decisao do autor), instanciado e
 // cortavel por qualidade como o resto da vegetacao.
-const PARAMETRICO = { palmeiras: 0, folhasPalmeira: 0, gramado: 0, rochas: 0 };
+const PARAMETRICO = { palmeiras: 0, folhasPalmeira: 0, gramado: 0, rochas: 0,
+  casasH1: CONSTRUCOES.casasH1, varandaL: CONSTRUCOES.varandaL, anexos: CONSTRUCOES.anexos };
 const rndDe = (semente) => { let s = semente * 2654435761 >>> 0;
   return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32; };
 // Palmeira: tronco curvo por fatias (altura, raio, inclinacao p/ o mar)
@@ -730,8 +830,8 @@ const teclas = new Set();
 function aplicarEpoca(){
   for(const c of casasReg){
     const t=Math.min(1,Math.max(0,(epoca-c.hash*0.55)/0.45));
-    c.corpo.scale.y=Math.max(0.02,t); c.corpo.position.y=c.h*t/2;
-    c.telhado.visible=t>0.55; c.telhado.position.y=c.h*t+1.1;
+    c.corpo.scale.y=Math.max(0.02,t); c.corpo.position.y=0; // origem no chao, pilotis sobem juntos
+    c.telhado.visible=t>0.55; c.telhado.scale.y=Math.max(0.02,t); c.telhado.position.y=0; // beiral acompanha o topo do corpo
     c.g.visible=t>0.01;
   }
 }
