@@ -557,16 +557,64 @@ addEventListener('keydown', (e) => {
   else if (k === 'h') document.body.classList.toggle('sem-hud');
 });
 addEventListener('keyup', (e) => teclas.delete(e.key.toLowerCase()));
-addEventListener('blur', () => { teclas.clear(); arrastando = false; });
-let arrastando = false, px = 0, py = 0;
-addEventListener('pointerdown', (e) => { if(e.target!==renderer.domElement) return; arrastando = true; px = e.clientX; py = e.clientY; });
-addEventListener('pointerup', () => arrastando = false);
+addEventListener('blur', () => { teclas.clear(); olharId = null; soltarJoystick(); });
+// Arrastar olha (mouse ou dedo). Cada ponteiro tem dono: o dedo do
+// joystick nao gira a camera e o dedo que olha nao move o avatar.
+let olharId = null, px = 0, py = 0;
+addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') { tocou = true; atualizarControlesMoveis(); }
+  if (e.target !== renderer.domElement || olharId !== null) return;
+  olharId = e.pointerId; px = e.clientX; py = e.clientY;
+});
+const fimOlhar = (e) => { if (e.pointerId === olharId) olharId = null; };
+addEventListener('pointerup', fimOlhar);
+addEventListener('pointercancel', fimOlhar);
 addEventListener('pointermove', (e) => {
-  if (!arrastando) return;
+  if (e.pointerId !== olharId) return;
   yaw -= (e.clientX - px) * 0.0035;
   pitch = Math.max(-1.25, Math.min(1.35, pitch - (e.clientY - py) * 0.0035));
   px = e.clientX; py = e.clientY;
 });
+// ---- Celular no Baixo: joystick analogico (so qualidade baixo) ----
+// PC nao muda: sem toque/ponteiro grosso o joystick nem aparece, e
+// WASD/mouse seguem como sempre em qualquer qualidade.
+let tocou = false, joyX = 0, joyY = 0, joyId = null;
+const ponteiroGrosso = () => matchMedia('(pointer: coarse)').matches;
+function atualizarControlesMoveis() {
+  const ativo = qualidade === 'baixo' && (ponteiroGrosso() || tocou);
+  document.body.classList.toggle('movel-baixo', ativo);
+  if (!ativo) soltarJoystick();
+}
+function soltarJoystick() {
+  joyX = 0; joyY = 0; joyId = null;
+  const knob = $('joyKnob'); if (knob) knob.style.transform = 'translate(-50%,-50%)';
+}
+function moverJoystick(e) {
+  const r = $('joystick').getBoundingClientRect(), raio = r.width / 2;
+  let dx = (e.clientX - (r.left + raio)) / raio, dy = (e.clientY - (r.top + raio)) / raio;
+  const mag = Math.hypot(dx, dy);
+  if (mag > 1) { dx /= mag; dy /= mag; }
+  const zonaMorta = 0.12, m = Math.min(1, mag);
+  const escala = m <= zonaMorta ? 0 : (m - zonaMorta) / (1 - zonaMorta);
+  joyX = m > 0 ? dx / (mag || 1) * escala : 0;
+  joyY = m > 0 ? dy / (mag || 1) * escala : 0;
+  $('joyKnob').style.transform =
+    `translate(calc(-50% + ${dx * 36}px), calc(-50% + ${dy * 36}px))`;
+}
+$('joystick').addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  if (joyId !== null) return;
+  joyId = e.pointerId; tocou = true;
+  $('joystick').setPointerCapture(e.pointerId);
+  moverJoystick(e);
+});
+$('joystick').addEventListener('pointermove', (e) => {
+  if (e.pointerId !== joyId) return;
+  e.preventDefault(); moverJoystick(e);
+});
+const fimJoystick = (e) => { if (e.pointerId === joyId) soltarJoystick(); };
+$('joystick').addEventListener('pointerup', fimJoystick);
+$('joystick').addEventListener('pointercancel', fimJoystick);
 addEventListener('wheel', (e) => {
   if (modo === 'orbita') orbita.raio = Math.min(1200, Math.max(18, orbita.raio * (1 + e.deltaY * 0.001)));
   else jogador.add(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(e.deltaY * -0.02));
@@ -636,7 +684,7 @@ function aplicarQualidade(q){
     if(sun.shadow.map){sun.shadow.map.dispose(); sun.shadow.map=null;} }
   const fatorVeg = { baixo: 0.35, medio: 0.65, alto: 1 }[q];
   for (const v of vegetacaoCortavel) v.mesh.count = Math.max(1, Math.round(v.total * fatorVeg));
-  $('qAviso').textContent=' · '+q; atualizarHud();
+  $('qAviso').textContent=' · '+q; atualizarHud(); atualizarControlesMoveis();
 }
 for(const [q,rotulo] of [['baixo','Baixo'],['medio','Médio'],['alto','Alto']]){
   const b=document.createElement('button'); b.type='button'; b.dataset.q=q; b.textContent=rotulo;
@@ -663,7 +711,8 @@ renderer.setAnimationLoop(() => {
   const agora = performance.now(), dt = Math.min(0.05, (agora - antes) / 1000); antes = agora;
   const frente = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
   const lado = new THREE.Vector3(frente.z, 0, -frente.x);
-  const andando=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].some(k=>teclas.has(k));
+  const joyMag = Math.hypot(joyX, joyY);
+  const andando=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].some(k=>teclas.has(k)) || joyMag > 0;
   flashCarga=Math.min(1,Math.max(0,flashCarga+((flash&&andando)?dt/2:-dt/0.45)));
   if(construindo){ epoca=Math.min(1,epoca+dt/10); aplicarEpoca();
     if(epoca>=1){construindo=false; hudText.textContent='Kuralis construída · '+eraNome();} }
@@ -675,6 +724,12 @@ renderer.setAnimationLoop(() => {
   if (teclas.has('s') || teclas.has('arrowdown')) alvo.addScaledVector(frente, -v * diag);
   if (teclas.has('a') || teclas.has('arrowleft')) alvo.addScaledVector(lado, -v * diag);
   if (teclas.has('d') || teclas.has('arrowright')) alvo.addScaledVector(lado, v * diag);
+  // Joystick (celular/Baixo): cima anda pra frente do olhar, lados
+  // strafam; inclinacao = velocidade. Vale a pe, terceira e orbita.
+  if (joyMag > 0) {
+    alvo.addScaledVector(frente, -joyY * v);
+    alvo.addScaledVector(lado, joyX * v);
+  }
   if (modo === 'orbita') {
     if (teclas.has('q')) orbita.raio = Math.min(1200, orbita.raio + 220 * dt * (teclas.has('shift')?2:1));
     if (teclas.has('e')) orbita.raio = Math.max(18, orbita.raio - 220 * dt * (teclas.has('shift')?2:1));

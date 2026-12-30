@@ -44,7 +44,13 @@
  #jogoHud b{color:var(--latao)}
  button.placa{appearance:none;-webkit-appearance:none;font:inherit}
  button:focus-visible{outline:2px solid var(--latao);outline-offset:3px}
- body.sem-hud #hud,body.sem-hud #sites,body.sem-hud #bussola,body.sem-hud #medidor,body.sem-hud #qualidade,body.sem-hud #minimapaWrap,body.sem-hud .lateral,body.sem-hud #acao,body.sem-hud #jogoHud{display:none}
+ #joystick{display:none;position:absolute;z-index:12;left:calc(18px + env(safe-area-inset-left));bottom:calc(128px + env(safe-area-inset-bottom));width:124px;height:124px;border-radius:50%;touch-action:none;opacity:.92}
+ #joystick .seta{position:absolute;color:var(--latao);font-size:15px;line-height:1;pointer-events:none}
+ #joyKnob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;background:var(--latao);border:2px solid var(--latao2);box-shadow:0 4px 14px rgba(0,0,0,.45);transform:translate(-50%,-50%);pointer-events:none}
+ #toqueHint{display:none;position:absolute;z-index:12;left:calc(14px + env(safe-area-inset-left));bottom:calc(258px + env(safe-area-inset-bottom));border-radius:14px;padding:4px 10px;font-size:12px;pointer-events:none}
+ body.movel-baixo #joystick{display:block}
+ body.movel-baixo #toqueHint{display:block}
+ body.sem-hud #hud,body.sem-hud #sites,body.sem-hud #bussola,body.sem-hud #medidor,body.sem-hud #qualidade,body.sem-hud #minimapaWrap,body.sem-hud .lateral,body.sem-hud #acao,body.sem-hud #jogoHud,body.sem-hud #joystick,body.sem-hud #toqueHint{display:none}
  a{color:#ffd98a}
  @media (pointer:fine){#teclas{display:block}}
  @media (max-width:560px){#hud{top:calc(72px + env(safe-area-inset-top));max-width:calc(100dvw - 96px)}#minimapaWrap{top:calc(250px + env(safe-area-inset-top))}}
@@ -74,6 +80,13 @@ Legado: <a href="../?ilha=grande">país ?ilha=grande</a> · <a href="../?legado=
 <button type="button" id="avatarBtn" class="placa lateral" aria-label="Avatar (G)" aria-pressed="false" title="Avatar (G)"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v5M8 21l4-8 4 8M7 11h10"/></svg></button>
 <button type="button" id="acao" class="placa" aria-label="Pegar ou entregar carga do Estado" title="Pegar/entregar (Enter)"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/></svg></button>
 <div id="jogoHud" class="placa"><b id="jogoObjetivo">Kuralis</b> · <span id="jogoDist">praça a — m</span></div>
+<div id="toqueHint" class="placa">Joystick move · arrastar olha</div>
+<div id="joystick" class="placa" role="application" aria-label="Joystick de movimento: arraste para andar">
+<span class="seta" style="left:50%;top:7px;transform:translateX(-50%)">▲</span>
+<span class="seta" style="left:50%;bottom:7px;transform:translateX(-50%)">▼</span>
+<span class="seta" style="left:9px;top:50%;transform:translateY(-50%)">◀</span>
+<span class="seta" style="right:9px;top:50%;transform:translateY(-50%)">▶</span>
+<div id="joyKnob"></div></div>
 <script type="module" src="./main.js"></script>
 </body>
 </html>

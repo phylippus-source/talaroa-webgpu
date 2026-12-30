@@ -44,3 +44,11 @@ nao prova FPS/beleza/WebGPU real):
 
 `?webgl` forca o fallback WebGL2 e `?qualidade=baixo|medio|alto` fixa a
 qualidade inicial; sem eles o jogo abre como sempre (WebGPU, Alto).
+
+Celular no Baixo: com qualidade Baixo e tela de toque aparece joystick
+analogico (cima = frente do olhar, lados = strafe, inclinacao =
+velocidade) e arrastar com outro dedo olha ao mesmo tempo; botoes de
+avatar/Flash/carga e vistas ja eram de toque. No PC nada muda:
+joystick nao aparece sem toque e WASD/mouse valem em qualquer
+qualidade. Atalho direto: `?qualidade=baixo` (some `&webgl` se o
+aparelho nao tiver WebGPU).

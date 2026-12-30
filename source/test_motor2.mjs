@@ -43,3 +43,14 @@ for (const marca of ['vertexColors: true', 'grass_ground', 'grass_path_2', 'brow
 assert.doesNotMatch(js, /scale\.setScalar\(0\.0022\)/, 'anthurium nao pode voltar a escala invisivel');
 assert.doesNotMatch(js, /alternarSom|AudioContext|cicloHora|horaBtn|luzPraca|params\.get\('hora'\)/, 'motor2 diurno fixo sem som/horario');
 assert.doesNotMatch(html, /id="(som|horaBtn)"|dia\/noite/, 'HUD sem som/hora');
+// Celular no Baixo: joystick so aparece baixo+toque, PC intacto.
+for (const id of ['joystick','joyKnob','toqueHint'])
+  assert.match(html, new RegExp('id="'+id+'"'), 'joystick movel: '+id);
+assert.match(html, /body\.movel-baixo #joystick\{display:block\}/);
+assert.match(js, /qualidade === 'baixo' && \(ponteiroGrosso\(\) \|\| tocou\)/);
+assert.match(js, /matchMedia\('\(pointer: coarse\)'\)/);
+assert.match(js, /atualizarControlesMoveis\(\);/);
+assert.match(js, /setPointerCapture/);
+assert.match(js, /alvo\.addScaledVector\(frente, -joyY \* v\)/);
+assert.match(js, /alvo\.addScaledVector\(lado, joyX \* v\)/);
+assert.match(js, /e\.pointerId !== olharId/, 'dedo do joystick nao gira camera');
