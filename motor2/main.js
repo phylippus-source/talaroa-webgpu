@@ -73,7 +73,7 @@ function textura(url, rep, srgb = true, corFallback = '#5d7a3a') {
   return t;
 }
 // Normal de agua procedural tileavel (senos de frequencia inteira): glint
-// do sol/lua sem asset novo e deterministico no smoke offline.
+// do sol sem asset novo e deterministico no smoke offline.
 function texturaNormalAgua(rep) {
   const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
   const x = c.getContext('2d'), im = x.createImageData(N, N);
@@ -293,7 +293,7 @@ aguaTanque.rotation.x = -Math.PI / 2; aguaTanque.position.y = yPraca + 2.25; sce
 const paleta = [0xf2e8d5, 0xd9a066, 0x7fb3a3, 0xe0c084, 0xc96f4a];
 const telhaMat = new THREE.MeshStandardMaterial({ color: 0xa8542f, roughness: 0.9, envMapIntensity: 0.45 });
 const janelaMat = new THREE.MeshStandardMaterial({
-  color: 0x2c4a55, roughness: 0.2, emissive: 0xffb84d, emissiveIntensity: 0,
+  color: 0x2c4a55, roughness: 0.2,
 });
 function casa(x, z, rot) {
   const g = new THREE.Group();
@@ -450,16 +450,6 @@ const avatar = new THREE.Group();
 }
 scene.add(avatar);
 
-// Noite legivel: 1 PointLight real na praca + globos emissivos (praca/ponte).
-const luzPraca = new THREE.PointLight(0xffb45c, 0, 34, 2);
-luzPraca.position.set(0, yPraca + 5.5, 18); scene.add(luzPraca);
-const matGlobo = new THREE.MeshStandardMaterial({ color: 0x554422, emissive: 0xffb45c, emissiveIntensity: 0 });
-for (const [x, z] of [[-7, 18], [7, 18], [-4.6, 120], [4.6, 120]]) {
-  const poste = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 4.6, 6), matTronco);
-  poste.position.set(x, altura(x, z) + 2.7, z); poste.castShadow = true; scene.add(poste);
-  const globo = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), matGlobo);
-  globo.position.set(x, altura(x, z) + 5.15, z); scene.add(globo);
-}
 let solDir = new THREE.Vector3(-0.3, 0.8, -0.5), centroSombra = new THREE.Vector3(0, 0, 120), extensaoSombra = 170;
 function seguirSombra(centro, extensao) {
   const snap = 4, cx = Math.round(centro.x / snap) * snap, cz = Math.round(centro.z / snap) * snap;
@@ -471,15 +461,14 @@ function seguirSombra(centro, extensao) {
   sun.target.position.copy(centroSombra);
   sun.position.copy(centroSombra).addScaledVector(solDir, 460);
 }
-// ---- Hora, câmera (a pé/terceira/órbita), vistas 1-8 ----
-let hora = Math.min(24, Math.max(0, parseFloat(params.get('hora')) || 14));
+// ---- Luz diurna fixa 17:00, câmera (a pé/terceira/órbita), vistas 1-8 ----
+const HORA_FIXA = 17;
 const jogador = new THREE.Vector3(0, 0, 190);
 let yaw = Math.PI, pitch = -0.04, modo = 'pe', vistaNome = 'entrada de Kuralis', vistaAtiva = 0;
-let flash=false, flashCarga=0, somLigado=false, audio=null, epoca=1, construindo=false;
-let cicloHora=false, carregando=false, entregas=+(localStorage.getItem('talaroa:entrega:v1')||0);
+let flash=false, flashCarga=0, epoca=1, construindo=false;
+let carregando=false, entregas=+(localStorage.getItem('talaroa:entrega:v1')||0);
 let qualidade=['baixo','medio','alto'].includes(params.get('qualidade'))?params.get('qualidade'):'alto', distTerceira=7.5, zoomMapa=1; const NIVEIS_ZOOM=[1,1.7,2.8,4.5];
 const orbita = { alvo: new THREE.Vector3(0, 4, 0), raio: 320 };
-const horaTxt=()=>String(Math.floor(hora)).padStart(2,'0')+':'+String(Math.round((hora%1)*60)%60).padStart(2,'0');
 function alvoAtual(){return carregando?GALPAO:PRACA_PONTO;}
 function atualizarHud() {
   hudText.textContent = vistaNome + ' — ' + (modo==='pe'?'a pé em Kuralis':modo==='terceira'?'avatar com fardo':'câmera livre');
@@ -488,28 +477,21 @@ function atualizarHud() {
     ? `◆ Fardo do Estado (36 kg nas costas) · galpão da fibra a ${d} m · entregas ${entregas}`
     : `◆ A pé em Kuralis · ponto do Estado na praça a ${d} m`;
   $('jogoObjetivo').textContent = carregando?'Galpão da fibra':'Praça de Kuralis';
-  $('jogoDist').textContent = (carregando?'galpão':'praça')+' a '+d+' m · '+horaTxt();
-  $('flashBtn').setAttribute('aria-pressed',flash); $('som').setAttribute('aria-pressed',somLigado);
-  $('horaBtn').setAttribute('aria-pressed',cicloHora||hora>20||hora<6);
+  $('jogoDist').textContent = (carregando?'galpão':'praça')+' a '+d+' m · 17:00';
+  $('flashBtn').setAttribute('aria-pressed',flash);
   $('avatarBtn').setAttribute('aria-pressed',modo!=='pe');
   document.querySelectorAll('#sites button').forEach((b,i)=>b.setAttribute('aria-pressed',i+1===vistaAtiva));
   document.querySelectorAll('#qualidade button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.q===qualidade));
 }
-function aplicarHora() {
-  // Hemisferio sul (~25S): 14h = sol NNW a frente-esquerda do frame heroi,
-  // sombra p/ SSE e glint no rio/mar. A noite o mesmo DirectionalLight
-  // vira lua (sem sol rasante fantasma) e a praca acende.
-  const frac = (hora - 6) / 12, alt = Math.sin(frac * Math.PI);
-  const az = (90 - (hora - 6) * 15) * Math.PI / 180, elev = Math.max(0.03, alt) * 1.08;
+function aplicarLuz17() {
+  // Visual diurno fixo 17:00 (hemisfério sul): sol baixo a WNW, sombra
+  // longa do sol fica, glint no rio/mar. Sem ciclo, lua ou luz noturna.
+  const frac = (HORA_FIXA - 6) / 12, alt = Math.sin(frac * Math.PI);
+  const az = (90 - (HORA_FIXA - 6) * 15) * Math.PI / 180, elev = alt * 1.08;
   const dia = Math.min(1, Math.max(0, (alt + 0.05) / 0.4));
-  if (alt > -0.04) {
-    solDir.set(Math.cos(elev) * Math.sin(az), Math.sin(elev), -Math.cos(elev) * Math.cos(az)).normalize();
-    sun.intensity = 3.6 * Math.min(1, Math.max(0, alt / 0.25));
-    sun.color.setHSL(0.09, 0.72 - dia * 0.35, 0.58 + dia * 0.24);
-  } else {
-    solDir.set(0.45, 0.72, 0.35).normalize();
-    sun.intensity = 0.38; sun.color.set(0x9db8e6);
-  }
+  solDir.set(Math.cos(elev) * Math.sin(az), Math.sin(elev), -Math.cos(elev) * Math.cos(az)).normalize();
+  sun.intensity = 3.6 * Math.min(1, alt / 0.25);
+  sun.color.setHSL(0.09, 0.72 - dia * 0.35, 0.58 + dia * 0.24);
   sun.target.position.copy(centroSombra);
   sun.position.copy(centroSombra).addScaledVector(solDir, 460);
   hemi.intensity = 0.05 + dia * 0.16;
@@ -517,9 +499,6 @@ function aplicarHora() {
   scene.environmentIntensity = 0.05 + dia * 0.3;
   scene.backgroundIntensity = 0.08 + dia * 0.82;
   renderer.toneMappingExposure = 1.12 - dia * 0.06;
-  janelaMat.emissiveIntensity = alt < 0.12 ? 1.7 : 0;
-  luzPraca.intensity = (1 - dia) * 30;
-  matGlobo.emissiveIntensity = (1 - dia) * 2.4;
   matContato.opacity = 0.1 + dia * 0.13;
   atualizarHud();
 }
@@ -530,7 +509,7 @@ const VISTAS = {
   4: ['rio e ponte', () => { modo = 'pe'; jogador.set(-46, 0, 152); yaw = Math.PI * 0.78; pitch = -0.08; }],
   5: ['agro hexagonal', () => { modo = 'orbita'; orbita.alvo.set(150, 4, -60); orbita.raio = 220; yaw = -0.8; pitch = 0.6; }],
   6: ['ponta da folha', () => { modo = 'orbita'; orbita.alvo.set(430, 6, 40); orbita.raio = 300; yaw = 1.8; pitch = 0.5; }],
-  7: ['noite no favo', () => { modo = 'terceira'; jogador.set(0, 0, 52); yaw = Math.PI; pitch = -0.06; hora = 21.5; cicloHora=false; aplicarHora(); }],
+  7: ['praça do favo de dia', () => { modo = 'terceira'; jogador.set(0, 0, 52); yaw = Math.PI; pitch = -0.06; }],
   8: ['folha inteira', () => { modo = 'orbita'; orbita.alvo.set(0, 0, 0); orbita.raio = 880; yaw = 0.35; pitch = 0.72; }],
 };
 function irVista(n) { const v = VISTAS[n]; if (v) { vistaNome = v[0]; vistaAtiva=n; v[1](); atualizarHud(); } }
@@ -545,21 +524,6 @@ function aplicarEpoca(){
   }
 }
 const eraNome=()=>epoca<0.3?'palafita':epoca<0.6?'madeira':epoca<0.85?'alvenaria hexagonal':'era Tupã';
-function alternarSom(){
-  somLigado=!somLigado;
-  if(somLigado&&!audio){
-    audio=new (window.AudioContext||window.webkitAudioContext)();
-    const len=audio.sampleRate*2, buf=audio.createBuffer(1,len,audio.sampleRate), d=buf.getChannelData(0);
-    let last=0; for(let i=0;i<len;i++){const w=Math.random()*2-1; last=(last+0.02*w)/1.02; d[i]=last*3.2;}
-    const src=audio.createBufferSource(); src.buffer=buf; src.loop=true;
-    const filtro=audio.createBiquadFilter(); filtro.type='lowpass'; filtro.frequency.value=520;
-    const ganho=audio.createGain(); ganho.gain.value=0.12;
-    src.connect(filtro).connect(ganho).connect(audio.destination); src.start();
-    audio._ganho=ganho;
-  }
-  if(audio){ if(somLigado) audio.resume(); else audio.suspend(); }
-  atualizarHud();
-}
 function pegarEntregar(){
   if(modo==='orbita'){ modo='terceira'; atualizarHud(); return; }
   const [ax,az]=alvoAtual();
@@ -586,12 +550,10 @@ addEventListener('keydown', (e) => {
   else if (k === 'o') { modo = modo === 'orbita' ? 'pe' : 'orbita'; atualizarHud(); }
   else if (k === 'g') { modo = modo === 'orbita' ? 'terceira' : 'orbita'; atualizarHud(); }
   else if (k === 'f') { flash=!flash; atualizarHud(); }
-  else if (k === 'm') alternarSom();
   else if (k === 't') { epoca=0; construindo=true; aplicarEpoca(); hudText.textContent='construindo Kuralis…'; }
   else if (k === 'v') alternarMapa();
   else if (k === 'escape') alternarMapa(false);
   else if (k === 'enter') pegarEntregar();
-  else if (k === 'n') { if(e.shiftKey){ hora=(hora+1)%24; cicloHora=false; } else cicloHora=!cicloHora; aplicarHora(); }
   else if (k === 'h') document.body.classList.toggle('sem-hud');
 });
 addEventListener('keyup', (e) => teclas.delete(e.key.toLowerCase()));
@@ -656,7 +618,7 @@ function passoZoom(dir){
 const ICONES=['M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6','M12 21v-7M12 14L5 5M12 14l7-9',
  'M12 3l8 5v8l-8 5-8-5V8zM12 8l4 2.5v5L12 18l-4-2.5v-5z','M2 16c3-3 5 3 8 0s5 3 8 0l4 0M2 21c3-3 5 3 8 0s5 3 8 0l4 0M12 3v10M7 8h10',
  'M12 3l8 5v8l-8 5-8-5V8zM12 21v-8M12 13c-3 0-5-2-5-5 3 0 5 2 5 5zm0 0c3 0 5-2 5-5-3 0-5 2-5 5z',
- 'M2 20l7-12 4 6 3-4 6 10z','M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z',
+ 'M2 20l7-12 4 6 3-4 6 10z','M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 2v3M12 19v3M2 12h3M19 12h3M4.5 4.5l2 2M17.5 17.5l2 2M19.5 4.5l-2 2M6.5 17.5l-2 2',
  'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18'];
 for(let i=1;i<=8;i++){
   const b=document.createElement('button'); b.type='button'; b.className='placa';
@@ -686,8 +648,6 @@ for(const [q,rotulo] of [['baixo','Baixo'],['medio','Médio'],['alto','Alto']]){
 const ligar=(id,fn)=>{const el=$(id); el.addEventListener('pointerdown',e=>e.stopPropagation());
   el.addEventListener('click',()=>{fn(); el.blur();});};
 ligar('flashBtn',()=>{flash=!flash; atualizarHud();});
-ligar('som',alternarSom);
-ligar('horaBtn',()=>{cicloHora=!cicloHora; aplicarHora();});
 ligar('avatarBtn',()=>{modo=modo==='orbita'?'terceira':'orbita'; atualizarHud();});
 ligar('acao',pegarEntregar);
 ligar('zoomMais',()=>passoZoom(1)); ligar('zoomMenos',()=>passoZoom(-1));
@@ -696,7 +656,7 @@ $('minimapa').addEventListener('pointerdown',e=>e.stopPropagation());
 $('minimapa').addEventListener('click',()=>alternarMapa(true));
 
 aplicarQualidade(qualidade);
-aplicarHora();
+aplicarLuz17();
 window.__motor2={backend:renderer.backend.isWebGPUBackend?'WebGPU':'WebGL2',qualidade};
 let antes = performance.now(), mapaTimer = 0, frames=0, fpsTimer=performance.now();
 renderer.setAnimationLoop(() => {
@@ -707,7 +667,6 @@ renderer.setAnimationLoop(() => {
   flashCarga=Math.min(1,Math.max(0,flashCarga+((flash&&andando)?dt/2:-dt/0.45)));
   if(construindo){ epoca=Math.min(1,epoca+dt/10); aplicarEpoca();
     if(epoca>=1){construindo=false; hudText.textContent='Kuralis construída · '+eraNome();} }
-  if(cicloHora){ hora=(hora+dt/10)%24; aplicarHora(); }
   const multFlash=1+flashCarga*4, multCarga=carregando?0.75:1;
   const v = (teclas.has('shift') ? 30 : 9) * dt * (modo === 'orbita' ? 4 : 1) * multFlash * multCarga;
   const alvo = modo === 'orbita' ? orbita.alvo : jogador;
@@ -756,7 +715,7 @@ renderer.setAnimationLoop(() => {
     if($('mapaFundo').classList.contains('aberto')) desenharMinimapa($('mapaGrande'));
     const fps=Math.round(frames*1000/Math.max(1,agora-fpsTimer)); frames=0; fpsTimer=agora;
     fpsEl.textContent='· '+fps+' FPS · '+(renderer.backend.isWebGPUBackend?'WebGPU':'WebGL2')+' · '+qualidade
-      +(flash?' · FLASH '+Math.round(flashCarga*100)+'%':'')+' · '+horaTxt()+(cicloHora?' ▸':'');
+      +(flash?' · FLASH '+Math.round(flashCarga*100)+'%':'')+' · 17:00';
     atualizarHud();
     $('rosa').setAttribute('transform','rotate('+(-yaw*180/Math.PI+180)+')');
     const [ax,az]=alvoAtual();

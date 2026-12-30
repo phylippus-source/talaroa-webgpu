@@ -11,8 +11,9 @@ raiz sem parâmetro (ou só `?v=`) redireciona pra cá. País/atlas/cânone/esca
 
 Comandos: arrastar olha/orbita, WASD/setas, Shift rápido, roda zoom,
 1–8 vistas da folha, 0 folha inteira, P primeira/terceira pessoa,
-O órbita, Q/E zoom da órbita, N noite/dia, Shift+N +1h, H HUD,
-`?hora=` na URL. Minimapa com folha/rio/favo/praça/jogador.
+O órbita, Q/E zoom da órbita, H HUD. Visual diurno fixo
+17:00, sem som, ciclo de horário, lua ou luzes noturnas; vista 7 é
+praça do favo de dia. Minimapa com folha/rio/favo/praça/jogador.
 Posições sem sobreposição: casas/vegetação só em zona livre registrada
 (fora de rio, rota Y, praça, casa vizinha e mar); ponte na rota Y.
 
@@ -24,11 +25,10 @@ Assets CC0 carregados em runtime (licença CC0, sem Megascans/Fab/Kenney/Quatern
   remapeadas com `setURLModifier` (o glTF aponta `textures/*.jpg`, os
   arquivos vivem em `Models/jpg/1k/...`; `.bin` em `Models/gltf/8k/...`)
 
-Lote visual 26/12/2026 (frame herói entrada 14h): chão com splat
+Lote visual 26/12/2026 (frame herói; luz fixa 17h desde 29/12): chão com splat
 grama/caminho/margem/areia/praça, vegetação em camadas + far canopy
 shell + juncos + contato AO instanciado, sol do hemisfério sul com
-sombra que segue, água rio/mar com normal procedural e espuma, noite
-com lua + luz da praça. Longe de Far Cry 4/StarKnightt/Abyssal ainda;
+sombra do sol que segue, água rio/mar com normal procedural e espuma. Longe de Far Cry 4/StarKnightt/Abyssal ainda;
 smoke prova quebra/HUD/imagem, beleza só no print do autor no PC.
 
 three.js 0.188.0 via CDN jsDelivr, `WebGPURenderer` com fallback WebGL2

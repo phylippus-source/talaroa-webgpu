@@ -42,7 +42,7 @@ const srv = http.createServer((req, res) => {
   fs.createReadStream(f).pipe(res);
 });
 await new Promise(r => srv.listen(0, '127.0.0.1', r));
-const url = `http://127.0.0.1:${srv.address().port}/motor2/?webgl&qualidade=baixo&hora=14`;
+const url = `http://127.0.0.1:${srv.address().port}/motor2/?webgl&qualidade=baixo`;
 
 const proxy = process.env.https_proxy || process.env.HTTPS_PROXY || process.env.http_proxy;
 const browser = await chromium.launch({
@@ -93,7 +93,7 @@ try {
   const hud = await page.evaluate(() => ['hud', 'qualidade', 'sites', 'minimapa', 'bussola', 'jogoHud']
     .filter(id => { const r = document.getElementById(id)?.getBoundingClientRect(); return !r || r.width === 0 || r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1; }));
   ok('HUD dentro da tela', !hud.length, hud.join(','));
-  for (const v of [1,2,3,4,5,6,8,7]) { // 7 (noite) por ultimo: nao escurece a folha inteira
+  for (const v of [1,2,3,4,5,6,7,8]) { // luz fixa 17h, vista 7 praca de dia
     await page.keyboard.press(String(v));
     await page.waitForTimeout(2500);
     const png = await page.screenshot({ path: path.join(out, `vista-${v}.png`), timeout: 90000 });

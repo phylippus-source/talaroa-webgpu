@@ -30,8 +30,7 @@
  #medidorPino{position:absolute;left:-5px;width:18px;height:6px;margin-bottom:-3px;border-radius:3px;background:var(--latao);bottom:50%}
  .lateral{z-index:10;position:absolute;left:calc(14px + env(safe-area-inset-left));width:44px;height:44px;padding:10px;box-sizing:border-box;border-radius:50%;color:var(--latao);cursor:pointer}
  .lateral[aria-pressed="true"]{background:var(--latao);color:#1b2a33}
- #som{bottom:calc(14px + env(safe-area-inset-bottom))} #horaBtn{bottom:calc(70px + env(safe-area-inset-bottom))}
- #avatarBtn{bottom:calc(126px + env(safe-area-inset-bottom))} #flashBtn{bottom:calc(182px + env(safe-area-inset-bottom))}
+ #avatarBtn{bottom:calc(14px + env(safe-area-inset-bottom))} #flashBtn{bottom:calc(70px + env(safe-area-inset-bottom))}
  #acao{z-index:10;position:absolute;left:calc(70px + env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom));width:44px;height:44px;padding:10px;box-sizing:border-box;border-radius:50%;color:var(--latao);cursor:pointer}
  #minimapaWrap{position:absolute;z-index:9;left:calc(14px + env(safe-area-inset-left));top:calc(190px + env(safe-area-inset-top));display:flex;gap:6px;align-items:flex-start}
  #minimapa{border-radius:10px;cursor:pointer;background:#14405c}
@@ -62,7 +61,7 @@
 <body>
 <canvas id="c"></canvas>
 <div id="hud" class="placa"><b>TALAROA</b><span id="hudText">Kuralis — favo hexagonal, rio central, mar cercando</span> <span id="fps">· — FPS</span><span id="qAviso" aria-live="polite"></span><span id="objetivo">◆ Ilha pequena temporária · Kuralis única cidade</span>
-<div id="teclas">Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> andar · <kbd>Q</kbd> sobe · <kbd>E</kbd> desce · <kbd>Shift</kbd> rápido · <kbd>F</kbd> Flash · <kbd>1</kbd>–<kbd>8</kbd> vistas · <kbd>0</kbd> geral · <kbd>T</kbd> construir · <kbd>,</kbd><kbd>.</kbd> época · <kbd>M</kbd> som · <kbd>N</kbd> dia/noite · <kbd>V</kbd> mapa · <kbd>G</kbd> avatar · <kbd>Enter</kbd> pegar/entregar · <kbd>H</kbd> ocultar<br>
+<div id="teclas">Arraste: olhar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> andar · <kbd>Q</kbd> sobe · <kbd>E</kbd> desce · <kbd>Shift</kbd> rápido · <kbd>F</kbd> Flash · <kbd>1</kbd>–<kbd>8</kbd> vistas · <kbd>0</kbd> geral · <kbd>T</kbd> construir · <kbd>,</kbd><kbd>.</kbd> época · <kbd>V</kbd> mapa · <kbd>G</kbd> avatar · <kbd>Enter</kbd> pegar/entregar · <kbd>H</kbd> ocultar<br>
 Legado: <a href="../?ilha=grande">país ?ilha=grande</a> · <a href="../?legado=1">motor antigo</a> · <a href="../atlas/">atlas</a></div></div>
 <div id="qualidade" class="placa" role="group" aria-label="Qualidade gráfica"></div>
 <div id="sites"></div>
@@ -73,8 +72,6 @@ Legado: <a href="../?ilha=grande">país ?ilha=grande</a> · <a href="../?legado=
 <div id="medidor" class="placa" aria-hidden="true"><div id="medidorPino"></div></div>
 <button type="button" id="flashBtn" class="placa lateral" aria-label="Flash (F)" aria-pressed="false" title="Flash (F)"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></button>
 <button type="button" id="avatarBtn" class="placa lateral" aria-label="Avatar (G)" aria-pressed="false" title="Avatar (G)"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v5M8 21l4-8 4 8M7 11h10"/></svg></button>
-<button type="button" id="horaBtn" class="placa lateral" aria-label="Dia/noite (N)" aria-pressed="false" title="Dia/noite (N)"><svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="4"/><path d="M9 3v2M9 19v2M2 12H0M16 12h-2M20 4a7 7 0 1 0 0 16 8.5 8.5 0 0 1 0-16z"/></svg></button>
-<button type="button" id="som" class="placa lateral" aria-label="Som (M)" aria-pressed="false" title="Som (M)"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9c1.2 1.8 1.2 4.2 0 6M18.5 6.5c2.4 3.4 2.4 7.6 0 11"/></svg></button>
 <button type="button" id="acao" class="placa" aria-label="Pegar ou entregar carga do Estado" title="Pegar/entregar (Enter)"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/></svg></button>
 <div id="jogoHud" class="placa"><b id="jogoObjetivo">Kuralis</b> · <span id="jogoDist">praça a — m</span></div>
 <script type="module" src="./main.js"></script>

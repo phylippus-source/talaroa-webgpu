@@ -1,4 +1,4 @@
-// Fotos do motor2 para revisao visual (workflow fotos-motor2): 14h e 22h,
+// Fotos do motor2 para revisao visual (workflow fotos-motor2): so 17h fixo,
 // vistas 1 e 0, 1920x1080. WebGL2 FORCADO (?webgl), GPU por software: pega
 // quebra, HUD e asset que nao carrega. NAO prova FPS, beleza nem WebGPU.
 // Uso: node source/fotos_motor2.mjs [raiz] [saida]
@@ -44,7 +44,7 @@ const browser = await chromium.launch({
 log(`commit ${process.env.GITHUB_SHA || '(local)'} · WebGL2 FORCADO por ?webgl · SwiftShader · 1920x1080`);
 
 const quebrados = new Set();
-for (const hora of [14, 22]) {
+for (const hora of [17]) {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   if (process.env.THREE_DIR) {
     await page.route('https://cdn.jsdelivr.net/npm/three@0.188.0/**', (r) => r.fulfill({
@@ -61,7 +61,7 @@ for (const hora of [14, 22]) {
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) log(`console ${m.type()}: ${m.text().slice(0, 200)}`); });
   page.on('pageerror', (e) => falhar('erro de pagina: ' + e.message));
 
-  await page.goto(`${base}?webgl&qualidade=alto&hora=${hora}`);
+  await page.goto(`${base}?webgl&qualidade=alto`);
   await page.waitForFunction(() => window.__motor2, null, { timeout: 90_000 });
   const backend = await page.evaluate(() => window.__motor2.backend);
   if (backend !== 'WebGL2') falhar(`backend ${backend}, esperado WebGL2`);

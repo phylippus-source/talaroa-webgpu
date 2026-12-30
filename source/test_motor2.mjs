@@ -15,11 +15,11 @@ assert.match(js, /naPonte/);
 assert.match(js, /VISTAS/);
 assert.match(js, /desenharMinimapa/);
 assert.match(html, /id="minimapa"/);
-for (const id of ['hud','objetivo','teclas','qualidade','sites','bussola','medidor','jogoHud','mapaFundo','zoomMais','flashBtn','avatarBtn','horaBtn','som','acao'])
+for (const id of ['hud','objetivo','teclas','qualidade','sites','bussola','medidor','jogoHud','mapaFundo','zoomMais','flashBtn','avatarBtn','acao'])
   assert.match(html, new RegExp('id="'+id+'"'), 'HUD legado: '+id);
 assert.match(html, /--latao:#d9b36a/);
 assert.match(html, /pegar\/entregar/);
-for (const fn of ['alternarSom','pegarEntregar','alternarMapa','aplicarEpoca','aplicarQualidade','passoZoom','NIVEIS_ZOOM'])
+for (const fn of ['pegarEntregar','alternarMapa','aplicarEpoca','aplicarQualidade','passoZoom','NIVEIS_ZOOM'])
   assert.match(js, new RegExp(fn), 'comando legado: '+fn);
 assert.doesNotMatch(js, /zepelim|dirigivel/i);
 assert.match(html, /\.\.\/\?ilha=grande/);
@@ -38,6 +38,8 @@ console.log('motor2 ok');
 for (const marca of ['vertexColors: true', 'grass_ground', 'grass_path_2', 'brown_mud',
   'far canopy', 'contatosInstanciados', 'texturaNormalAgua', 'fitaRio', 'seguirSombra',
   'setURLModifier', 'Models/jpg/1k/anthurium_botany_01/', 'Models/gltf/8k/anthurium_botany_01/',
-  'vegetacaoCortavel', 'luzPraca'])
+  'vegetacaoCortavel', 'HORA_FIXA = 17', 'aplicarLuz17', 'praça do favo de dia'])
   assert.match(js, new RegExp(marca.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'lote visual: ' + marca);
 assert.doesNotMatch(js, /scale\.setScalar\(0\.0022\)/, 'anthurium nao pode voltar a escala invisivel');
+assert.doesNotMatch(js, /alternarSom|AudioContext|cicloHora|horaBtn|luzPraca|params\.get\('hora'\)/, 'motor2 diurno fixo sem som/horario');
+assert.doesNotMatch(html, /id="(som|horaBtn)"|dia\/noite/, 'HUD sem som/hora');
