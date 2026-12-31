@@ -12,7 +12,7 @@ const hudText=$('hudText'), fpsEl=$('fps'), objetivoEl=$('objetivo');
 // em textura() se a rede falhar (nunca chao preto).
 const PH = 'https://dl.polyhaven.org/file/ph-assets/';
 const ASSETS = {
-  ceu: PH + 'HDRIs/hdr/2k/kloofendal_48d_partly_cloudy_puresky_2k.hdr',
+  ceu: (r) => `${PH}HDRIs/hdr/${r}/qwantani_late_afternoon_puresky_${r}.hdr`,
   grama: PH + 'Textures/jpg/1k/grass_ground/grass_ground_diff_1k.jpg',
   gramaNormal: PH + 'Textures/jpg/1k/grass_ground/grass_ground_nor_gl_1k.jpg',
   gramaRough: PH + 'Textures/jpg/1k/grass_ground/grass_ground_rough_1k.jpg',
@@ -49,10 +49,51 @@ sun.shadow.bias = -0.00015; sun.shadow.normalBias = 0.06; sun.shadow.radius = 2.
 const hemi = new THREE.HemisphereLight(0xbfe3ff, 0x3d5a34, 0.28); // HDRI ja ilumina; hemi alto lava contraste
 scene.add(sun, sun.target, hemi);
 
-new HDRLoader().load(ASSETS.ceu, (env) => {
+// Ceu 17h: HDRI CC0 de fim de tarde. O sol da foto e o pixel mais brilhante;
+// o ceu gira ate casar com o azimute de solDir, a sombra assume a elevacao da
+// foto e a nevoa pega a cor do horizonte (forca intacta). A luz ambiente usa
+// copia sem o disco solar: sol de verdade so o DirectionalLight (com sombra).
+function ajustarCeu(env) {
+  const { data, width: w, height: h } = env.image, f = THREE.DataUtils.fromHalfFloat;
+  const lum = (k) => 0.2126 * f(data[k]) + 0.7152 * f(data[k + 1]) + 0.0722 * f(data[k + 2]);
+  const mediana = (a) => a.sort((p, q) => p - q)[a.length >> 1];
+  let maior = 0, px = 0, py = 0; const amostra = [], horizonte = [[], [], []];
+  for (let y = 0; y < h / 2; y++) for (let x = 0; x < w; x++) { // linha 0 = zenite (flipY)
+    const k = (y * w + x) * 4, l = lum(k);
+    if (l > maior) { maior = l; px = x; py = y; }
+    if (x % 16 === 0 && y % 16 === 0) amostra.push(l);
+    if (x % 8 === 0 && (0.5 - (y + 0.5) / h) * 180 < 5) for (let c = 0; c < 3; c++) horizonte[c].push(f(data[k + c]));
+  }
+  const ceuMedio = Math.max(1e-4, mediana(amostra));
+  // Mesma conta do equirectUV: theta = atan(z, x); rumo = atan2(x, z).
+  const theta = ((px + 0.5) / w - 0.5) * Math.PI * 2, elevFoto = (0.5 - (py + 0.5) / h) * Math.PI;
+  const rumo = Math.atan2(solDir.x, solDir.z), giro = rumo - Math.atan2(Math.cos(theta), Math.sin(theta));
+  const elev = THREE.MathUtils.clamp(elevFoto, THREE.MathUtils.degToRad(8), THREE.MathUtils.degToRad(30));
+  solDir.set(Math.sin(rumo) * Math.cos(elev), Math.sin(elev), Math.cos(rumo) * Math.cos(elev));
+  sun.position.copy(centroSombra).addScaledVector(solDir, 460);
+
+  const semSol = new Uint16Array(data), limite = ceuMedio * 8;
+  for (let k = 0; k < data.length; k += 4) {
+    const l = lum(k); if (l <= limite) continue;
+    for (let c = 0; c < 3; c++) semSol[k + c] = THREE.DataUtils.toHalfFloat(f(data[k + c]) * limite / l);
+  }
+  const luz = new THREE.DataTexture(semSol, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
+  Object.assign(luz, { mapping: THREE.EquirectangularReflectionMapping, colorSpace: THREE.LinearSRGBColorSpace,
+    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, flipY: true, needsUpdate: true });
+
   env.mapping = THREE.EquirectangularReflectionMapping;
-  scene.environment = env; scene.background = env; scene.environmentIntensity = 0.34; scene.backgroundBlurriness = 0.08;
-}, undefined, () => { scene.background = new THREE.Color(0x9fc8dd); });
+  scene.background = env; scene.environment = luz;
+  scene.backgroundRotation.set(0, giro, 0); scene.environmentRotation.set(0, giro, 0);
+  scene.backgroundBlurriness = 0;
+  scene.backgroundIntensity = THREE.MathUtils.clamp(0.45 / ceuMedio, 0.2, 3); // exposicao independe do arquivo
+  scene.environmentIntensity = scene.backgroundIntensity * 0.5;
+  scene.fog.color.setRGB(...horizonte.map((c) => mediana(c) * scene.backgroundIntensity));
+  if (window.__motor2) window.__motor2.ceu = { elevFoto: Math.round(THREE.MathUtils.radToDeg(elevFoto)),
+    elevSombra: Math.round(THREE.MathUtils.radToDeg(elev)), giro: Math.round(THREE.MathUtils.radToDeg(giro)) };
+}
+const resCeu = ['baixo', 'medio'].includes(params.get('qualidade')) ? '2k' : '4k';
+new HDRLoader().load(ASSETS.ceu(resCeu), ajustarCeu, undefined,
+  () => { scene.background = new THREE.Color(0x9fc8dd); });
 
 const texLoader = new THREE.TextureLoader();
 texLoader.setCrossOrigin('anonymous');
@@ -122,6 +163,7 @@ function altura(x, z) {
   const d = Math.hypot(x, z), t = Math.min(1, Math.max(0, (d - 190) / 140));
   h *= 0.25 + 0.75 * t * t * (3 - 2 * t); // platô urbano sem penhasco
   h -= 2;
+  h -= Math.min(1.6, Math.max(0, Math.hypot(x / 620, z / 430) - 1) * 40); // fundo abaixo do mar (-2,4)
   const k = Math.exp(-((z - rioZ(x)) ** 2) / 162); // canal escavado por ultimo
   return h * (1 - k) - 2.9 * k;
 }
@@ -165,7 +207,7 @@ terrenoGeo.rotateX(-Math.PI / 2);
     if (dRota < 8) c = mistura(c, [1.22, 0.92, 0.58], (8 - dRota) / 8 * 0.9); // terra batida
     const dPraca = Math.hypot(x, z);
     if (dPraca < 30) c = mistura(c, [1.12, 0.98, 0.74], (30 - dPraca) / 30 * 0.8);
-    if (!naFolha(x, z, 1.0)) c = mistura(c, [0.5, 0.55, 0.42], 0.75); // fundo sob o mar
+    if (!naFolha(x, z, 1.03)) c = mistura(c, [0.5, 0.55, 0.42], 0.75); // fundo sob o mar
     cores.set(c, i * 3);
   }
   terrenoGeo.setAttribute('color', new THREE.BufferAttribute(cores, 3));
@@ -197,11 +239,13 @@ scene.add(mar);
 // Rio como fita plana (nao tubo achatado) + margem molhada + espuma.
 function fitaRio(largura, y, desloc = 0) {
   const pos = [], uv = [], idx = [];
-  for (let x = -720, i = 0; x <= 720; x += 18, i++) {
+  for (let x = -720, i = 0; x <= 720; x += 18) {
+    if (!naFolha(x, rioZ(x), 1.0)) continue; // rio acaba na foz, nao sobre o mar
     const zc = rioZ(x) + desloc;
     pos.push(x, y, zc - largura / 2, x, y, zc + largura / 2);
     uv.push(x / 14, 0, x / 14, 1);
     if (i) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    i++;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

@@ -1,5 +1,5 @@
 // Fotos do motor2 para revisao visual (workflow fotos-motor2): so 17h fixo,
-// vistas 1 e 0, 1920x1080. WebGL2 FORCADO (?webgl), GPU por software: pega
+// vistas 1, 6 (orla) e 0, 1920x1080. WebGL2 FORCADO (?webgl), GPU por software: pega
 // quebra, HUD e asset que nao carrega. NAO prova FPS, beleza nem WebGPU.
 // Uso: node source/fotos_motor2.mjs [raiz] [saida]
 // Offline: THREE_DIR=<pacote three> serve o CDN do disco. CHROME_PATH e
@@ -68,7 +68,8 @@ for (const hora of [17]) {
   log(`${hora}h: backend ${backend} confirmado`);
   await page.waitForLoadState('networkidle', { timeout: 90_000 });
   await page.waitForTimeout(12_000);
-  for (const vista of ['1', '0']) {
+  log(`ceu ${JSON.stringify(await page.evaluate(() => window.__motor2.ceu || null))}`);
+  for (const vista of ['1', '6', '0']) {
     await page.keyboard.press(vista);
     await page.waitForTimeout(8_000);
     const nome = `${hora}h_vista${vista}.png`;

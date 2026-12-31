@@ -18,7 +18,9 @@ Posições sem sobreposição: casas/vegetação só em zona livre registrada
 (fora de rio, rota Y, praça, casa vizinha e mar); ponte na rota Y.
 
 Assets CC0 carregados em runtime (licença CC0, sem Megascans/Fab/Kenney/Quaternius):
-- Poly Haven HDRI `kloofendal_48d_partly_cloudy_puresky` 2k
+- Poly Haven HDRI `qwantani_late_afternoon_puresky` (4k no Alto, 2k no
+  Baixo/Médio): céu gira para o sol casar com a sombra, névoa usa a cor do
+  horizonte (força igual), luz ambiente sem o disco solar
 - Poly Haven texturas 1k `grass_ground`, `grass_path_2`, `brown_mud`,
   `brown_planks_03` (diff/normal; splat macro por tintura de vértice)
 - Poly Haven modelo glTF `anthurium_botany_01` 1k — texturas irmãs
